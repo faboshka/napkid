@@ -1,0 +1,19 @@
+# LF in the working tree on every operating system (spec 19.1).
+* text=auto eol=lf
+
+# Binary types: never converted, never diffed as text.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.icns binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.pdf binary
+*.zip binary
+
+pnpm-lock.yaml linguist-generated=true

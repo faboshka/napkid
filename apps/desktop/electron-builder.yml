@@ -1,0 +1,64 @@
+appId: io.github.faboshka.napkid
+productName: napkid
+copyright: Copyright (c) 2026 Fawzi Abo Shkara
+
+# The package name carries a scope, so every generated name is derived from the product name instead.
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+
+directories:
+  output: release
+
+# Only the bundled output ships. Every dependency is already inside it (spec 4.7).
+files:
+  - out/**
+  - package.json
+  - "!node_modules"
+asar: true
+# There are no native addons to rebuild.
+npmRebuild: false
+# Builds are published by hand from a draft release, never from a packaging run.
+publish: null
+
+# Spec 14.2. The file protocol loses its privileges as well, because the app is served from its own protocol.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+
+mac:
+  category: public.app-category.productivity
+  # Ad-hoc signature: no certificate is involved, but Apple silicon refuses to start a build whose
+  # signature is missing or no longer matches, and setting the fuses changes the binary (docs/adr/0002).
+  identity: "-"
+  # The hardened runtime is for notarized builds and would need extra entitlements with an ad-hoc signature.
+  hardenedRuntime: false
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: zip
+      arch: [x64]
+
+# A one-click installer installs for the current user and never asks for administrator rights (spec 16.2).
+nsis:
+  oneClick: true
+  perMachine: false
+
+linux:
+  executableName: napkid
+  category: Office
+  maintainer: faboshka <faboshka@users.noreply.github.com>
+  target:
+    - deb
+    - AppImage
+
+deb:
+  packageName: napkid
