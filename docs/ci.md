@@ -1,0 +1,78 @@
+# Continuous integration
+
+GitHub Actions. The plan for which check arrives in which phase is
+[spec 19.3](spec.md#193-workflows); this page describes the workflows that exist.
+
+Every job calls the same `pnpm` scripts that run locally ([development.md](development.md#scripts)).
+
+## Workflows
+
+| Workflow | Trigger | Jobs | Blocks a merge |
+|---|---|---|---|
+| `ci.yml` | Pull requests, pushes to `main` | `static`, `test`, `e2e` | Yes |
+| `package.yml` | By hand | `package` on three systems | No; it is the gate before a release |
+| `audit.yml` | Weekly, and by hand | `audit` | No; it reports |
+
+### ci
+
+| Job | Runs on | Steps |
+|---|---|---|
+| `static` | Linux | Secret scan, frozen install, format check, lint, type-check, dependency rules, docs ASCII check |
+| `test` | Windows, macOS, Linux | Frozen install, `pnpm test` |
+| `e2e` | Windows, macOS, Linux | Frozen install, `pnpm test:e2e` (under a virtual display on Linux) |
+
+- A newer run on the same pull request cancels the older one. Runs on `main` are never cancelled.
+- A failing Windows job blocks like any other failure. Windows is the main platform of use and cannot
+  be checked on the development machine.
+- The secret scan is gitleaks, downloaded at a pinned version and verified against a pinned checksum.
+  It reads the whole history, before anything is installed.
+- When an end-to-end job fails, its Playwright output is kept with the run for seven days.
+
+### package
+
+Builds the artifacts of [spec 16.2](spec.md#162-packaging) on each system with `pnpm package`,
+launches the unpacked result with `pnpm smoke:packaged`, and uploads the artifacts to the run (kept
+14 days). Nothing is signed with a certificate and nothing is published.
+
+### audit
+
+Runs `pnpm deps:audit` and `pnpm deps:licenses` and writes both to the run summary. A finding does not
+fail the run.
+
+## Rules
+
+- Permissions are read-only (`contents: read`) in every workflow. No job needs a secret.
+- Actions are pinned to a commit hash, with the version in a comment. To update one, look up the
+  commit of the new version tag, replace the hash and the comment together, and read the action's
+  release notes for changed inputs.
+- Runner images are named by version (`ubuntu-24.04`, `windows-2025`, `macos-15`), not `latest`.
+- `.github/actions/setup` is shared by all jobs: pnpm from the `packageManager` field, Node.js from
+  `.nvmrc`, the pnpm store cache, the Electron download cache, and `pnpm install --frozen-lockfile`.
+
+## Linux and the Chromium sandbox
+
+The Ubuntu runner image restricts unprivileged user namespaces, which the Chromium sandbox is built
+on. Jobs that start the app lift that restriction on the runner
+(`sysctl kernel.apparmor_restrict_unprivileged_userns=0`). The sandbox itself stays on; it is never
+disabled with a command-line switch (spec 16.2).
+
+## Runner minutes and the macOS switch
+
+On a private repository, Windows and macOS minutes are charged at a multiple of Linux minutes, macOS
+the highest. Static checks therefore run on Linux only.
+
+If minutes run short, the first lever is to run the macOS `test` and `e2e` jobs only on pushes to
+`main`: macOS is the development machine, so its tests run locally anyway. The switch is one
+repository variable, and it is off:
+
+- To switch it on: create the repository variable `CI_MACOS_ON_MAIN_ONLY` with the value `true`
+  (Settings, Secrets and variables, Actions, Variables).
+- To switch it off: delete the variable or set it to anything else.
+
+Both jobs build their list of systems from the same expression in `ci.yml`. Windows jobs always run
+and are never the ones to cut.
+
+## State
+
+The workflows have not run yet: they run only after a push. What to confirm after the first push is
+listed in [progress.md](progress.md).

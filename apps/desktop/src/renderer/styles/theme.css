@@ -1,0 +1,53 @@
+/*
+ * Theme tokens (spec 12.11). Every color in the interface comes from here.
+ * The scheme follows the system preference, which the main process pins to light or dark when the user
+ * chooses one. Because no script is involved, the right theme is in place before the first paint.
+ * Values are six-digit hex colors so that a test can read them and check their contrast.
+ */
+:root {
+  color-scheme: light dark;
+
+  --background: #ffffff;
+  --foreground: #171a1f;
+  --card: #ffffff;
+  --card-foreground: #171a1f;
+  --popover: #ffffff;
+  --popover-foreground: #171a1f;
+  --primary: #1f2430;
+  --primary-foreground: #f8f9fb;
+  --secondary: #eef0f3;
+  --secondary-foreground: #171a1f;
+  --muted: #eef0f3;
+  --muted-foreground: #565f6d;
+  --accent: #e4e7ec;
+  --accent-foreground: #171a1f;
+  --destructive: #b42318;
+  --border: #d5d9e0;
+  --input: #c2c8d1;
+  --ring: #5b6472;
+
+  --radius: 0.5rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0f1115;
+    --foreground: #e8eaed;
+    --card: #16191f;
+    --card-foreground: #e8eaed;
+    --popover: #16191f;
+    --popover-foreground: #e8eaed;
+    --primary: #e8eaed;
+    --primary-foreground: #0f1115;
+    --secondary: #22262e;
+    --secondary-foreground: #e8eaed;
+    --muted: #22262e;
+    --muted-foreground: #a3abb8;
+    --accent: #2a2f39;
+    --accent-foreground: #e8eaed;
+    --destructive: #f97066;
+    --border: #2c313a;
+    --input: #3a404b;
+    --ring: #8b93a1;
+  }
+}

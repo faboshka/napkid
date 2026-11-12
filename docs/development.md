@@ -1,0 +1,101 @@
+# Development
+
+## Setup
+
+- Node.js: the version in `.nvmrc`. It is the version the pinned Electron embeds, so the core is
+  tested on the runtime it ships on. Any 24.x from 24.15 on satisfies `engines`.
+- pnpm: the version in the `packageManager` field of `package.json`. A different installed pnpm
+  switches to it by itself.
+
+```sh
+pnpm install
+pnpm dev
+```
+
+`pnpm install` does not download the Electron runtime: the Electron package has no install script and
+fetches the runtime on first use. `pnpm dev` and `pnpm test:e2e` fetch it first; `pnpm electron:install`
+does only that.
+
+## Scripts
+
+All scripts run from the repository root and work the same on Windows, macOS, and Linux. A script that
+is more than one command is a small Node.js program in `scripts/`, so that no shell syntax is needed.
+
+| Script | Does |
+|---|---|
+| `pnpm dev` | Run the app in development mode, with hot reload. |
+| `pnpm build` | Build main, preload, and renderer into `apps/desktop/out`. |
+| `pnpm check` | The gate before a change is called done: format check, lint, docs check, type-check, tests. |
+| `pnpm format` / `pnpm format:check` | Format / verify formatting (Biome). |
+| `pnpm lint` | Lint (Biome); warnings fail. |
+| `pnpm typecheck` | Type-check every project (see below). |
+| `pnpm test` | Unit, component, and tooling tests (Vitest). |
+| `pnpm test:coverage` | The same, with a coverage report in `coverage/`. |
+| `pnpm test:e2e` | Build, then run the end-to-end tests against the built app (Playwright). |
+| `pnpm check:deps` | The architecture test of the package boundaries. Part of `pnpm test`. |
+| `pnpm check:docs` | Fail on a non-ASCII character in `README.md` or `docs/`. |
+| `pnpm package` | Build, then create the distributable artifacts for the current OS in `apps/desktop/release`. |
+| `pnpm smoke:packaged` | Launch the packaged build for this machine and check what it reports. |
+| `pnpm deps:audit` / `pnpm deps:licenses` | Vulnerability audit / license list of production dependencies. |
+
+More on the tests in [testing.md](testing.md), on packaging in
+[ADR 0002](adr/0002-packaging-and-bundling.md).
+
+## TypeScript
+
+The compiler is the native TypeScript 7 line. It is used for type-checking only; Vite builds the
+code. Tools that need the older compiler API do not work with it and are not used.
+
+`tsconfig.base.json` holds the options of spec 4.6 plus `erasableSyntaxOnly` (no enums, namespaces, or
+parameter properties) and `noUncheckedSideEffectImports`. One option is looser than the default:
+
+- `skipLibCheck: true`. Declaration files of dependencies are not checked. The reason: the `contracts`
+  project deliberately has neither DOM nor Node.js types, and Zod's declaration files mention the
+  global `URL`. The project's own code is checked in full either way.
+
+Each area has its own project, so that it sees only the environment it runs in:
+
+| Project | Environment |
+|---|---|
+| `packages/contracts/tsconfig.json` | Plain ECMAScript. No DOM, no Node.js. |
+| `packages/core/tsconfig.json` | Node.js. No DOM. |
+| `apps/desktop/tsconfig.main.json` | Node.js and Electron. No DOM. |
+| `apps/desktop/tsconfig.preload.json` | DOM and Electron. |
+| `apps/desktop/tsconfig.renderer.json` | DOM only. `src/renderer/no-node-types.check.ts` fails the type-check if Node.js types ever leak in. |
+| `*/tsconfig.test.json`, `apps/desktop/tsconfig.tools.json`, `scripts/tsconfig.json` | Tests, configuration files, and scripts, with Node.js types. |
+
+`pnpm typecheck` finds the projects by name, so a new one is picked up without being registered.
+
+## Conventions
+
+- Code comments say why, not what ([spec 20.6](spec.md#206-comments-in-code)). Decisions go to
+  [adr/](adr/README.md), problems and investigations to [notes/](notes/).
+- No `any`. A type assertion or a lint suppression carries its reason on the line above.
+- Optional fields: see [ADR 0003](adr/0003-optional-fields.md).
+- Errors are values with a stable code ([spec 13.4](spec.md#134-error-codes)); nothing throws across
+  IPC.
+- Formatting is Biome's, with line width 120 and no semicolons. Markdown is not formatted by a tool
+  ([ADR 0001](adr/0001-lint-and-format-with-biome.md)); wrap prose at about 100 columns.
+- Everything must work on Windows: `node:path` for paths, no assumption about case sensitivity, no
+  shell syntax in scripts.
+
+## Dependencies
+
+The policy is [spec section 17](spec.md#17-dependency-policy); the inventory is
+[dependencies.md](dependencies.md).
+
+- Versions are exact (`savePrefix` is empty in `pnpm-workspace.yaml`). Name the exact version when
+  adding: `pnpm --filter @napkid/desktop add some-package@1.2.3`.
+- pnpm holds back versions that were published very recently. If such a version is named exactly,
+  pnpm adds it to an exclusion list in `pnpm-workspace.yaml` instead of failing. Do not keep such an
+  entry: choose the previous release.
+- A dependency with an install script needs an explicit decision in `allowBuilds`.
+- A package that the app imports at runtime goes into `dependencies` of `apps/desktop`, even though
+  everything is bundled: the audit and the license inventory read that field.
+
+### Adding a shadcn/ui component
+
+`apps/desktop/components.json` configures the shadcn CLI for the renderer directory. Components are
+copied into `src/renderer/components/ui` and then treated as project code: formatted, type-checked,
+with `cn` imported from `@/lib/utils`. Record any runtime package a component needs in
+[dependencies.md](dependencies.md).

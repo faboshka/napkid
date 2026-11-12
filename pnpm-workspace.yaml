@@ -1,0 +1,15 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Dependencies are pinned to exact versions (spec section 17).
+savePrefix: ""
+
+# pnpm runs no dependency install script unless it is allowed here (spec 4.7), and it wants a decision
+# for each package it flags. Nothing needs to run.
+allowBuilds:
+  # The package has no install script to run: allowing it downloads nothing. Its runtime is fetched on
+  # first use, or ahead of time by "pnpm electron:install" (docs/notes/2026-11-12-phase-0-findings.md).
+  electron: false
+  # Only prepares a helper for Squirrel installers, which this project does not build.
+  electron-winstaller: false

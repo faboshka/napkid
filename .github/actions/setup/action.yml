@@ -1,0 +1,30 @@
+name: Set up
+description: Installs pnpm, the pinned Node.js, and the dependencies from the frozen lockfile, with caches.
+
+runs:
+  using: composite
+  steps:
+    # Takes the pnpm version from the packageManager field of package.json.
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+
+    # The Electron package fetches its runtime on first use, and the packaging tool fetches it again
+    # per target. Each reads its own variable for the directory that keeps the downloads.
+    - name: Locate the Electron download cache
+      shell: bash
+      run: |
+        echo "electron_config_cache=${RUNNER_TEMP}/electron-cache" >> "${GITHUB_ENV}"
+        echo "ELECTRON_CACHE=${RUNNER_TEMP}/electron-cache" >> "${GITHUB_ENV}"
+
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/electron-cache
+        key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile

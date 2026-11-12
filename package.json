@@ -1,0 +1,45 @@
+{
+  "name": "napkid",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Offline Markdown Kanban. Your issues. Your files. Your board.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/faboshka/napkid.git"
+  },
+  "type": "module",
+  "packageManager": "pnpm@11.28.11",
+  "engines": {
+    "node": ">=24.15.0 <25"
+  },
+  "scripts": {
+    "dev": "node scripts/run-steps.ts electron:install dev:run",
+    "dev:run": "pnpm --filter @napkid/desktop dev",
+    "electron:install": "pnpm --filter @napkid/desktop exec install-electron",
+    "build": "pnpm --filter @napkid/desktop build",
+    "typecheck": "node scripts/typecheck.ts",
+    "lint": "biome lint --error-on-warnings",
+    "format": "biome format --write",
+    "format:check": "biome format",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:e2e": "node scripts/run-steps.ts electron:install build test:e2e:run",
+    "test:e2e:run": "pnpm --filter @napkid/desktop exec playwright test",
+    "check": "node scripts/run-steps.ts format:check lint check:docs typecheck test",
+    "check:deps": "vitest run --project tooling",
+    "check:docs": "node scripts/check-docs-ascii.ts",
+    "package": "node scripts/run-steps.ts build package:run",
+    "package:run": "pnpm --filter @napkid/desktop exec electron-builder --publish never",
+    "smoke:packaged": "node scripts/smoke-packaged.ts",
+    "deps:audit": "pnpm audit --prod",
+    "deps:licenses": "pnpm --recursive licenses list --prod"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.6",
+    "@types/node": "24.19.2",
+    "@vitest/coverage-v8": "5.1.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.0"
+  }
+}
