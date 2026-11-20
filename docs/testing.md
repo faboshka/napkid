@@ -95,6 +95,10 @@ Playwright starts the built app from `apps/desktop` with a fresh user-data direc
 
 Things to know when writing one:
 
+- `launch()` returns once the app has put something on the page, and allows 30 seconds for that. The
+  first start on a CI machine can take many seconds, several times longer than an assertion waits, and
+  how fast the app starts is not what these tests check. A test that needs the page while it is still
+  loading passes `{ waitForContent: false }` and calls `contentShown(page)` when it wants to go on.
 - Playwright emulates a light color scheme unless told otherwise. The fixture passes
   `colorScheme: null`, because the app decides the scheme.
 - After the app cancels a navigation, Playwright keeps waiting for it. Assert a blocked navigation

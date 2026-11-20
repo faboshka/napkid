@@ -10,11 +10,29 @@ export interface RunningApp {
   readonly page: Page
 }
 
+export interface LaunchOptions {
+  /** Pass false to get the page while it may still be loading. Defaults to waiting for the first content. */
+  readonly waitForContent?: boolean
+}
+
 interface Fixtures {
   /** A fresh user-data directory, so no test sees the preferences of another or of the developer. */
   userDataDirectory: string
   /** Starts the built app on the test's user-data directory. Every instance is closed when the test ends. */
-  launch: () => Promise<RunningApp>
+  launch: (options?: LaunchOptions) => Promise<RunningApp>
+}
+
+const STARTUP_TIMEOUT_MS = 30_000
+
+/**
+ * Waits until the app has put something on the page.
+ *
+ * The first start on a CI machine can take many seconds (cold caches, a virus scanner reading the
+ * runtime), several times longer than an assertion waits. How fast the app starts is not what these
+ * tests check, so starting has its own limit here and the assertions keep theirs.
+ */
+export async function contentShown(page: Page): Promise<void> {
+  await page.locator("#root > *").first().waitFor({ state: "visible", timeout: STARTUP_TIMEOUT_MS })
 }
 
 export const test = base.extend<Fixtures>({
@@ -28,14 +46,18 @@ export const test = base.extend<Fixtures>({
 
   launch: async ({ userDataDirectory }, use) => {
     const started: ElectronApplication[] = []
-    await use(async () => {
+    await use(async (options = {}) => {
       const app = await electron.launch({
         args: [appDirectory, `--user-data-dir=${userDataDirectory}`],
         // Playwright emulates a light scheme unless told not to; the app has to decide the scheme itself.
         colorScheme: null,
       })
       started.push(app)
-      return { electron: app, page: await app.firstWindow() }
+      const page = await app.firstWindow()
+      if (options.waitForContent !== false) {
+        await contentShown(page)
+      }
+      return { electron: app, page }
     })
     for (const app of started) {
       await app.close().catch(() => undefined)

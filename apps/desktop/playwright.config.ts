@@ -9,4 +9,7 @@ export default defineConfig({
   workers: 1,
   timeout: 60_000,
   reporter: "list",
+  // On CI Playwright would run git, including a fetch from the network, to describe the commit in a
+  // report. The list reporter shows none of it, and the fetch delays the start of the tests.
+  captureGitInfo: { commit: false, diff: false },
 })

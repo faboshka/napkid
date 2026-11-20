@@ -94,7 +94,38 @@ answers. With that, the adapter as committed fails the contract tests and the fi
 The deprecation warning in the Windows logs (`DEP0190`) comes from the installer of the pnpm setup
 action, not from this repository.
 
+## Second CI run: a slow start on Windows
+
+One end-to-end test failed on Windows, the first of six: the heading of the app was not on the page
+within the five seconds an assertion waits. The other five passed.
+
+Nothing in the app had changed. The numbers point at the machine: the first test took 9.0 seconds
+where it had taken 3.2 in the green run before, and the second took 4.7 where it had taken 0.8. From
+the third test on the times were normal. The first start of the app on a fresh runner pays for cold
+caches and for whatever reads the newly installed runtime, and this time that cost more than five
+seconds. The page snapshot that Playwright uploaded with the run was not looked at; it would show an
+empty page if this reading is right.
+
+Reproduced locally by delaying the first render by seven seconds: the same test fails with the same
+message. What changed:
+
+- `launch()` in `apps/desktop/e2e/app.ts` now waits until the app has put something on the page,
+  with its own limit of 30 seconds, before it hands the page to the test. Until now the first
+  assertion of each test did that waiting, with the five seconds meant for an assertion. No assertion
+  and no assertion timeout changed.
+- The regression test for a reload during the first load asks for the page without that wait.
+- Playwright's collection of git information is switched off. On CI it ran git commands, including a
+  fetch from the network that timed out after three seconds right before the tests started, for a
+  report that the list reporter does not produce.
+
+With the seven-second delay in place the changed fixture passes; without the delay all six tests pass
+as before.
+
 ## Mistakes worth not repeating
+
+- The end-to-end tests let their first assertion wait for the app to start. An assertion's timeout is
+  sized for a change on a running page, not for a cold start, and nobody had chosen five seconds as a
+  limit for starting.
 
 - The Node.js adapter mapped error codes of the system to its own reasons and the tests asserted the
   reasons. That is a hidden dependence on one system's codes. Where the adapter can look first, it

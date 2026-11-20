@@ -148,10 +148,19 @@ systems "not a directory". The Node.js adapter passed that answer on. It now loo
 way itself, for every call, and the contract tests assert the same result on every system
 ([findings](notes/2026-11-20-phase-1-findings.md#first-ci-run)).
 
+In the run after that fix, the owner reported one failure in `e2e` on Windows: the first test did
+not see the app's content within the five seconds an assertion waits. The first start on that runner
+took about three times as long as in the run before. Starting the app now has its own limit in the
+test fixture, and the assertions keep theirs
+([findings](notes/2026-11-20-phase-1-findings.md#second-ci-run-a-slow-start-on-windows)). The result
+of the other jobs of that run was not reported.
+
 ### To confirm after the next push
 
-1. `test` on `windows-2025` is green.
-2. The other jobs are still green.
+1. `e2e` on `windows-2025` is green.
+2. `test` on `windows-2025` is green: the fix for a file in place of a folder has not been seen
+   passing there yet.
+3. The other jobs are still green.
 
 Still open from Phase 0: the `package` workflow, started by hand (item 6 of the Phase 0 list). Run
 results cannot be read from the development machine, so the owner reports them.
