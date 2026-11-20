@@ -81,6 +81,8 @@ test("INV-11: the page has no Node.js access and sees only the intended API", as
         "refresh",
       ],
       issues: ["applyChange", "copyPath", "create", "get", "listActive", "move", "onChanged", "reveal"],
+      attachments: ["choose", "delete", "importFiles", "list", "onChanged", "reveal"],
+      history: ["getRevision", "listRevisions", "restoreRevision"],
       recovery: ["discardDraft", "listDrafts", "saveDraft"],
     },
     functionsOnly: true,

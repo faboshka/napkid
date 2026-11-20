@@ -44,6 +44,11 @@ const TEXT_ON_SURFACE: ReadonlyArray<readonly [string, string]> = [
   ["muted-foreground", "muted"],
   ["muted-foreground", "card"],
   ["destructive", "background"],
+  // The difference view draws ordinary text on these.
+  ["foreground", "diff-added"],
+  ["foreground", "diff-added-strong"],
+  ["foreground", "diff-removed"],
+  ["foreground", "diff-removed-strong"],
 ]
 
 describe("theme tokens", () => {

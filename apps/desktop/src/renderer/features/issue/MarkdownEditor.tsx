@@ -22,6 +22,8 @@ export interface MarkdownEditorProps {
   readonly onChange: (text: string) => void
   /** Ctrl/Cmd+S and Ctrl/Cmd+Enter inside the editor (spec 12.10). */
   readonly onSave: () => void
+  /** Where the cursor is, whenever it moves: a reference to an attachment is put there (spec 8.6). */
+  readonly onCursor?: (position: number) => void
   /** The accessible name of the text box. */
   readonly label: string
   readonly autoFocus?: boolean
@@ -30,7 +32,7 @@ export interface MarkdownEditorProps {
 
 // Every color is a theme token (spec 12.11). The tokens are custom properties of the page, and those are
 // inherited into the shadow tree the editor lives in.
-const theme = EditorView.theme({
+export const editorTheme = EditorView.theme({
   "&": {
     color: "var(--foreground)",
     backgroundColor: "var(--background)",
@@ -65,6 +67,26 @@ const highlighting = HighlightStyle.define([
 
 /** Marks a change that puts text from outside into the editor, as opposed to one the user made in it. */
 const fromOutside = Annotation.define<boolean>()
+
+/**
+ * The smallest replacement that turns one text into another: what differs between their common start
+ * and their common end. Text that arrives from outside is applied this way, so that the cursor and the
+ * undo history stay with the text around the change.
+ */
+export function minimalChange(current: string, next: string): { from: number; to: number; insert: string } {
+  const limit = Math.min(current.length, next.length)
+  let start = 0
+  while (start < limit && current.charCodeAt(start) === next.charCodeAt(start)) {
+    start += 1
+  }
+  let currentEnd = current.length
+  let nextEnd = next.length
+  while (currentEnd > start && nextEnd > start && current.charCodeAt(currentEnd - 1) === next.charCodeAt(nextEnd - 1)) {
+    currentEnd -= 1
+    nextEnd -= 1
+  }
+  return { from: start, to: currentEnd, insert: next.slice(start, nextEnd) }
+}
 
 // Each line takes its direction from its own text, so left-to-right and right-to-left lines can be
 // mixed in one description (spec 12.12).
@@ -103,12 +125,20 @@ const lineDirections = ViewPlugin.fromClass(
  * that is a style element, which the content policy refuses; in a shadow tree it is a style sheet
  * object, which the policy has no objection to (ADR 0015).
  */
-export function MarkdownEditor({ value, onChange, onSave, label, autoFocus, className }: MarkdownEditorProps) {
+export function MarkdownEditor({
+  value,
+  onChange,
+  onSave,
+  onCursor,
+  label,
+  autoFocus,
+  className,
+}: MarkdownEditorProps) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   // The editor is created once; it reaches the handlers of the latest render through this.
-  const handlers = useRef({ onChange, onSave })
-  handlers.current = { onChange, onSave }
+  const handlers = useRef({ onChange, onSave, onCursor })
+  handlers.current = { onChange, onSave, onCursor }
   const initial = useRef({ value, label, autoFocus })
 
   useEffect(() => {
@@ -132,7 +162,7 @@ export function MarkdownEditor({ value, onChange, onSave, label, autoFocus, clas
           EditorView.lineWrapping,
           EditorView.perLineTextDirection.of(true),
           lineDirections,
-          placeholder("Write the description in Markdown"),
+          placeholder("Write in Markdown"),
           // Before the standard keys, where Ctrl/Cmd+Enter would insert a line.
           Prec.high(
             keymap.of([
@@ -151,12 +181,15 @@ export function MarkdownEditor({ value, onChange, onSave, label, autoFocus, clas
           keymap.of([...defaultKeymap, ...historyKeymap]),
           markdown(),
           syntaxHighlighting(highlighting),
-          theme,
+          editorTheme,
           // No spellcheck: its dictionaries would be downloaded (spec 14.5).
           EditorView.contentAttributes.of({ "aria-label": initial.current.label, spellcheck: "false" }),
           EditorView.updateListener.of((update) => {
             if (update.docChanged && !update.transactions.some((transaction) => transaction.annotation(fromOutside))) {
               handlers.current.onChange(update.state.doc.toString())
+            }
+            if (update.selectionSet || update.docChanged || update.focusChanged) {
+              handlers.current.onCursor?.(update.state.selection.main.head)
             }
           }),
         ],
@@ -175,9 +208,15 @@ export function MarkdownEditor({ value, onChange, onSave, label, autoFocus, clas
   useEffect(() => {
     const current = view.current
     // Text that arrives from outside replaces what the editor holds; text it reported itself is already there.
-    if (current !== null && current.state.doc.toString() !== value) {
+    const held = current?.state.doc.toString()
+    if (current !== null && held !== undefined && held !== value) {
+      const change = minimalChange(held, value)
+      const head = current.state.selection.main.head
+      // Text that is put exactly where the cursor stands, such as a reference, leaves the cursor behind it.
+      const atCursor = change.from === change.to && change.from === head
       current.dispatch({
-        changes: { from: 0, to: current.state.doc.length, insert: value },
+        changes: change,
+        ...(atCursor ? { selection: { anchor: head + change.insert.length } } : {}),
         annotations: fromOutside.of(true),
       })
     }

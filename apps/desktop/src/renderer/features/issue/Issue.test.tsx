@@ -642,7 +642,8 @@ describe("unsaved content (spec 12.9)", () => {
 })
 
 describe("recovered drafts (spec 10.7, scenario G)", () => {
-  const draft = (overrides: Partial<EmergencyDraft> = {}): EmergencyDraft => ({
+  type DescriptionDraftFile = Extract<EmergencyDraft, { type: "description" }>
+  const draft = (overrides: Partial<DescriptionDraftFile> = {}): DescriptionDraftFile => ({
     issueId: 1,
     type: "description",
     baseHash: fakeHash("The saved text of **one**."),

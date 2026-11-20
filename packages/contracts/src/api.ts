@@ -21,11 +21,23 @@ import type {
   WorkspaceState,
   WorkspaceStoppedEvent,
 } from "./calls"
+import type { Attachment, AttachmentRequest, AttachmentsChangedEvent } from "./attachments"
+import type { GetRevisionRequest, RestoreRevisionRequest, Revision, RevisionInfo } from "./history"
 import type { IpcResult } from "./ipc/result"
 import type { CreateIssueInput, IssueDetail, IssueSummary, WorkspaceProblem } from "./issues"
 import type { DiscardDraftRequest, EmergencyDraft, SaveDraftRequest } from "./recovery"
 
 export type Unsubscribe = () => void
+
+/**
+ * A file the user dropped on the window or pasted into it, as the page holds it. This package knows
+ * no browser types, so it names only what is used of one.
+ */
+export interface UserFile {
+  readonly name: string
+  readonly type: string
+  arrayBuffer(): Promise<ArrayBuffer>
+}
 
 /** Everything the preload script exposes to the renderer as `window.napkid` (spec 4.2). */
 export interface NapkidApi {
@@ -69,6 +81,24 @@ export interface NapkidApi {
     reveal(request: { id: number }): Promise<IpcResult<null>>
     copyPath(request: { id: number }): Promise<IpcResult<null>>
     onChanged(listener: (event: IssuesChangedEvent) => void): Unsubscribe
+  }
+  readonly attachments: {
+    list(request: { id: number }): Promise<IpcResult<Attachment[]>>
+    /** Shows the system's file dialog and imports what the user picks. */
+    choose(request: { id: number }): Promise<IpcResult<Attachment[]>>
+    /**
+     * Imports files the user dropped or pasted. The preload script takes their paths, or their bytes
+     * when they are not files on disk, and hands them to the main process. The page sees neither.
+     */
+    importFiles(id: number, files: readonly UserFile[]): Promise<IpcResult<Attachment[]>>
+    delete(request: AttachmentRequest): Promise<IpcResult<null>>
+    reveal(request: AttachmentRequest): Promise<IpcResult<null>>
+    onChanged(listener: (event: AttachmentsChangedEvent) => void): Unsubscribe
+  }
+  readonly history: {
+    listRevisions(request: { id: number }): Promise<IpcResult<RevisionInfo[]>>
+    getRevision(request: GetRevisionRequest): Promise<IpcResult<Revision>>
+    restoreRevision(request: RestoreRevisionRequest): Promise<IpcResult<IssueDetail>>
   }
   readonly recovery: {
     listDrafts(): Promise<IpcResult<EmergencyDraft[]>>

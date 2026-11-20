@@ -3,7 +3,7 @@ import { readHead } from "../history/revisions"
 import { type CrashVariant, createFaultFileSystem } from "../persistence/fault-file-system"
 import { contentHash } from "../persistence/hash"
 import { createMemoryFileSystem, type MemoryFileSystem } from "../persistence/memory-file-system"
-import { text } from "../test-support/bytes"
+import { bytes, text } from "../test-support/bytes"
 import { expectOk, issueText, readText, snapshot, testEnvironment, writeExternally } from "../test-support/workspace"
 import type { WorkspaceSession } from "./session"
 import { createWorkspace, openWorkspace } from "./workspace"
@@ -11,14 +11,20 @@ import { createWorkspace, openWorkspace } from "./workspace"
 const VARIANTS: CrashVariant[] = ["before", "partial", "after"]
 const HAND_WRITTEN = "---\nid: 3\ntitle: By hand\nstatus: todo\nextra: kept\n---\n\nNotes.\n"
 
-/** A workspace with two issues, one of them edited outside the app since its last revision, and a hand-written one. */
-async function baseWorkspace(): Promise<MemoryFileSystem> {
+type Operation = (session: WorkspaceSession) => Promise<unknown>
+
+/**
+ * A workspace with two issues, one of them edited outside the app since its last revision, and a
+ * hand-written one. `prepare` adds what a test needs to be there before the operation it interrupts.
+ */
+async function baseWorkspace(prepare?: Operation): Promise<MemoryFileSystem> {
   const environment = testEnvironment()
   const fs = createMemoryFileSystem({ now: () => environment.now() })
   expectOk(await createWorkspace(fs, environment, { name: "Crash" }))
   const session = expectOk(await openWorkspace(fs, environment))
   expectOk(await session.createIssue({ title: "One", description: "First text." }))
   expectOk(await session.createIssue({ title: "Two", priority: "low" }))
+  await prepare?.(session)
   await session.close()
   await writeExternally(fs, "000002.md", (await readText(fs, "000002.md")).replace("Two", "Two, edited outside"))
   await writeExternally(fs, "000003.md", HAND_WRITTEN)
@@ -35,8 +41,8 @@ interface Sweep {
  * then again for every call and every way a crash can cut it short. After each crash the workspace is
  * opened by a new process, and the result must be the complete old state or the complete new one.
  */
-async function sweep(operation: (session: WorkspaceSession) => Promise<unknown>, issueId: number): Promise<Sweep> {
-  const base = await baseWorkspace()
+async function sweep(operation: Operation, issueId: number, prepare?: Operation): Promise<Sweep> {
+  const base = await baseWorkspace(prepare)
   const oldState = await snapshot(base)
   // The same seed for every run: the IDs of transactions and locks are then the same, so the new state
   // of a crashed run can be compared with the new state of the complete one, byte for byte.
@@ -154,6 +160,104 @@ describe("crash-point enumeration (spec 18.3, P9)", () => {
     )
     expect(result.points).toBeGreaterThanOrEqual(22)
     expect([...result.outcomes].sort()).toEqual(["new", "old"])
+  })
+
+  it("INV-5 INV-6 adding an update is all or nothing", async () => {
+    const result = await sweep((session) => session.applyChange(1, { type: "add-update", text: "An update." }), 1)
+    expect(result.points).toBeGreaterThanOrEqual(12)
+    expect([...result.outcomes].sort()).toEqual(["new", "old"])
+  })
+
+  it("INV-5 INV-6 editing, deleting, and restoring an update are each all or nothing", async () => {
+    const withUpdate: Operation = async (session) => {
+      expectOk(await session.applyChange(1, { type: "add-update", text: "An update." }))
+    }
+    const seen = async (session: WorkspaceSession) => {
+      const update = expectOk(await session.getIssue(1)).updates[0]
+      if (update === undefined) {
+        throw new Error("The issue has no update.")
+      }
+      return { updateId: update.id, seenHash: update.hash }
+    }
+
+    const edited = await sweep(
+      async (session) => session.applyChange(1, { type: "edit-update", text: "Reworded.", ...(await seen(session)) }),
+      1,
+      withUpdate,
+    )
+    expect(edited.points).toBeGreaterThanOrEqual(12)
+    expect([...edited.outcomes].sort()).toEqual(["new", "old"])
+
+    const deleted = await sweep(
+      async (session) => session.applyChange(1, { type: "delete-update", ...(await seen(session)) }),
+      1,
+      withUpdate,
+    )
+    expect(deleted.points).toBeGreaterThanOrEqual(12)
+    expect([...deleted.outcomes].sort()).toEqual(["new", "old"])
+
+    // The text of a deleted update is in the history alone: a crash while it is put back must not cost it.
+    const restored = await sweep(
+      async (session) => session.applyChange(1, { type: "restore-update", ...(await seen(session)) }),
+      1,
+      async (session) => {
+        await withUpdate(session)
+        expectOk(await session.applyChange(1, { type: "delete-update", ...(await seen(session)) }))
+      },
+    )
+    expect(restored.points).toBeGreaterThanOrEqual(12)
+    expect([...restored.outcomes].sort()).toEqual(["new", "old"])
+  })
+
+  it("INV-5 INV-6 restoring a revision is all or nothing, and no earlier revision is touched", async () => {
+    const result = await sweep(
+      async (session) => {
+        const current = expectOk(await session.getIssue(1))
+        await session.restoreRevision({ id: 1, revision: 1, seenVersion: current.version })
+      },
+      1,
+      async (session) => {
+        expectOk(await session.applyChange(1, { type: "set-title", value: "Renamed", seen: "One" }))
+        expectOk(await session.applyChange(1, { type: "add-update", text: "An update." }))
+        expectOk(
+          await session.applyChange(1, {
+            type: "set-description",
+            text: "Second text.",
+            baseHash: contentHash("First text."),
+          }),
+        )
+      },
+    )
+    expect(result.points).toBeGreaterThanOrEqual(12)
+    expect([...result.outcomes].sort()).toEqual(["new", "old"])
+  })
+
+  it("INV-5 INV-9 an attachment is there whole or not at all, and the issue is untouched either way", async () => {
+    const added = await sweep(
+      (session) => session.importAttachment(1, { name: "shot.png", data: bytes("an image") }),
+      1,
+    )
+    expect(added.points).toBeGreaterThanOrEqual(3)
+    expect([...added.outcomes].sort()).toEqual(["new", "old"])
+
+    // A second file under a name that is taken: the first one is never the price of a crash.
+    const second = await sweep(
+      (session) => session.importAttachment(1, { name: "shot.png", data: bytes("another") }),
+      1,
+      async (session) => {
+        expectOk(await session.importAttachment(1, { name: "shot.png", data: bytes("an image") }))
+      },
+    )
+    expect([...second.outcomes].sort()).toEqual(["new", "old"])
+
+    const removed = await sweep(
+      (session) => session.deleteAttachment(1, "shot.png"),
+      1,
+      async (session) => {
+        expectOk(await session.importAttachment(1, { name: "shot.png", data: bytes("an image") }))
+      },
+    )
+    expect([...removed.outcomes].sort()).toEqual(["new", "old"])
   })
 
   it("INV-5 opening a workspace can be interrupted at any point and repeated", async () => {

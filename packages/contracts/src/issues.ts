@@ -110,8 +110,9 @@ export type CreateIssueInput = z.input<typeof CreateIssueInputSchema>
 
 /**
  * A change the user asks for, applied to the file as it is on disk at that moment (spec 8.1). A field
- * change carries the value the user saw; a description change carries the hash of the text it started
- * from. That is what a conflict is judged against.
+ * change carries the value the user saw; a change to the description or to an update carries the hash
+ * of the text it started from. That is what a conflict is judged against. A new update conflicts with
+ * nothing.
  */
 export const IssueChangeSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("set-title"), value: TitleSchema, seen: z.string() }),
@@ -120,6 +121,16 @@ export const IssueChangeSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("set-due-date"), value: DueDateSchema.nullable(), seen: z.string().nullable() }),
   z.strictObject({ type: z.literal("set-tags"), value: TagsSchema, seen: z.array(z.string()) }),
   z.strictObject({ type: z.literal("set-description"), text: z.string(), baseHash: HashSchema }),
+  // Updates (spec 8.5). A change to an existing update carries the hash of the update the user saw.
+  z.strictObject({ type: z.literal("add-update"), text: z.string() }),
+  z.strictObject({
+    type: z.literal("edit-update"),
+    updateId: z.string().min(1),
+    text: z.string(),
+    seenHash: HashSchema,
+  }),
+  z.strictObject({ type: z.literal("delete-update"), updateId: z.string().min(1), seenHash: HashSchema }),
+  z.strictObject({ type: z.literal("restore-update"), updateId: z.string().min(1), seenHash: HashSchema }),
 ])
 export type IssueChange = z.input<typeof IssueChangeSchema>
 

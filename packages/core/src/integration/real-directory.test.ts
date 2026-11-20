@@ -209,6 +209,152 @@ describe("scenario I: symbolic links inside a workspace (INV-10)", () => {
   })
 })
 
+describe("updates, attachments, and restored revisions on disk (spec 8.5, 8.6, 9.6)", () => {
+  it("stores an attachment as the bytes it is, never replaces one, and finds everything again after reopening", async () => {
+    const { root, fs } = await realWorkspace()
+    const session = expectOk(await openWorkspace(fs, environment()))
+    const created = expectOk(await session.createIssue({ title: "With files", description: "First." }))
+    // Bytes that no text encoding would carry through unchanged.
+    const data = new Uint8Array([0, 255, 13, 10, 26, 128, 13, 10])
+    const first = expectOk(await session.importAttachment(1, { name: "Shot.png", data }))
+    // The same name in another case is the same file on Windows and macOS, so it is taken everywhere (INV-12).
+    const second = expectOk(await session.importAttachment(1, { name: "shot.png", data: new Uint8Array([1]) }))
+    const odd = expectOk(await session.importAttachment(1, { name: 'a<b>:"c|d?.txt', data: new Uint8Array([2]) }))
+    const reserved = expectOk(await session.importAttachment(1, { name: "NUL.txt", data: new Uint8Array([3]) }))
+    expect([first.name, second.name, odd.name, reserved.name]).toEqual([
+      "Shot.png",
+      "shot-2.png",
+      "a_b___c_d_.txt",
+      "_NUL.txt",
+    ])
+    const folder = join(root, "attachments", "000001")
+    expect((await readdir(folder)).sort()).toEqual(["Shot.png", "_NUL.txt", "a_b___c_d_.txt", "shot-2.png"])
+    expect(new Uint8Array(await readFile(join(folder, "Shot.png")))).toEqual(data)
+
+    const described = expectOk(
+      await session.applyChange(1, {
+        type: "set-description",
+        text: `${first.reference}\n\n${odd.reference}`,
+        baseHash: created.description.hash,
+      }),
+    )
+    expect(described.warnings).toEqual([])
+    const added = expectOk(await session.applyChange(1, { type: "add-update", text: "An update." }))
+    const update = added.updates[0]
+    expectOk(
+      await session.applyChange(1, {
+        type: "delete-update",
+        updateId: update?.id ?? "",
+        seenHash: update?.hash ?? "",
+      }),
+    )
+    const restored = expectOk(
+      await session.restoreRevision({
+        id: 1,
+        revision: 3,
+        seenVersion: (await session.getIssue(1)).ok ? expectOk(await session.getIssue(1)).version : "",
+      }),
+    )
+    expect(restored.updates.map((entry) => entry.text)).toEqual(["An update."])
+    await session.close()
+
+    const reopened = expectOk(await openWorkspace(await workspaceDirectory(root, environment()), environment()))
+    expect(reopened.problems()).toEqual([])
+    expect(reopened.listActive()[0]?.warnings).toEqual([])
+    expect(
+      expectOk(await reopened.listAttachments(1)).map((attachment) => [attachment.name, attachment.referenced]),
+    ).toEqual([
+      ["_NUL.txt", false],
+      ["a_b___c_d_.txt", true],
+      ["shot-2.png", false],
+      ["Shot.png", true],
+    ])
+    expect(expectOk(await reopened.readAttachment(1, "Shot.png"))).toEqual({ data, contentType: "image/png" })
+    const history = expectOk(await reopened.listRevisions(1))
+    expect(history.map((revision) => revision.events[0]?.type)).toEqual([
+      "issue_created",
+      "description_changed",
+      "update_added",
+      "update_deleted",
+      "revision_restored",
+    ])
+    expect(history.every((revision) => !revision.damaged)).toBe(true)
+    // INV-6: the newest revision is the issue file, byte for byte.
+    expect(
+      (await readFile(join(root, "000001.md"))).equals(await readFile(join(root, ".napkid/history/000001/000005.md"))),
+    ).toBe(true)
+    await reopened.close()
+  })
+
+  it("scenario I: never attaches, lists, shows, or deletes through a link (INV-10)", async (context) => {
+    const { root, fs } = await realWorkspace()
+    const outside = await temporaryDirectory()
+    await writeFile(join(outside, "precious.png"), "do not touch")
+    const session = expectOk(await openWorkspace(fs, environment()))
+    expectOk(await session.createIssue({ title: "One" }))
+    expectOk(await session.createIssue({ title: "Two" }))
+
+    // The attachment folder of issue 1 is a link to a folder somewhere else.
+    await mkdir(join(root, "attachments"))
+    await symlink(outside, join(root, "attachments", "000001"), "junction")
+    const refused = expectError(
+      await session.importAttachment(1, { name: "new.png", data: new Uint8Array([1]) }),
+      "INVALID_PATH",
+    )
+    expect(refused.message).toBe("A symbolic link is in the way: attachments/000001")
+    expect(expectOk(await session.listAttachments(1))).toEqual([])
+    // The issue itself stays usable, and a reference into the linked folder is a reference to nothing.
+    const one = expectOk(await session.getIssue(1))
+    const described = expectOk(
+      await session.applyChange(1, {
+        type: "set-description",
+        text: "![p](attachments/000001/precious.png)",
+        baseHash: one.description.hash,
+      }),
+    )
+    expect(described.warnings.map((warning) => warning.code)).toEqual(["attachment-missing"])
+    // The link is listed for the user to deal with; the issue beside it is none the worse.
+    expectOk(await session.refresh())
+    expect(session.problems()).toEqual([
+      {
+        path: "attachments/000001",
+        code: "symlink",
+        message: "This is a symbolic link. napkid does not follow links.",
+      },
+    ])
+    expect(
+      session
+        .listActive()
+        .map((issue) => issue.id)
+        .sort(),
+    ).toEqual([1, 2])
+    expectError(await session.readAttachment(1, "precious.png"), "VALIDATION_ERROR")
+    expectError(await session.deleteAttachment(1, "precious.png"), "VALIDATION_ERROR")
+    expect(await snapshot(createNodeFileSystem(outside))).toEqual({ "precious.png": "do not touch" })
+
+    // A file in the attachment folder of issue 2 is a link to a file somewhere else.
+    expectOk(await session.importAttachment(2, { name: "real.png", data: new Uint8Array([1]) }))
+    try {
+      await symlink(join(outside, "precious.png"), join(root, "attachments", "000002", "linked.png"), "file")
+    } catch (error) {
+      // Windows lets only privileged processes link to a file; the junction above needs none.
+      if (process.platform === "win32") {
+        await session.close()
+        context.skip()
+      }
+      throw error
+    }
+    expect(expectOk(await session.listAttachments(2)).map((attachment) => attachment.name)).toEqual(["real.png"])
+    expectError(await session.readAttachment(2, "linked.png"), "VALIDATION_ERROR")
+    expectError(await session.deleteAttachment(2, "linked.png"), "VALIDATION_ERROR")
+    // A file with the name of the link is not written through it: the name is taken.
+    const beside = expectOk(await session.importAttachment(2, { name: "linked.png", data: new Uint8Array([9]) }))
+    expect(beside.name).toBe("linked-2.png")
+    await session.close()
+    expect(await readFile(join(outside, "precious.png"), "utf8")).toBe("do not touch")
+  })
+})
+
 describe("scenario O: the lock and real processes (INV-14)", () => {
   it("takes over the lock of a process that has ended, and respects one that is running", async () => {
     const { root, fs } = await realWorkspace()

@@ -72,6 +72,10 @@ describe("issue contracts", () => {
       { type: "set-due-date", value: "2026-12-01", seen: null },
       { type: "set-tags", value: ["a"], seen: [] },
       { type: "set-description", text: "", baseHash: HASH },
+      { type: "add-update", text: "A new update." },
+      { type: "edit-update", updateId: "u-1", text: "Reworded.", seenHash: HASH },
+      { type: "delete-update", updateId: "u-1", seenHash: HASH },
+      { type: "restore-update", updateId: "u-1", seenHash: HASH },
     ]
     for (const change of valid) {
       expect(IssueChangeSchema.safeParse(change).success, change.type).toBe(true)
@@ -84,6 +88,15 @@ describe("issue contracts", () => {
       { type: "set-description", text: "x", baseHash: "not a hash" },
       { type: "set-description", text: "x", baseHash: HASH, extra: true },
       { type: "set-rank", value: "a", seen: "b" },
+      // A change to an update says which one, and what the user saw of it (spec 8.5).
+      { type: "edit-update", text: "Reworded.", seenHash: HASH },
+      { type: "edit-update", updateId: "", text: "Reworded.", seenHash: HASH },
+      { type: "edit-update", updateId: "u-1", text: "Reworded." },
+      { type: "delete-update", updateId: "u-1" },
+      { type: "delete-update", updateId: "u-1", seenHash: "not a hash" },
+      { type: "restore-update", updateId: "u-1", seenHash: HASH, text: "Whatever the page says." },
+      { type: "add-update", text: "A new update.", id: "u-chosen-by-the-page" },
+      { type: "add-update", text: "A new update.", at: "2026-01-01T00:00:00Z" },
       null,
     ]
     for (const change of invalid) {

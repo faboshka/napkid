@@ -1,4 +1,4 @@
-export type { NapkidApi, Unsubscribe } from "./api"
+export type { NapkidApi, Unsubscribe, UserFile } from "./api"
 export {
   type AppInfo,
   AppInfoSchema,
@@ -42,6 +42,8 @@ export {
   OpenRecentRequestedEventSchema,
   type OpenWorkspaceRequest,
   OpenWorkspaceRequestSchema,
+  attachmentCalls,
+  historyCalls,
   type RecentWorkspace,
   RecentWorkspaceSchema,
   recoveryCalls,
@@ -74,6 +76,38 @@ export {
   TimestampSchema,
   TitleSchema,
 } from "./fields"
+export {
+  ATTACHMENT_CONFIRM_BYTES,
+  ATTACHMENT_ORIGIN,
+  type Attachment,
+  type AttachmentRequest,
+  AttachmentRequestSchema,
+  AttachmentSchema,
+  type AttachmentsChangedEvent,
+  AttachmentsChangedEventSchema,
+  attachmentDirectory,
+  attachmentNameOf,
+  attachmentUrl,
+  type ImportAttachmentsRequest,
+  ImportAttachmentsRequestSchema,
+  inlineImageType,
+} from "./attachments"
+export {
+  type GetRevisionRequest,
+  GetRevisionRequestSchema,
+  type RestoreRevisionRequest,
+  RestoreRevisionRequestSchema,
+  type Revision,
+  type RevisionEvent,
+  RevisionEventSchema,
+  type RevisionInfo,
+  RevisionInfoSchema,
+  type RevisionIssue,
+  RevisionIssueSchema,
+  RevisionSchema,
+  type RevisionSource,
+  RevisionSourceSchema,
+} from "./history"
 export type { IpcCall } from "./ipc/call"
 export { IPC_CHANNELS, IPC_EVENTS } from "./ipc/channels"
 export { err, type IpcError, IpcErrorSchema, type IpcResult, ok } from "./ipc/result"
@@ -104,6 +138,7 @@ export {
 export {
   type DiscardDraftRequest,
   DiscardDraftRequestSchema,
+  EMPTY_REGION_HASH,
   type EmergencyDraft,
   EmergencyDraftSchema,
   type SaveDraftRequest,

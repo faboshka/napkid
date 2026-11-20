@@ -1,3 +1,4 @@
+import type { WorkspaceProblem } from "@napkid/contracts"
 import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
@@ -27,7 +28,7 @@ const PROBLEMS = [
   },
 ]
 
-function renderApp(problems = PROBLEMS) {
+function renderApp(problems: readonly WorkspaceProblem[] = PROBLEMS) {
   const fake = createFakeApi({ workspace: { issues: [issue(1)], problems } })
   render(<App api={fake.api} />)
   return { fake, user: userEvent.setup() }
@@ -70,6 +71,26 @@ describe("workspace problems (spec 11.6)", () => {
     await user.click(screen.getByRole("button", { name: "Close Problems" }))
     expect(screen.getByRole("tab", { name: "Board", selected: true })).toBeVisible()
     expect(screen.queryByRole("tab", { name: "Problems" })).not.toBeInTheDocument()
+  })
+
+  it("lists a problem that belongs to no issue file, such as a link where an attachment folder belongs", async () => {
+    const { user } = renderApp([
+      {
+        path: "attachments/000001",
+        code: "symlink" as const,
+        message: "This is a symbolic link. napkid does not follow links.",
+      },
+    ])
+    await user.click(await screen.findByRole("button", { name: "View problems" }))
+
+    const items = screen.getAllByRole("listitem")
+    expect(items).toHaveLength(1)
+    expect(items[0]).toHaveTextContent("attachments/000001")
+    expect(items[0]).toHaveTextContent("napkid does not follow links")
+    // Nothing the app could do about it is offered, and the issue beside it stays on the board.
+    expect(within(items[0] as HTMLElement).queryByRole("combobox")).not.toBeInTheDocument()
+    await user.click(screen.getByRole("tab", { name: "Board" }))
+    expect(await screen.findByRole("button", { name: /^Issue 1:/ })).toBeVisible()
   })
 
   it("scenario R: Choose status puts a file with an unknown status back on the board", async () => {

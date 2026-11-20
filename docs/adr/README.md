@@ -24,3 +24,6 @@ for its status; a later record supersedes it. Start a new one from
 | [0015](0015-editor-in-a-shadow-tree.md) | The Markdown editor lives in a shadow tree; the content policy is unchanged | Accepted |
 | [0016](0016-external-links-are-confirmed-in-the-main-process.md) | External links are confirmed in the main process | Accepted |
 | [0017](0017-drafts-and-unsaved-text.md) | Drafts, unsaved text, and when the app asks | Accepted |
+| [0018](0018-attachments-protocol-and-import.md) | Attachments are served by the app's protocol and imported by the main process (P8) | Accepted |
+| [0019](0019-difference-view.md) | The difference between two revisions is CodeMirror's merge view (P7) | Accepted |
+| [0020](0020-updates-and-restoring-a-revision.md) | Updates and restoring a revision: what the spec left open | Accepted |

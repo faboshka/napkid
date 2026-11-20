@@ -7,7 +7,7 @@ export interface SmokeExpectation {
  * The groups of the preload API, in the order the preload script defines them. A group that appears
  * without being added here on purpose fails the packaged build, like one that goes missing.
  */
-export const API_GROUPS = ["app", "workspace", "issues", "recovery"] as const
+export const API_GROUPS = ["app", "workspace", "issues", "attachments", "history", "recovery"] as const
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)

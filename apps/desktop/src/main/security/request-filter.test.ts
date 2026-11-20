@@ -20,6 +20,9 @@ const OUTBOUND = [
 describe("request filter", () => {
   it("INV-11: a release build allows the app's own content and nothing else", () => {
     expect(isAllowedRequestUrl("napkid://app/index.html", RELEASE)).toBe(true)
+    // Attachment images are the app's own content too: files of the open workspace, served by the app.
+    expect(isAllowedRequestUrl("napkid://attachments/ws/1/a.png", RELEASE)).toBe(true)
+    expect(isAllowedRequestUrl("napkid://elsewhere/ws/1/a.png", RELEASE)).toBe(false)
     for (const url of [...OUTBOUND, "devtools://devtools/bundled/inspector.html"]) {
       expect(isAllowedRequestUrl(url, RELEASE)).toBe(false)
     }

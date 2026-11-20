@@ -1,5 +1,6 @@
 export { CoreError } from "./errors/core-error"
 export type { RevisionEvent, RevisionSource } from "./history/revisions"
+export { attachmentDirectory, pastedImageName } from "./issues/attachment-names"
 export { formatIssueId, type IssueFileName, isValidIssueId, issueFileName, parseIssueFileName } from "./issues/issue-id"
 export { writeFileDurable } from "./persistence/durable-write"
 export type { DirEntry, FileStat, FileSystem, FileSystemFailure } from "./persistence/file-system"

@@ -18,6 +18,11 @@ function harness() {
   const logs: string[] = []
   const revealed: string[] = []
   const copied: string[] = []
+  /** Files outside the workspace that the user can attach, by absolute path. */
+  const sources = new Map<string, { data: Uint8Array; size?: number }>()
+  let picked: string[] = []
+  let confirmLarge = false
+  const confirmations: string[] = []
   const environment = createNodeEnvironment({
     appVersion: "0.0.0-test",
     log: (level, message) => logs.push(`${level}: ${message}`),
@@ -42,11 +47,24 @@ function harness() {
       return folder(path)
     },
     chooseFolder: async () => next,
+    chooseFiles: async () => picked,
+    sourceFile: async (file) => {
+      const content = sources.get(file)
+      if (content === undefined) {
+        throw new Error("no such file")
+      }
+      return { size: content.size ?? content.data.byteLength, read: async () => content.data }
+    },
+    confirmLargeFile: async (name, bytes) => {
+      confirmations.push(`${name}:${bytes}`)
+      return confirmLarge
+    },
     revealPath: (file) => revealed.push(file),
     copyText: (text) => copied.push(text),
     onStateChanged: (state) => states.push(state),
     onIssuesChanged: (event: IssuesChangedEvent) => events.push(`${event.type}:${event.id}`),
     onProblemsChanged: () => events.push("problems"),
+    onAttachmentsChanged: (event) => events.push(`attachments:${event.id}`),
     onStopped: (event) => stopped.push(event),
   })
   return {
@@ -58,6 +76,14 @@ function harness() {
     logs,
     revealed,
     copied,
+    sources,
+    confirmations,
+    pick(paths: string[]) {
+      picked = paths
+    },
+    answerLargeFilesWith(answer: boolean) {
+      confirmLarge = answer
+    },
     recent: () => recent,
     /** Picks a folder the way the dialog would, and returns the token for it. */
     async choose(path: string | null) {
@@ -297,6 +323,170 @@ describe("workspace controller", () => {
     expect(data(await h.controller.listDrafts())).toEqual([])
   })
 
+  async function withIssue() {
+    const h = harness()
+    const choice = await h.choose(path("boards", "alpha"))
+    const state = data(await h.controller.create({ token: choice?.token ?? "", name: "alpha" }))
+    const issue = data(await h.controller.createIssue({ title: "First", description: "Saved." }))
+    h.events.length = 0
+    return { ...h, issue, workspaceId: state.workspace?.id ?? "" }
+  }
+
+  it("attaches the files the user picks under their own names, and nothing when the dialog is cancelled", async () => {
+    const h = await withIssue()
+    expect(data(await h.controller.chooseAttachments(1))).toEqual([])
+
+    h.sources.set(path("home", "shot.png"), { data: encoder.encode("PNG") })
+    h.sources.set(path("home", "notes.txt"), { data: encoder.encode("notes") })
+    h.pick([path("home", "shot.png"), path("home", "notes.txt")])
+    const attached = data(await h.controller.chooseAttachments(1))
+
+    expect(attached.map((attachment) => [attachment.name, attachment.size, attachment.image])).toEqual([
+      ["shot.png", 3, true],
+      ["notes.txt", 5, false],
+    ])
+    const files = h.folder(path("boards", "alpha"))
+    expect(decoder.decode(await files.readFile("attachments/000001/shot.png"))).toBe("PNG")
+    expect(data(await h.controller.listAttachments(1)).map((attachment) => attachment.name)).toEqual([
+      "notes.txt",
+      "shot.png",
+    ])
+    expect(h.events).toEqual(["attachments:1", "attachments:1"])
+    // No answer of these calls holds a path (spec 14.4).
+    expect(JSON.stringify(attached)).not.toContain("home")
+  })
+
+  it("asks before it attaches a file above 100 MB, and leaves it out on a no (spec 8.6)", async () => {
+    const h = await withIssue()
+    const large = 100 * 1024 * 1024 + 1
+    h.sources.set(path("home", "video.mp4"), { data: encoder.encode("x"), size: large })
+    h.sources.set(path("home", "exactly.bin"), { data: encoder.encode("x"), size: large - 1 })
+    const request = { id: 1, paths: [path("home", "video.mp4"), path("home", "exactly.bin")], data: [] }
+
+    expect(data(await h.controller.importAttachments(request)).map((attachment) => attachment.name)).toEqual([
+      "exactly.bin",
+    ])
+    expect(h.confirmations).toEqual([`video.mp4:${large}`])
+
+    h.answerLargeFilesWith(true)
+    expect(
+      data(await h.controller.importAttachments({ ...request, paths: [path("home", "video.mp4")] })),
+    ).toMatchObject([{ name: "video.mp4" }])
+  })
+
+  it("names pasted image data by the time it was pasted, and keeps the name of other pasted data", async () => {
+    const h = await withIssue()
+    const attached = data(
+      await h.controller.importAttachments({
+        id: 1,
+        paths: [],
+        data: [
+          { name: "image.png", type: "image/png", bytes: encoder.encode("png") },
+          { name: "", type: "image/jpeg", bytes: encoder.encode("jpeg") },
+          { name: "table.csv", type: "text/csv", bytes: encoder.encode("a,b") },
+          { name: "", type: "application/octet-stream", bytes: encoder.encode("?") },
+        ],
+      }),
+    )
+    expect(attached.map((attachment) => attachment.name)).toEqual([
+      expect.stringMatching(/^pasted-\d{8}-\d{6}\.png$/),
+      expect.stringMatching(/^pasted-\d{8}-\d{6}\.jpg$/),
+      "table.csv",
+      "pasted",
+    ])
+  })
+
+  it("attaches nothing from a source that is not a readable file, and says which", async () => {
+    const h = await withIssue()
+    const result = await h.controller.importAttachments({ id: 1, paths: [path("home", "a folder")], data: [] })
+    expect(result).toMatchObject({ ok: false, error: { code: "VALIDATION_ERROR" } })
+    expect(result.ok ? "" : result.error.message).toContain('"a folder" cannot be attached')
+    expect(data(await h.controller.listAttachments(1))).toEqual([])
+  })
+
+  it("reveals and deletes an attachment by the name the list shows, never by a path (spec 14.4, INV-10)", async () => {
+    const h = await withIssue()
+    h.sources.set(path("home", "shot.png"), { data: encoder.encode("PNG") })
+    data(await h.controller.importAttachments({ id: 1, paths: [path("home", "shot.png")], data: [] }))
+
+    expect(await h.controller.revealAttachment({ id: 1, name: "shot.png" })).toEqual({ ok: true, data: null })
+    expect(h.revealed).toEqual([path("boards", "alpha", "attachments", "000001", "shot.png")])
+    for (const name of ["../../000001.md", "missing.png", "SHOT.PNG"]) {
+      expect(await h.controller.revealAttachment({ id: 1, name })).toMatchObject({
+        ok: false,
+        error: { code: "VALIDATION_ERROR" },
+      })
+      expect(await h.controller.deleteAttachment({ id: 1, name })).toMatchObject({
+        ok: false,
+        error: { code: "VALIDATION_ERROR" },
+      })
+    }
+    expect(h.revealed).toHaveLength(1)
+
+    data(await h.controller.deleteAttachment({ id: 1, name: "shot.png" }))
+    expect(data(await h.controller.listAttachments(1))).toEqual([])
+  })
+
+  it("hands the attachment protocol an image of the open workspace, and nothing else", async () => {
+    const h = await withIssue()
+    h.sources.set(path("home", "shot.png"), { data: encoder.encode("PNG") })
+    h.sources.set(path("home", "page.html"), { data: encoder.encode("<script>") })
+    data(
+      await h.controller.importAttachments({
+        id: 1,
+        paths: [path("home", "shot.png"), path("home", "page.html")],
+        data: [],
+      }),
+    )
+    const target = { workspaceId: h.workspaceId, issueId: 1, name: "shot.png" }
+
+    const image = await h.controller.readAttachment(target)
+    expect(image?.contentType).toBe("image/png")
+    expect(decoder.decode(image?.data)).toBe("PNG")
+    expect(await h.controller.readAttachment({ ...target, name: "page.html" })).toBeNull()
+    expect(await h.controller.readAttachment({ ...target, name: "../000001.md" })).toBeNull()
+    expect(await h.controller.readAttachment({ ...target, issueId: 2 })).toBeNull()
+    // An address made for another workspace is good for nothing here.
+    expect(await h.controller.readAttachment({ ...target, workspaceId: "another" })).toBeNull()
+    data(await h.controller.close())
+    expect(await h.controller.readAttachment(target)).toBeNull()
+  })
+
+  it("lists, reads, and restores revisions of the open workspace (spec 9)", async () => {
+    const h = await withIssue()
+    const changed = data(
+      await h.controller.applyChange({ id: 1, change: { type: "set-priority", value: "high", seen: null } }),
+    )
+    expect(data(await h.controller.listRevisions(1)).map((revision) => revision.events[0]?.type)).toEqual([
+      "issue_created",
+      "field_changed",
+    ])
+    expect(data(await h.controller.getRevision({ id: 1, revision: 1 }))).toMatchObject({
+      revision: 1,
+      damaged: false,
+      issue: { title: "First", priority: null },
+    })
+    const restored = data(await h.controller.restoreRevision({ id: 1, revision: 1, seenVersion: changed.version }))
+    expect(restored.priority).toBeNull()
+    expect(data(await h.controller.listRevisions(1))).toHaveLength(3)
+  })
+
+  it("answers the attachment and history calls without a workspace like every other call", async () => {
+    const h = harness()
+    for (const result of [
+      await h.controller.listAttachments(1),
+      await h.controller.chooseAttachments(1),
+      await h.controller.importAttachments({ id: 1, paths: [], data: [] }),
+      await h.controller.deleteAttachment({ id: 1, name: "a" }),
+      await h.controller.revealAttachment({ id: 1, name: "a" }),
+      await h.controller.listRevisions(1),
+      await h.controller.getRevision({ id: 1, revision: 1 }),
+      await h.controller.restoreRevision({ id: 1, revision: 1, seenVersion: "" }),
+    ]) {
+      expect(result).toMatchObject({ ok: false, error: { code: "WORKSPACE_NOT_FOUND" } })
+    }
+  })
+
   it("opens a workspace even when the recent list cannot be saved", async () => {
     const h = harness()
     const controller = createWorkspaceController({
@@ -304,11 +494,15 @@ describe("workspace controller", () => {
       preferences: { recent: () => [], writeRecent: () => Promise.reject(new Error("disk full")) },
       openDirectory: async (where) => h.folder(where),
       chooseFolder: async () => path("boards", "alpha"),
+      chooseFiles: async () => [],
+      sourceFile: () => Promise.reject(new Error("unused")),
+      confirmLargeFile: async () => false,
       revealPath: () => undefined,
       copyText: () => undefined,
       onStateChanged: () => undefined,
       onIssuesChanged: () => undefined,
       onProblemsChanged: () => undefined,
+      onAttachmentsChanged: () => undefined,
       onStopped: () => undefined,
     })
     const choice = data(await controller.chooseFolder())

@@ -1,5 +1,14 @@
-import { formatTimestamp } from "@napkid/contracts"
-import { type FileSystem, listIfPresent } from "../persistence/file-system"
+import {
+  formatTimestamp,
+  HashSchema,
+  type RevisionEvent as DescribedEvent,
+  RevisionEventSchema,
+  type RevisionInfo,
+  RevisionSourceSchema,
+  TimestampSchema,
+} from "@napkid/contracts"
+import { z } from "zod"
+import { type FileSystem, isFileSystemError, listIfPresent } from "../persistence/file-system"
 import { contentHash } from "../persistence/hash"
 import { historyDirectory, revisionPaths } from "../workspace/paths"
 
@@ -18,6 +27,12 @@ export type RevisionEvent =
       readonly from: string | readonly string[] | null
       readonly to: string | readonly string[] | null
     }
+  | {
+      readonly type: "update_added" | "update_edited" | "update_deleted" | "update_restored"
+      readonly update_id: string
+    }
+  /** The issue was set back to what an earlier revision holds; that revision is named. */
+  | { readonly type: "revision_restored"; readonly revision: number }
 
 export const REVISION_META_VERSION = 1
 
@@ -52,6 +67,108 @@ export async function newestRevision(fs: FileSystem, id: number): Promise<number
     }
   }
   return newest
+}
+
+const MetadataSchema = z.object({
+  meta_version: z.literal(REVISION_META_VERSION),
+  revision: z.number().int().min(1),
+  timestamp: TimestampSchema,
+  source: RevisionSourceSchema,
+  events: z.array(z.looseObject({ type: z.string() })),
+  content_hash: HashSchema,
+})
+
+/** An event as the metadata file holds it, in the shape the history views read (spec 9.4). */
+function describeEvent(raw: { type: string; [key: string]: unknown }): DescribedEvent {
+  // The file names an update by `update_id`; everything else has the same names in both shapes.
+  const { update_id: updateId, ...rest } = raw
+  const known = RevisionEventSchema.safeParse(updateId === undefined ? rest : { ...rest, updateId })
+  return known.success && known.data.type !== "unknown" ? known.data : { type: "unknown", name: raw.type }
+}
+
+/** A revision as its files describe it, with the hash its snapshot is expected to have. */
+export interface RevisionRecord extends RevisionInfo {
+  readonly contentHash: string | null
+}
+
+async function readIfPresent(fs: FileSystem, path: string): Promise<Uint8Array | null> {
+  try {
+    return await fs.readFile(path)
+  } catch (error) {
+    if (isFileSystemError(error, "not-found")) {
+      return null
+    }
+    throw error
+  }
+}
+
+function recordOf(revision: number, metadata: Uint8Array | null): RevisionRecord {
+  const unreadable: RevisionRecord = {
+    revision,
+    timestamp: null,
+    source: null,
+    events: [],
+    damaged: true,
+    contentHash: null,
+  }
+  if (metadata === null) {
+    return unreadable
+  }
+  try {
+    const parsed = MetadataSchema.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(metadata)))
+    // A metadata file that describes another revision than its name says is not trusted.
+    if (parsed.revision !== revision) {
+      return unreadable
+    }
+    return {
+      revision,
+      timestamp: parsed.timestamp,
+      source: parsed.source,
+      events: parsed.events.map(describeEvent),
+      damaged: false,
+      contentHash: parsed.content_hash,
+    }
+  } catch {
+    return unreadable
+  }
+}
+
+/**
+ * The revisions of an issue, oldest first, from their metadata alone (spec 9.4): no snapshot is read.
+ * A revision whose metadata is missing or cannot be understood is listed as damaged, not left out.
+ */
+export async function listRevisions(fs: FileSystem, id: number): Promise<RevisionRecord[]> {
+  const numbers: number[] = []
+  for (const entry of await listIfPresent(fs, historyDirectory(id))) {
+    const match = SNAPSHOT_NAME.exec(entry.name)
+    if (match !== null && entry.kind === "file") {
+      numbers.push(Number(match[1]))
+    }
+  }
+  numbers.sort((a, b) => a - b)
+  const records: RevisionRecord[] = []
+  for (const revision of numbers) {
+    records.push(recordOf(revision, await readIfPresent(fs, revisionPaths(id, revision).metadata)))
+  }
+  return records
+}
+
+/**
+ * One revision with its snapshot. The hash of the snapshot is checked against the metadata here, when
+ * the revision is read (spec 9.2). `null` when there is no such revision.
+ */
+export async function readRevision(
+  fs: FileSystem,
+  id: number,
+  revision: number,
+): Promise<{ record: RevisionRecord; bytes: Uint8Array } | null> {
+  const paths = revisionPaths(id, revision)
+  const bytes = await readIfPresent(fs, paths.snapshot)
+  if (bytes === null) {
+    return null
+  }
+  const record = recordOf(revision, await readIfPresent(fs, paths.metadata))
+  return { record: { ...record, damaged: record.damaged || record.contentHash !== contentHash(bytes) }, bytes }
 }
 
 /** The snapshot of the newest revision: the head (INV-6). `null` when the issue has no history. */

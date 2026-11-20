@@ -1,5 +1,5 @@
 import type { EmergencyDraft } from "@napkid/contracts"
-import { dirtyIssues, type IssueStore, isDirty } from "@/stores/issue-store"
+import { dirtyIssues, type IssueStore, isDirty, unsavedRegions } from "@/stores/issue-store"
 import type { PromptStore } from "@/stores/prompt-store"
 import { issueOfTab, issueTab, type UiStore } from "@/stores/ui-store"
 import type { WorkspaceStore } from "@/stores/workspace-store"
@@ -23,7 +23,7 @@ export interface Navigation {
    */
   settleUnsaved(ids?: readonly number[]): Promise<boolean>
   closeWorkspace(): Promise<void>
-  /** Saves the description that is being edited in the view the user is looking at. */
+  /** Saves the text that is being edited in the view the user is looking at. */
   saveCurrent(): Promise<void>
   /** The issue in the view the user is looking at, if it is an issue view. */
   currentIssue(): number | null
@@ -69,11 +69,14 @@ export function createNavigation({ ui, issues, workspace, prompts }: NavigationS
       return true
     }
     const one = unsaved.length === 1
+    const regions = unsavedRegions(issues.getState().entries[only])
     const choice = await prompts.getState().ask({
       title: "Unsaved changes",
       message: one
-        ? `The description of issue #${only} has changes that are not saved.`
-        : `These issues have descriptions with changes that are not saved: ${unsaved.map((id) => `#${id}`).join(", ")}.`,
+        ? regions.length === 1 && regions[0] === "description"
+          ? `The description of issue #${only} has changes that are not saved.`
+          : `Issue #${only} has text that is not saved.`
+        : `These issues have text that is not saved: ${unsaved.map((id) => `#${id}`).join(", ")}.`,
       actions: [
         { id: "cancel", label: "Cancel", variant: "outline" },
         { id: "discard", label: one ? "Discard" : "Discard all", variant: "destructive" },
@@ -83,7 +86,7 @@ export function createNavigation({ ui, issues, workspace, prompts }: NavigationS
     })
     if (choice === "discard") {
       for (const id of unsaved) {
-        await issues.getState().discardDraft(id)
+        await issues.getState().discardAllDrafts(id)
       }
       return true
     }
@@ -91,7 +94,7 @@ export function createNavigation({ ui, issues, workspace, prompts }: NavigationS
       return false
     }
     for (const id of unsaved) {
-      if (!(await issues.getState().saveDescription(id))) {
+      if (!(await issues.getState().saveAll(id))) {
         // Nothing is given up while a save has failed (INV-4): the action is called off.
         show(id)
         return false
@@ -163,8 +166,8 @@ export function createNavigation({ ui, issues, workspace, prompts }: NavigationS
 
     async saveCurrent() {
       const id = currentIssue()
-      if (id !== null && issues.getState().entries[id]?.draft != null) {
-        await issues.getState().saveDescription(id)
+      if (id !== null) {
+        await issues.getState().saveAll(id)
       }
     },
 

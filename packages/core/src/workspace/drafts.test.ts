@@ -244,6 +244,123 @@ describe("emergency drafts (spec 10.7)", () => {
     expect(Object.keys(await snapshot(workspace.fs, DRAFTS))).toEqual([DRAFT_FILE])
   })
 
+  it("keeps a draft for each update, and one for the update that is being written, in files of their own", async () => {
+    const { fs, session } = await workspaceWithIssue()
+    const added = expectOk(await session.applyChange(1, { type: "add-update", text: "Saved update." }))
+    const update = added.updates[0]
+    if (update === undefined) {
+      throw new Error("The update was not added.")
+    }
+    const before = await issueData(fs)
+
+    expectOk(
+      await session.saveDraft({
+        issueId: 1,
+        type: "update",
+        updateId: update.id,
+        baseHash: update.hash,
+        text: "Saved update, being edited.",
+      }),
+    )
+    expectOk(
+      await session.saveDraft({
+        issueId: 1,
+        type: "update",
+        updateId: null,
+        baseHash: `sha256:${"0".repeat(64)}`,
+        text: "A new update, not added yet.",
+      }),
+    )
+
+    expect(Object.keys(await snapshot(fs, DRAFTS))).toEqual([
+      `${DRAFTS}/000001-update-${update.id}.json`,
+      `${DRAFTS}/000001-update-new.json`,
+    ])
+    expect(JSON.parse(await readText(fs, `${DRAFTS}/000001-update-new.json`))).toMatchObject({
+      format: 1,
+      issue_id: 1,
+      type: "update",
+      update_id: null,
+      text: "A new update, not added yet.",
+    })
+    expect(expectOk(await session.listDrafts())).toMatchObject([
+      { type: "update", updateId: update.id, text: "Saved update, being edited." },
+      { type: "update", updateId: null, text: "A new update, not added yet." },
+    ])
+    expect(await issueData(fs)).toEqual(before)
+  })
+
+  it("removes the draft of an update when the update is saved, added, or deleted", async () => {
+    const { fs, session } = await workspaceWithIssue()
+    const draft = { issueId: 1, type: "update", baseHash: `sha256:${"0".repeat(64)}` } as const
+
+    expectOk(await session.saveDraft({ ...draft, updateId: null, text: "New." }))
+    const added = expectOk(await session.applyChange(1, { type: "add-update", text: "New." }))
+    const update = added.updates[0]
+    if (update === undefined) {
+      throw new Error("The update was not added.")
+    }
+    expect(await snapshot(fs, DRAFTS)).toEqual({})
+
+    expectOk(await session.saveDraft({ ...draft, updateId: update.id, text: "Edited." }))
+    const edited = expectOk(
+      await session.applyChange(1, {
+        type: "edit-update",
+        updateId: update.id,
+        text: "Edited.",
+        seenHash: update.hash,
+      }),
+    )
+    expect(await snapshot(fs, DRAFTS)).toEqual({})
+
+    expectOk(await session.saveDraft({ ...draft, updateId: update.id, text: "Edited again." }))
+    expectOk(
+      await session.applyChange(1, {
+        type: "delete-update",
+        updateId: update.id,
+        seenHash: edited.updates[0]?.hash ?? "",
+      }),
+    )
+    expect(await snapshot(fs, DRAFTS)).toEqual({})
+  })
+
+  it("drops the draft of an update that the file already holds, and discards one on request", async () => {
+    const { fs, session } = await workspaceWithIssue()
+    const added = expectOk(await session.applyChange(1, { type: "add-update", text: "On disk." }))
+    const update = added.updates[0]
+    const draft = { issueId: 1, type: "update", baseHash: update?.hash ?? "" } as const
+    // What a crash leaves between a save and the removal of its draft.
+    expectOk(await session.saveDraft({ ...draft, updateId: update?.id ?? "", text: "On disk.\n" }))
+    expectOk(await session.saveDraft({ ...draft, updateId: null, text: "On disk." }))
+    expect(expectOk(await session.listDrafts())).toEqual([])
+    expect(await snapshot(fs, DRAFTS)).toEqual({})
+
+    expectOk(await session.saveDraft({ ...draft, updateId: null, text: "Not saved." }))
+    expectOk(await session.discardDraft({ issueId: 1, type: "update", updateId: null }))
+    expect(await snapshot(fs, DRAFTS)).toEqual({})
+  })
+
+  it("INV-10: names the draft of an update with an unusual ID by a hash, never by the ID as written", async () => {
+    const { fs, session } = await workspaceWithIssue()
+    const draft = { issueId: 1, type: "update", baseHash: `sha256:${"0".repeat(64)}`, text: "x" } as const
+    for (const updateId of ["../../000001", "a/b", "with space", "new", "C:\\x", ".hidden", "a".repeat(200)]) {
+      expectOk(await session.saveDraft({ ...draft, updateId }))
+    }
+
+    const names = Object.keys(await snapshot(fs, DRAFTS))
+    expect(names).toHaveLength(7)
+    for (const name of names) {
+      expect(name).toMatch(/^\.napkid\/recovery\/drafts\/000001-update-h-[0-9a-f]{32}\.json$/)
+    }
+    // Each is found again under its own ID.
+    expect(
+      expectOk(await session.listDrafts()).map((entry) => (entry.type === "update" ? entry.updateId : null)),
+    ).toEqual(["../../000001", ".hidden", "C:\\x", "a".repeat(200), "a/b", "new", "with space"].sort())
+    expectOk(await session.discardDraft({ issueId: 1, type: "update", updateId: "../../000001" }))
+    expect(Object.keys(await snapshot(fs, DRAFTS))).toHaveLength(6)
+    expect(Object.keys(await snapshot(fs)).filter((path) => !path.startsWith(".napkid/"))).toEqual(["000001.md"])
+  })
+
   it("refuses a draft that is not valid", async () => {
     const { fs, session } = await workspaceWithIssue()
     expectError(

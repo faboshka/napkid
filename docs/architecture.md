@@ -67,9 +67,9 @@ flowchart TD
 | `errors/` | `CoreError`: a stable code (spec 13.4) and a message that is safe to show. |
 | `persistence/` | The `FileSystem` interface with its path rules (INV-10) and three adapters; the durable single-file write; hashing; the redo journal with recovery. |
 | `markdown/` | Line splitting, code fences, markers, the regions of a body, the content check W4. |
-| `issues/` | File name and ID rules, frontmatter reading and editing, the issue file as a whole, classification against the configuration, rank generation. |
-| `history/` | Revision files and their metadata. |
-| `workspace/` | Paths, configuration loading, `state.json`, lock, scan, session, create and open, and the emergency drafts. |
+| `issues/` | File name and ID rules, frontmatter reading and editing, the issue file as a whole with its updates, classification against the configuration, rank generation, and the names and references of attachments. |
+| `history/` | Revision files and their metadata: writing, listing, and reading with the hash verified. |
+| `workspace/` | Paths, configuration loading, `state.json`, lock, scan, session, create and open, the attachment folders, and the emergency drafts. |
 | `testing/` | What other packages may import for their tests: the in-memory and the fault-plan filesystem. |
 | `test-support/` | Helpers of the core's own tests. Not exported. |
 
@@ -105,11 +105,20 @@ sequenceDiagram
   that changed under a committed transaction ends the session.
 - An emergency draft (spec 10.7) is a file of its own below `.napkid/recovery/drafts/`, replaced
   with a durable write. It is no change to the workspace: no journal, no revision, and a waiting
-  operation does not stand in its way. Saving a description removes its draft.
+  operation does not stand in its way. Saving a description or an update removes its draft.
+- An update is added, edited, deleted, or restored by the same path as a field: one change, one
+  transaction, one revision. Restoring a revision is such a change too, and its event names the
+  revision it came from.
+- An attachment takes another path, because it is no part of an issue file and has no history: the
+  bytes are written with one exclusive, durable write into `attachments/<id>/`, under a name chosen
+  against everything that is there, and a deletion is one removal. Neither goes through the journal.
+  A crash leaves the file there whole or not at all
+  ([ADR 0018](adr/0018-attachments-protocol-and-import.md)).
 - Decisions: [0006](adr/0006-frontmatter-edits-by-source-range.md) (editing),
   [0007](adr/0007-durable-writes.md) (durable writes), [0008](adr/0008-redo-journal.md) (journal),
   [0009](adr/0009-workspace-lock.md) (lock), [0010](adr/0010-reading-hand-written-files.md) (reading
-  rules), [0011](adr/0011-rank-generation.md) (ranks).
+  rules), [0011](adr/0011-rank-generation.md) (ranks),
+  [0020](adr/0020-updates-and-restoring-a-revision.md) (updates and restoring).
 
 ## Processes
 
@@ -142,12 +151,13 @@ Electron lives in a module that does not import Electron:
 |---|---|
 | `app-origin.ts` | What counts as the app's own content. |
 | `app-protocol.ts` | Serves the built renderer files from `napkid://app/`, confined to one directory. |
+| `attachment-protocol.ts` | Answers `napkid://attachments/<workspace>/<issue>/<file>` with an image of the open workspace, and everything else with "not found" ([ADR 0018](adr/0018-attachments-protocol-and-import.md)). |
 | `security/content-security-policy.ts` | The policy text for release and for development. |
 | `security/request-filter.ts` | Which requests of the session may proceed. |
 | `security/harden.ts` | Applies the above to the session and to every page (Electron glue). |
 | `ipc/ipc-handler.ts` | Wraps an operation for IPC: sender check, request validation, result envelope. |
 | `preferences-store.ts` | Application preferences in the user-data directory, written durably: the theme and the recent workspaces. |
-| `workspace-controller.ts` | The one open workspace: opens and closes sessions of the core, keeps the folders the user picked and the recent list, and turns session events into events for the window. It is also the only place that turns an issue ID into an absolute path, for Reveal in file manager and Copy file path. |
+| `workspace-controller.ts` | The one open workspace: opens and closes sessions of the core, keeps the folders the user picked and the recent list, and turns session events into events for the window. It is also the only place that turns an issue ID or the name of an attachment into an absolute path, for Reveal in file manager and Copy file path, and the only place that reads a file from outside the workspace, when one is attached. |
 | `external-links.ts` | The whole path of a link from a click to the browser: check, question, hand-over (spec 14.6). |
 | `close-guard.ts` | Holds a closing window back while the page has unsaved text, and lets go when the page cannot answer. |
 | `menu.ts` | The application menu as a template. |
@@ -179,6 +189,8 @@ The groups so far (`packages/contracts/src/app.ts` and `calls.ts`):
 | `app` | `getInfo`, `getPreferences`, `setPreference`, `openExternalLink`, `setCloseGuard`, `answerCloseRequest` | theme changed; a command from the menu; the window is asked to close |
 | `workspace` | `getState`, `chooseFolder`, `create`, `open`, `close`, `refresh`, `getProblems`, `chooseStatus`, `forgetRecent` | state changed; stopped; problems changed; the menu asks for a recent workspace |
 | `issues` | `listActive`, `get`, `create`, `applyChange`, `move`, `reveal`, `copyPath` | an issue was added, changed, or removed, with the version of its file |
+| `attachments` | `list`, `choose`, `importFiles`, `delete`, `reveal` | the files of an issue changed |
+| `history` | `listRevisions`, `getRevision`, `restoreRevision` | - |
 | `recovery` | `listDrafts`, `saveDraft`, `discardDraft` | - |
 
 Two rules shape them:
@@ -186,7 +198,10 @@ Two rules shape them:
 - No absolute path crosses to the window (spec 14.4). `chooseFolder` shows the system dialog in the
   main process and returns a token with the folder's own name; a recent workspace is named by a key.
   The controller maps both back to paths. `reveal` and `copyPath` name an issue by its ID and are
-  carried out in the main process, which answers with nothing.
+  carried out in the main process, which answers with nothing. An attachment is named by its issue
+  and its file name, and only a name that the list of that issue shows is acted on. A file to attach
+  comes from the system dialog, shown in the main process, or as a dropped or pasted file whose path
+  the preload script asks Electron for and passes on; the page holds neither.
 - An event says that something changed, not what (spec 13.3). The window asks for the list again,
   once per burst of events.
 
@@ -211,9 +226,12 @@ Spec 14.2 and 14.3, as implemented:
   the app's own content.
 - The renderer is served from its own protocol with a strict Content Security Policy sent as a
   response header ([ADR 0004](adr/0004-app-protocol-and-content-policy.md)).
-- Every request of the session is cancelled unless it targets the app's own content. A development
-  build also allows its development server and the developer tools; a release build does not contain
-  a development server address at all, because it is decided at build time.
+- Every request of the session is cancelled unless it targets the app's own content or the
+  attachment protocol, which is the app's own scheme with another host. A development build also
+  allows its development server and the developer tools; a release build does not contain a
+  development server address at all, because it is decided at build time.
+- The content policy lets images come from the app and from the attachment protocol, and from nowhere
+  else.
 - Background networking of the runtime is switched off by command-line switches.
 - Packaged builds have their fuses set ([ADR 0002](adr/0002-packaging-and-bundling.md)).
 
@@ -238,7 +256,7 @@ without touching globals.
 | `stores/app-store.ts` | The app info and a projection of the theme preference. |
 | `stores/workspace-store.ts` | The open workspace as the window knows it: configuration, recent list, issue summaries, Problems, the last failure, and the order of the cards while a move is on its way to disk. A projection: the core is authoritative, and the store asks again when told that something changed. |
 | `stores/ui-store.ts` | What the window shows and how: the tabs and which one shows, the issue in the side panel and its width, quick find, filters, sort, collapsed columns. Session-only, and reset when another workspace opens. |
-| `stores/issue-store.ts` | The issues that a panel or a tab shows, by ID: the issue as last read, whether its file is still available, the draft of its description, and the last failure. It decides what a change on disk means for a draft (spec 11.5), writes and removes the emergency drafts, and holds the drafts found after a crash. |
+| `stores/issue-store.ts` | The issues that a panel or a tab shows, by ID: the issue as last read, whether its file is still available, one draft per text that is being edited (the description, each update, the update being written), the files and the revisions once a view has asked for them, and the last failure. It decides what a change on disk means for a draft (spec 11.5), writes and removes the emergency drafts, holds the drafts found after a crash, and knows where the cursor was last, so that a reference to an attachment goes there. |
 | `stores/prompt-store.ts` | The question that waits for an answer, with a queue behind it. Code outside React asks through it and gets a promise. |
 
 `app/navigation.ts` ties the stores together for everything that moves between views or could lose
@@ -251,7 +269,7 @@ question that comes first (spec 12.9). No store knows another.
 | `features/board` | `model.ts`: the board as pure functions of the summaries (columns, quick find, filters, sorting, overdue). `Board.tsx`: the columns and drag and drop ([ADR 0012](adr/0012-drag-and-drop.md)). Cards, toolbar, and the dialog for a new issue. |
 | `features/problems` | The banner and the Problems tab, with Retry and Choose status. |
 | `features/theme` | The theme switcher. |
-| `features/issue` | The issue view, shown by the side panel and by a tab: title and status, the fields, and the description. `MarkdownEditor.tsx` is CodeMirror in a shadow tree ([ADR 0015](adr/0015-editor-in-a-shadow-tree.md)); `MarkdownPreview.tsx` renders Markdown under the safety rules of spec 14.4 and 14.6. |
+| `features/issue` | The issue view, shown by the side panel and by a tab: title and status, the fields, the description, the updates, the attachments, and the history. `MarkdownRegion.tsx` is one text with Preview and Write, its conflict notice, and Save and Cancel; the description, every update, and the new update are each one. `MarkdownEditor.tsx` is CodeMirror in a shadow tree ([ADR 0015](adr/0015-editor-in-a-shadow-tree.md)); `MarkdownPreview.tsx` renders Markdown under the safety rules of spec 14.4 and 14.6 and shows attached images. `History.tsx` has Activity and Versions; `history-model.ts` puts revisions into words; `DiffView.tsx` is the difference between two revisions ([ADR 0019](adr/0019-difference-view.md)). |
 | `features/recovery` | The banner that offers drafts found after a crash. |
 | `features/prompts` | The dialog for the question that is waiting. |
 
@@ -259,7 +277,7 @@ Text being edited takes this path:
 
 ```mermaid
 flowchart LR
-  editor["Editor in the panel or the tab"] -->|every change| store["Issue store: one draft per issue"]
+  editor["Editor in the panel or the tab"] -->|every change| store["Issue store: one draft per issue and text"]
   store -->|text from elsewhere| editor
   store -->|"2 s after the last change"| draft["recovery.saveDraft: emergency draft on disk"]
   store -->|"Save: text and the hash it started from"| change["issues.applyChange"]
