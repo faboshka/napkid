@@ -261,6 +261,14 @@ From spec sections 8.1, 8.3, 10.7, 11.5, 12.3 to 12.6, 12.9, 12.10, 14.4, 14.6, 
 - [ADR 0017](adr/0017-drafts-and-unsaved-text.md): where a draft lives and when the app asks.
 - Findings: [notes/2026-11-20-phase-3-findings.md](notes/2026-11-20-phase-3-findings.md).
 
+### CI
+
+The first run of the pull request: `static` and `test` green on Windows, macOS, and Linux, with the
+coverage floors on Linux. `e2e` failed on all three systems, in one test each and for three
+different reasons, all in the tests and none in the app: a key press that no keyboard sends (Linux),
+a restart right after a kill (Windows), and a limit of five seconds for the first write of a run
+(macOS). They are described in [the findings note](notes/2026-11-20-phase-3-findings.md) and fixed.
+
 ### To confirm after the next push
 
 1. `static` is green, with the secret scan over the new commits.
@@ -288,7 +296,8 @@ From spec sections 8.1, 8.3, 10.7, 11.5, 12.3 to 12.6, 12.9, 12.10, 14.4, 14.6, 
 6. With unsaved text in the editor, change the description in another editor and save there: the
    notice appears and Save is disabled. Try Compare versions and Reload current text.
 7. Type in a description, wait three seconds, end napkid from the Task Manager, start it again and
-   open the workspace: the draft is offered. Recover it.
+   open the workspace: the draft is offered. Recover it. If napkid does not appear at the first
+   start right after it was ended, start it once more, and tell me that it happened.
 8. Put a link into a description and click it: the system asks first, and Open Link opens the
    browser. Try an `http` link: it is not opened.
 9. More actions in the issue view: Reveal in file manager opens Explorer with the file selected;
@@ -371,6 +380,9 @@ Settled:
   - A link is confirmed in a message of the system, and an `https` link that carries a user name is
     refused (spec 14.6, [ADR 0016](adr/0016-external-links-are-confirmed-in-the-main-process.md)).
   - Enter on a focused card opens the side panel; Space alone starts a keyboard drag (spec 12.3).
+- The end-to-end tests wait up to 20 seconds for an assertion and two minutes for a test, so that a
+  slow disk on a CI machine does not fail them ([testing.md](testing.md#end-to-end-tests)).
+  Confirmed by the owner after the first CI run of Phase 3.
 
 Set aside by the owner for now. Each stays as it is until the phase that needs an answer:
 

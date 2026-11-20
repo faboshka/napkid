@@ -108,6 +108,12 @@ link cannot be created, and the same rule is tested through a directory junction
 Playwright starts the built app from `apps/desktop` with a fresh user-data directory per test
 (`e2e/app.ts`). The tests run one at a time and are not retried.
 
+An assertion waits up to 20 seconds for its result, and a test has two minutes
+(`playwright.config.ts`). A change is acknowledged only when it is on disk, and the disk of a CI
+machine can take seconds over the first writes of a run: the first issue of a run once took more
+than five seconds to create on macOS, and the ones after it a fraction of a second. How fast a
+change is saved is not what these tests check.
+
 Things to know when writing one:
 
 - `launch()` returns once the app has put something on the page, and allows 30 seconds for that. The
@@ -132,8 +138,14 @@ Things to know when writing one:
 - An app with unsaved text asks before it closes. The fixture gives an app ten seconds to close on
   request when a test ends and then ends its process, so a test that stops in that state fails for
   its own reason and not by hanging.
-- A crash is `process().kill("SIGKILL")` on the app, followed by a new `launch()` on the same
-  user-data directory.
+- A crash is `endAbruptly(app)`, followed by `launch({ afterAnotherInstance: true })` on the same
+  user-data directory. On Windows, ending one process leaves the processes it started, which keep
+  files of the profile open, so `endAbruptly` ends the whole tree there. And the app allows one
+  instance per profile: for a moment after the old one is gone, a new one still leaves at once. The
+  option starts the app until it stays.
+- A key name is not a key press. `Shift+z` holds Shift and sends the key of an unshifted `z`, which
+  no keyboard does; the editor reads that as Ctrl+Z. Write the key that the keyboard would send:
+  `Shift+Z`.
 - Each board test gets a temporary folder as its workspace and changes files in it the way another
   program would: with `writeFile` and `rm`, while the app is running. What the watcher makes of that
   is awaited with assertions that retry, never with a pause.

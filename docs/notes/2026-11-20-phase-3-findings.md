@@ -52,6 +52,30 @@ Each of these passed its component tests, or had none yet, and failed in the rea
   DOM does not have, but only once the editor had the focus. The test DOM names that browser's
   vendor. The setup names Chromium's.
 
+## What the first run on CI found
+
+`static` and `test` were green on all three systems. `e2e` failed on all three, in one test each,
+for three different reasons. None was a defect of the app.
+
+- Linux: redo did nothing in the editor. The test pressed `Shift+z`, for which Playwright holds
+  Shift and sends the key of an unshifted `z`. CodeMirror looks a letter key up without Shift first
+  and found undo. macOS did not show it, because there the key name is ignored when Cmd and Shift
+  are held. A probe that made the editor believe it was on Linux showed both: the wrong key undoes a
+  second time, the key a keyboard sends (`Shift+Z`) redoes.
+- Windows: the start after the kill in scenario G left again at once, with exit code 0. That is what
+  the app does when another instance holds the profile. Only the main process had been ended;
+  its child processes were still there, and with them whatever marks the profile as in use. They
+  also kept files of the profile open, so removing it afterwards ran into the time limit. The test
+  now ends the whole process tree on Windows and starts the app until it stays.
+- macOS: the dialog of the first issue of the run stayed open for more than five seconds. Every
+  later creation in the same run took a fraction of a second. A creation is acknowledged only when
+  it is on disk, and the first writes on a fresh CI machine were slow. Assertions now wait up to 20
+  seconds.
+
+Before the redo key was understood, a race in the editor was suspected: a render with an older
+text replacing what the editor holds, which would also empty the redo history. It was measured and
+is not there: the editor replaced its content zero times while text was typed without pauses.
+
 ## Mistakes worth not repeating
 
 - The packaged smoke test failed when it was run at the end of this phase, for a reason from Phase 2:
@@ -82,3 +106,6 @@ Each of these passed its component tests, or had none yet, and failed in the rea
   It is loaded from disk, and start-up was not measured (Phase 7).
 - When the lock of the open workspace is taken over, the workspace closes without asking, and
   unsaved text survives only as far as the emergency drafts hold it.
+- Right after napkid was ended from outside, a new start can leave again at once, because the
+  profile still counts as in use for a moment. A second start works. Seen in a test on Windows; how
+  long that moment is for a person was not measured.

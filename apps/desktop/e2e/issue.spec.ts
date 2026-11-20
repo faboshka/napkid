@@ -1,7 +1,7 @@
 import { readdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { Locator, Page } from "@playwright/test"
-import { expect, type RunningApp } from "./app"
+import { endAbruptly, expect, type RunningApp } from "./app"
 import { cards, createIssue, createWorkspace, test, titles } from "./workspace"
 
 // Editing and navigation against real workspaces on disk (spec 21, Phase 3).
@@ -182,8 +182,10 @@ test("edits a description under the content policy; saving it creates a revision
   // Undo and redo are the editor's own.
   await page.keyboard.press("ControlOrMeta+z")
   await expect(editorIn(panel)).not.toContainText("Second")
-  // Redo is Ctrl+Y on Windows; Ctrl/Cmd+Shift+Z is the editor's key for it only elsewhere.
-  await page.keyboard.press(process.platform === "win32" ? "Control+y" : "ControlOrMeta+Shift+z")
+  // Redo is Ctrl+Y on Windows; Ctrl/Cmd+Shift+Z is the editor's key for it only elsewhere. The Z is a
+  // capital on purpose: "Shift+z" would hold Shift and still send the key of an unshifted z, which no
+  // keyboard does, and which the editor reads as undo.
+  await page.keyboard.press(process.platform === "win32" ? "Control+y" : "ControlOrMeta+Shift+Z")
   await expect(editorIn(panel)).toContainText("Second *paragraph*.")
 
   // Ctrl/Cmd+Enter saves, like Ctrl/Cmd+S.
@@ -327,15 +329,13 @@ test("scenario G: a draft that was backed up before the app was killed is offere
   const panel = await openPanel(first.page)
   await typeInDescription(first.page, panel, " Typed and never saved.")
   // About two seconds after typing stops, the draft is on disk (spec 10.7).
-  await expect.poll(() => draftFiles(folder), { timeout: 15_000 }).toEqual(["000001-description.json"])
+  await expect.poll(() => draftFiles(folder)).toEqual(["000001-description.json"])
   const saved = await issueText(folder)
   expect(saved).not.toContain("never saved")
 
-  const ended = new Promise((resolve) => first.electron.process().once("exit", resolve))
-  first.electron.process().kill("SIGKILL")
-  await ended
+  await endAbruptly(first.electron)
 
-  const second = await launch()
+  const second = await launch({ afterAnotherInstance: true })
   const { page } = second
   await page
     .getByRole("navigation", { name: "Recent workspaces" })
