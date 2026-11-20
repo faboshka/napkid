@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process"
-import { cp, mkdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises"
+import { cp, mkdir, readdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { hostname } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
@@ -238,6 +238,32 @@ describe("scenario O: the lock and real processes (INV-14)", () => {
     await first.close()
     await second.close()
     expect(await stat(lockPath).catch(() => null)).toBeNull()
+  })
+})
+
+describe("emergency drafts on a real directory (spec 10.7)", () => {
+  it("scenario G: a draft is replaced in place and found by the process that comes after a kill", async () => {
+    const { root, fs } = await realWorkspace()
+    const first = expectOk(await openWorkspace(fs, environment()))
+    const issue = expectOk(await first.createIssue({ title: "On disk", description: "First." }))
+    const draft = { issueId: issue.id, type: "description", baseHash: issue.description.hash } as const
+    expectOk(await first.saveDraft({ ...draft, text: "one" }))
+    // The second write renames over a file that exists, which is where systems differ.
+    expectOk(await first.saveDraft({ ...draft, text: "two" }))
+    const saved = await readFile(join(root, "000001.md"), "utf8")
+
+    // Killed: the session is never closed, and the lock names a process that has ended.
+    const lockPath = join(root, ".napkid", "lock")
+    const lock = JSON.parse(await readFile(lockPath, "utf8"))
+    await writeFile(lockPath, JSON.stringify({ ...lock, pid: deadProcessId() }))
+    const second = expectOk(await openWorkspace(await workspaceDirectory(root, environment()), environment()))
+
+    expect(expectOk(await second.listDrafts()).map((entry) => entry.text)).toEqual(["two"])
+    expect(await readFile(join(root, "000001.md"), "utf8")).toBe(saved)
+    expectOk(await second.discardDraft({ issueId: issue.id, type: "description" }))
+    expect(await readdir(join(root, ".napkid", "recovery", "drafts"))).toEqual([])
+    await first.close()
+    await second.close()
   })
 })
 

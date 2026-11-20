@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { IssueIdSchema, TimestampSchema } from "./fields"
+import { HashSchema, IssueIdSchema, TimestampSchema } from "./fields"
 import type { IpcCall } from "./ipc/call"
 import { IPC_CHANNELS } from "./ipc/channels"
 import {
@@ -10,6 +10,7 @@ import {
   MoveTargetSchema,
   WorkspaceProblemSchema,
 } from "./issues"
+import { DiscardDraftRequestSchema, EmergencyDraftSchema, SaveDraftRequestSchema } from "./recovery"
 import { WorkspaceConfigSchema } from "./workspace"
 
 // The operations of the workspace and issue groups (spec 13.2), with the shapes that cross the process
@@ -127,12 +128,41 @@ export const issueCalls = {
     response: IssueDetailSchema,
   },
   move: { channel: IPC_CHANNELS.issuesMove, request: MoveIssueRequestSchema, response: IssueSummarySchema },
+  /** Shows the issue file in the system's file manager. The path never reaches the renderer (spec 14.4). */
+  reveal: { channel: IPC_CHANNELS.issuesReveal, request: z.strictObject({ id: IssueIdSchema }), response: Nothing },
+  /** Puts the path of the issue file on the clipboard, without showing it to the renderer. */
+  copyPath: {
+    channel: IPC_CHANNELS.issuesCopyPath,
+    request: z.strictObject({ id: IssueIdSchema }),
+    response: Nothing,
+  },
 } as const satisfies Record<string, IpcCall<unknown, unknown>>
+
+/** Emergency drafts (spec 10.7). */
+export const recoveryCalls = {
+  listDrafts: {
+    channel: IPC_CHANNELS.recoveryListDrafts,
+    request: z.undefined(),
+    response: z.array(EmergencyDraftSchema),
+  },
+  saveDraft: { channel: IPC_CHANNELS.recoverySaveDraft, request: SaveDraftRequestSchema, response: Nothing },
+  discardDraft: {
+    channel: IPC_CHANNELS.recoveryDiscardDraft,
+    request: DiscardDraftRequestSchema,
+    response: Nothing,
+  },
+} as const satisfies Record<string, IpcCall<unknown, unknown>>
+
+/** The menu asks for a recent workspace; the window opens it, after asking about unsaved text (spec 12.9). */
+export const OpenRecentRequestedEventSchema = z.strictObject({ key: z.string() })
+export type OpenRecentRequestedEvent = z.infer<typeof OpenRecentRequestedEventSchema>
 
 /** Something in the index of active issues changed. A prompt to ask again, not the data itself (spec 13.3). */
 export const IssuesChangedEventSchema = z.strictObject({
   type: z.enum(["added", "changed", "removed"]),
   id: IssueIdSchema,
+  /** The version of the file now, for an issue that was added or changed. */
+  version: HashSchema.exactOptional(),
 })
 export type IssuesChangedEvent = z.infer<typeof IssuesChangedEventSchema>
 

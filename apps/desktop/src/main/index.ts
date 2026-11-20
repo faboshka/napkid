@@ -7,7 +7,9 @@ import {
   type IpcCall,
   issueCalls,
   ok,
+  type OpenRecentRequestedEvent,
   type Preferences,
+  recoveryCalls,
   type ThemeChangedEvent,
   type ThemePreference,
   type WorkspaceState,
@@ -17,6 +19,7 @@ import { createNodeEnvironment, workspaceDirectory } from "@napkid/core"
 import {
   app,
   type BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   Menu,
@@ -24,9 +27,12 @@ import {
   type OpenDialogOptions,
   protocol,
   session,
+  shell,
 } from "electron"
 import { APP_ENTRY_URL, APP_SCHEME, isAppContentUrl } from "./app-origin"
 import { createAppProtocolHandler } from "./app-protocol"
+import { createCloseGuard } from "./close-guard"
+import { openExternalLink } from "./external-links"
 import { createIpcHandler, type IpcHandlerOptions, isTrustedSender } from "./ipc/ipc-handler"
 import { buildMenuTemplate } from "./menu"
 import { openPreferencesStore, type PreferencesStore } from "./preferences-store"
@@ -54,6 +60,12 @@ const LOAD_ABORTED = -3
 
 let mainWindow: BrowserWindow | null = null
 let controller: WorkspaceController | null = null
+
+// Closing waits for the window's answer while it has unsaved content (spec 12.9).
+const closeGuard = createCloseGuard({
+  requestClose: () => send(IPC_EVENTS.appCloseRequested),
+  closeWindow: () => mainWindow?.close(),
+})
 
 function send(channel: string, payload?: unknown): void {
   mainWindow?.webContents.send(channel, payload)
@@ -83,16 +95,8 @@ function showMenu(store: PreferencesStore): void {
       label: entry.parent === "" ? entry.name : `${entry.name} (${entry.parent}/${entry.folder})`,
     })),
     onCommand: sendCommand,
-    onOpenRecent: (key) => {
-      controller?.open({ recentKey: key }).then(
-        (result) => {
-          if (!result.ok) {
-            dialog.showErrorBox("The workspace could not be opened", result.error.message)
-          }
-        },
-        (error: unknown) => reportInternalError("open recent", error),
-      )
-    },
+    // The window opens it, so that it can ask about unsaved text first and show what goes wrong.
+    onOpenRecent: (key) => send(IPC_EVENTS.workspaceOpenRecentRequested, { key } satisfies OpenRecentRequestedEvent),
     onThemeSelected: (theme) => {
       setTheme(store, theme).catch((error: unknown) => {
         reportInternalError("theme menu", error)
@@ -162,6 +166,11 @@ function registerWorkspaceCalls(workspaces: WorkspaceController): void {
   registerCall(issueCalls.create, (request) => workspaces.createIssue(request))
   registerCall(issueCalls.applyChange, (request) => workspaces.applyChange(request))
   registerCall(issueCalls.move, (request) => workspaces.moveIssue(request))
+  registerCall(issueCalls.reveal, (request) => workspaces.revealIssue(request.id))
+  registerCall(issueCalls.copyPath, (request) => workspaces.copyIssuePath(request.id))
+  registerCall(recoveryCalls.listDrafts, () => workspaces.listDrafts())
+  registerCall(recoveryCalls.saveDraft, (request) => workspaces.saveDraft(request))
+  registerCall(recoveryCalls.discardDraft, (request) => workspaces.discardDraft(request))
 }
 
 function registerCalls(store: PreferencesStore): void {
@@ -180,6 +189,34 @@ function registerCalls(store: PreferencesStore): void {
       reportInternalError("setPreference", error)
       return err("INTERNAL_ERROR", "The preference could not be saved.")
     }
+  })
+  registerCall(appCalls.openExternalLink, (request) =>
+    openExternalLink(request.url, {
+      ask: async (question) => {
+        const options = {
+          type: "question" as const,
+          message: question.message,
+          detail: question.detail,
+          buttons: [...question.buttons],
+          defaultId: question.cancel,
+          cancelId: question.cancel,
+          noLink: true,
+        }
+        const answer =
+          mainWindow === null ? await dialog.showMessageBox(options) : await dialog.showMessageBox(mainWindow, options)
+        return answer.response
+      },
+      open: (url) => shell.openExternal(url),
+      copy: (text) => clipboard.writeText(text),
+    }),
+  )
+  registerCall(appCalls.setCloseGuard, (request) => {
+    closeGuard.arm(request.armed)
+    return ok(null)
+  })
+  registerCall(appCalls.answerCloseRequest, (request) => {
+    closeGuard.answer(request.proceed)
+    return ok(null)
   })
 }
 
@@ -222,6 +259,8 @@ async function start(): Promise<void> {
         mainWindow === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(mainWindow, options)
       return result.canceled ? null : (result.filePaths[0] ?? null)
     },
+    revealPath: (path) => shell.showItemInFolder(path),
+    copyText: (text) => clipboard.writeText(text),
     onStateChanged: (state) => {
       showTitle(state)
       showMenu(store)
@@ -251,7 +290,14 @@ async function start(): Promise<void> {
   // The workspace is closed, and its lock released, before the window goes (spec 10.8).
   let closing = false
   mainWindow.on("close", (event) => {
-    if (closing || workspaces.state().workspace === null) {
+    if (closing) {
+      return
+    }
+    if (closeGuard.intercept()) {
+      event.preventDefault()
+      return
+    }
+    if (workspaces.state().workspace === null) {
       return
     }
     event.preventDefault()
@@ -261,6 +307,10 @@ async function start(): Promise<void> {
       .catch((error: unknown) => reportInternalError("close workspace", error))
       .finally(() => mainWindow?.close())
   })
+  // A page that loads anew, is gone, or hangs cannot answer a close request, so none is asked of it.
+  mainWindow.webContents.on("did-start-loading", () => closeGuard.reset())
+  mainWindow.webContents.on("render-process-gone", () => closeGuard.reset())
+  mainWindow.on("unresponsive", () => closeGuard.reset())
   const loaded = mainWindow.loadURL(devServerUrl ?? APP_ENTRY_URL)
 
   const smokeTestResultPath = app.commandLine.getSwitchValue("smoke-test")

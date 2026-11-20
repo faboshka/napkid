@@ -21,3 +21,6 @@ for its status; a later record supersedes it. Start a new one from
 | [0012](0012-drag-and-drop.md) | Drag and drop with the stable dnd-kit packages (P1) | Accepted |
 | [0013](0013-watching-and-reconciliation.md) | Watching the root with the platform watcher, as a hint (P4) | Accepted |
 | [0014](0014-platform-dialogs-and-controls.md) | Dialogs and list controls use the platform's own elements | Accepted |
+| [0015](0015-editor-in-a-shadow-tree.md) | The Markdown editor lives in a shadow tree; the content policy is unchanged | Accepted |
+| [0016](0016-external-links-are-confirmed-in-the-main-process.md) | External links are confirmed in the main process | Accepted |
+| [0017](0017-drafts-and-unsaved-text.md) | Drafts, unsaved text, and when the app asks | Accepted |

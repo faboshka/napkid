@@ -40,11 +40,11 @@ export default defineConfig({
         "**/test-support/**",
         "apps/desktop/src/renderer/test/**",
       ],
-      // The floors of spec 18.4. The renderer joins in Phase 3. Raising a floor is fine; lowering one is
-      // a change to the spec.
+      // The floors of spec 18.4. Raising a floor is fine; lowering one is a change to the spec.
       thresholds: {
         "packages/core/src/**": { lines: 90, branches: 90 },
         "packages/contracts/src/**": { lines: 90, branches: 90 },
+        "apps/desktop/src/renderer/**": { lines: 70 },
       },
       reporter: ["text", "html"],
       reportsDirectory: "coverage",

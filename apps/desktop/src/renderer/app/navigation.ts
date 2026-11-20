@@ -1,0 +1,185 @@
+import type { EmergencyDraft } from "@napkid/contracts"
+import { dirtyIssues, type IssueStore, isDirty } from "@/stores/issue-store"
+import type { PromptStore } from "@/stores/prompt-store"
+import { issueOfTab, issueTab, type UiStore } from "@/stores/ui-store"
+import type { WorkspaceStore } from "@/stores/workspace-store"
+
+/**
+ * Moving between views (spec 12.4) and everything that must ask about unsaved text first (spec 12.9).
+ * It ties the stores together, so no store needs to know another.
+ */
+export interface Navigation {
+  /** Shows an issue in the side panel. */
+  openInPanel(id: number): void
+  /** Shows an issue in its tab, opening the tab if it has none. */
+  openInTab(id: number): void
+  closeTab(id: number): Promise<void>
+  closePanel(): Promise<void>
+  /** Closes the tab that is showing, unless it is the Board (spec 12.10). */
+  closeActiveTab(): Promise<void>
+  /**
+   * Asks Save, Discard, or Cancel for the given issues with unsaved text, or for all of them. True when
+   * nothing unsaved is left, so the caller may go on with what would have discarded it.
+   */
+  settleUnsaved(ids?: readonly number[]): Promise<boolean>
+  closeWorkspace(): Promise<void>
+  /** Saves the description that is being edited in the view the user is looking at. */
+  saveCurrent(): Promise<void>
+  /** The issue in the view the user is looking at, if it is an issue view. */
+  currentIssue(): number | null
+  /** Puts a recovered draft into the editor of its issue and shows it. False when the issue cannot be edited. */
+  recover(draft: EmergencyDraft): Promise<boolean>
+}
+
+export interface NavigationStores {
+  readonly ui: UiStore
+  readonly issues: IssueStore
+  readonly workspace: WorkspaceStore
+  readonly prompts: PromptStore
+}
+
+export function createNavigation({ ui, issues, workspace, prompts }: NavigationStores): Navigation {
+  const dirty = (id: number): boolean => isDirty(issues.getState().entries[id])
+
+  function isShown(id: number): boolean {
+    const { panelIssue, issueTabs } = ui.getState()
+    return panelIssue === id || issueTabs.includes(id)
+  }
+
+  function releaseIfUnused(id: number): void {
+    if (!isShown(id)) {
+      issues.getState().release(id)
+    }
+  }
+
+  /** Brings an issue with unsaved text in front of the user, where its failed save says why. */
+  function show(id: number): void {
+    const state = ui.getState()
+    if (state.issueTabs.includes(id)) {
+      state.openIssueTab(id)
+    } else {
+      state.openPanel(id)
+    }
+  }
+
+  async function settleUnsaved(ids?: readonly number[]): Promise<boolean> {
+    const unsaved = (ids ?? dirtyIssues(issues.getState())).filter(dirty)
+    const [only] = unsaved
+    if (only === undefined) {
+      return true
+    }
+    const one = unsaved.length === 1
+    const choice = await prompts.getState().ask({
+      title: "Unsaved changes",
+      message: one
+        ? `The description of issue #${only} has changes that are not saved.`
+        : `These issues have descriptions with changes that are not saved: ${unsaved.map((id) => `#${id}`).join(", ")}.`,
+      actions: [
+        { id: "cancel", label: "Cancel", variant: "outline" },
+        { id: "discard", label: one ? "Discard" : "Discard all", variant: "destructive" },
+        { id: "save", label: one ? "Save" : "Save all" },
+      ],
+      cancel: "cancel",
+    })
+    if (choice === "discard") {
+      for (const id of unsaved) {
+        await issues.getState().discardDraft(id)
+      }
+      return true
+    }
+    if (choice !== "save") {
+      return false
+    }
+    for (const id of unsaved) {
+      if (!(await issues.getState().saveDescription(id))) {
+        // Nothing is given up while a save has failed (INV-4): the action is called off.
+        show(id)
+        return false
+      }
+    }
+    return true
+  }
+
+  function currentIssue(): number | null {
+    const { activeTab, panelIssue } = ui.getState()
+    return activeTab === "board" ? panelIssue : issueOfTab(activeTab)
+  }
+
+  return {
+    openInPanel(id) {
+      const { panelIssue, issueTabs } = ui.getState()
+      ui.getState().openPanel(id)
+      void issues.getState().open(id)
+      if (panelIssue === null || panelIssue === id) {
+        return
+      }
+      // The panel shows one issue. Unsaved text of the one it showed stays reachable in a tab of its own.
+      if (dirty(panelIssue) && !issueTabs.includes(panelIssue)) {
+        ui.getState().openIssueTab(panelIssue, { activate: false })
+      }
+      releaseIfUnused(panelIssue)
+    },
+
+    openInTab(id) {
+      ui.getState().openIssueTab(id)
+      void issues.getState().open(id)
+    },
+
+    async closeTab(id) {
+      // Asked even when the side panel shows the same issue: closing a view is the moment to decide.
+      if (!(await settleUnsaved([id]))) {
+        return
+      }
+      ui.getState().closeIssueTab(id)
+      releaseIfUnused(id)
+    },
+
+    async closePanel() {
+      const id = ui.getState().panelIssue
+      if (id === null || !(await settleUnsaved([id]))) {
+        return
+      }
+      ui.getState().closePanel()
+      releaseIfUnused(id)
+    },
+
+    async closeActiveTab() {
+      const { activeTab, closeProblemsTab } = ui.getState()
+      const id = issueOfTab(activeTab)
+      if (id !== null) {
+        await this.closeTab(id)
+      } else if (activeTab === "problems") {
+        closeProblemsTab()
+      }
+    },
+
+    settleUnsaved,
+
+    async closeWorkspace() {
+      if (await settleUnsaved()) {
+        await workspace.getState().closeWorkspace()
+      }
+    },
+
+    async saveCurrent() {
+      const id = currentIssue()
+      if (id !== null && issues.getState().entries[id]?.draft != null) {
+        await issues.getState().saveDescription(id)
+      }
+    },
+
+    currentIssue,
+
+    async recover(draft) {
+      const recovered = await issues.getState().recover(draft)
+      if (recovered) {
+        this.openInPanel(draft.issueId)
+      } else {
+        releaseIfUnused(draft.issueId)
+      }
+      return recovered
+    },
+  }
+}
+
+export { issueTab }

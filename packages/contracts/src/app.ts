@@ -29,6 +29,31 @@ export const ThemeChangedEventSchema = z.strictObject({
 })
 export type ThemeChangedEvent = z.infer<typeof ThemeChangedEventSchema>
 
+/** Longer than any address a person would follow; the confirmation has to show all of it (spec 14.6). */
+export const EXTERNAL_LINK_MAX_LENGTH = 2000
+
+export const ExternalLinkRequestSchema = z.strictObject({
+  url: z.string().min(1).max(EXTERNAL_LINK_MAX_LENGTH),
+})
+export type ExternalLinkRequest = z.infer<typeof ExternalLinkRequestSchema>
+
+/**
+ * What became of a link the user clicked (spec 14.6): handed to the browser after a confirmation,
+ * copied instead, cancelled, or refused because napkid does not open links of that kind.
+ */
+export const ExternalLinkResultSchema = z.strictObject({
+  outcome: z.enum(["opened", "copied", "cancelled", "refused"]),
+})
+export type ExternalLinkResult = z.infer<typeof ExternalLinkResultSchema>
+
+/** Whether the window has to ask before it closes, because something is unsaved (spec 12.9). */
+export const CloseGuardRequestSchema = z.strictObject({ armed: z.boolean() })
+export type CloseGuardRequest = z.infer<typeof CloseGuardRequestSchema>
+
+/** The answer to a close request: go on closing, or stay open. */
+export const CloseAnswerSchema = z.strictObject({ proceed: z.boolean() })
+export type CloseAnswer = z.infer<typeof CloseAnswerSchema>
+
 export const appCalls = {
   getInfo: {
     channel: IPC_CHANNELS.appGetInfo,
@@ -44,5 +69,20 @@ export const appCalls = {
     channel: IPC_CHANNELS.appSetPreference,
     request: SetPreferenceRequestSchema,
     response: PreferencesSchema,
+  },
+  openExternalLink: {
+    channel: IPC_CHANNELS.appOpenExternalLink,
+    request: ExternalLinkRequestSchema,
+    response: ExternalLinkResultSchema,
+  },
+  setCloseGuard: {
+    channel: IPC_CHANNELS.appSetCloseGuard,
+    request: CloseGuardRequestSchema,
+    response: z.null(),
+  },
+  answerCloseRequest: {
+    channel: IPC_CHANNELS.appAnswerCloseRequest,
+    request: CloseAnswerSchema,
+    response: z.null(),
   },
 } as const satisfies Record<string, IpcCall<unknown, unknown>>

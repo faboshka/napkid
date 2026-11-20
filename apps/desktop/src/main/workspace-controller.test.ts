@@ -16,6 +16,8 @@ function harness() {
   const states: WorkspaceState[] = []
   const stopped: WorkspaceStoppedEvent[] = []
   const logs: string[] = []
+  const revealed: string[] = []
+  const copied: string[] = []
   const environment = createNodeEnvironment({
     appVersion: "0.0.0-test",
     log: (level, message) => logs.push(`${level}: ${message}`),
@@ -40,6 +42,8 @@ function harness() {
       return folder(path)
     },
     chooseFolder: async () => next,
+    revealPath: (file) => revealed.push(file),
+    copyText: (text) => copied.push(text),
     onStateChanged: (state) => states.push(state),
     onIssuesChanged: (event: IssuesChangedEvent) => events.push(`${event.type}:${event.id}`),
     onProblemsChanged: () => events.push("problems"),
@@ -52,6 +56,8 @@ function harness() {
     states,
     stopped,
     logs,
+    revealed,
+    copied,
     recent: () => recent,
     /** Picks a folder the way the dialog would, and returns the token for it. */
     async choose(path: string | null) {
@@ -252,6 +258,45 @@ describe("workspace controller", () => {
     expect(h.states.at(-1)?.workspace).toBeNull()
   })
 
+  it("reveals and copies the path of an issue file without handing it to the renderer (spec 14.4)", async () => {
+    const h = harness()
+    expect(h.controller.revealIssue(1)).toMatchObject({ ok: false, error: { code: "WORKSPACE_NOT_FOUND" } })
+    const choice = await h.choose(path("boards", "alpha"))
+    data(await h.controller.create({ token: choice?.token ?? "", name: "alpha" }))
+    data(await h.controller.createIssue({ title: "First" }))
+
+    expect(h.controller.revealIssue(1)).toEqual({ ok: true, data: null })
+    expect(h.controller.copyIssuePath(1)).toEqual({ ok: true, data: null })
+    const file = path("boards", "alpha", "000001.md")
+    expect(h.revealed).toEqual([file])
+    expect(h.copied).toEqual([file])
+
+    // Only an issue of the open workspace can be named: the caller never supplies a path.
+    for (const result of [h.controller.revealIssue(2), h.controller.copyIssuePath(2)]) {
+      expect(result).toMatchObject({ ok: false, error: { code: "ISSUE_NOT_FOUND" } })
+    }
+    expect(h.revealed).toHaveLength(1)
+    expect(h.copied).toHaveLength(1)
+  })
+
+  it("keeps, lists, and discards emergency drafts in the open workspace (spec 10.7)", async () => {
+    const h = harness()
+    const draft = { issueId: 1, type: "description", baseHash: "", text: "not saved yet" } as const
+    expect(await h.controller.listDrafts()).toMatchObject({ ok: false, error: { code: "WORKSPACE_NOT_FOUND" } })
+    expect(await h.controller.saveDraft(draft)).toMatchObject({ ok: false, error: { code: "WORKSPACE_NOT_FOUND" } })
+    const choice = await h.choose(path("boards", "alpha"))
+    data(await h.controller.create({ token: choice?.token ?? "", name: "alpha" }))
+    const issue = data(await h.controller.createIssue({ title: "First", description: "Saved." }))
+
+    data(await h.controller.saveDraft({ ...draft, baseHash: issue.description.hash }))
+    expect(data(await h.controller.listDrafts())).toMatchObject([{ issueId: 1, text: "not saved yet" }])
+    const files = h.folder(path("boards", "alpha"))
+    expect(decoder.decode(await files.readFile("000001.md"))).toContain("Saved.")
+
+    data(await h.controller.discardDraft({ issueId: 1, type: "description" }))
+    expect(data(await h.controller.listDrafts())).toEqual([])
+  })
+
   it("opens a workspace even when the recent list cannot be saved", async () => {
     const h = harness()
     const controller = createWorkspaceController({
@@ -259,6 +304,8 @@ describe("workspace controller", () => {
       preferences: { recent: () => [], writeRecent: () => Promise.reject(new Error("disk full")) },
       openDirectory: async (where) => h.folder(where),
       chooseFolder: async () => path("boards", "alpha"),
+      revealPath: () => undefined,
+      copyText: () => undefined,
       onStateChanged: () => undefined,
       onIssuesChanged: () => undefined,
       onProblemsChanged: () => undefined,

@@ -1,8 +1,10 @@
 import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import type { IssueSummary, WorkspaceConfig } from "@napkid/contracts"
-import { CalendarDays, TriangleAlert } from "lucide-react"
-import { memo } from "react"
+import { CalendarDays, Maximize2, TriangleAlert } from "lucide-react"
+import { type KeyboardEvent, type MouseEvent, memo, useState } from "react"
+import { useNavigation } from "@/app/stores"
+import { Menu } from "@/components/ui/menu"
 import { cn } from "@/lib/utils"
 import { isOverdue, localToday, showsOnCard } from "./model"
 
@@ -63,12 +65,37 @@ export const CardContent = memo(function CardContent({ issue, config }: CardProp
 
 const CARD = "rounded-md border bg-card p-3 text-card-foreground shadow-xs"
 
-/** A card on the board. It can be dragged with the pointer or the keyboard unless dragging is switched off. */
+/**
+ * A card on the board (spec 12.3). A click opens the issue in the side panel; the middle button,
+ * Ctrl/Cmd+click, the expand button, and the context menu open its tab. It can be dragged with the
+ * pointer or the keyboard unless dragging is switched off.
+ */
 export function Card({ issue, config, draggable }: CardProps & { readonly draggable: boolean }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: issue.id,
     disabled: !draggable,
   })
+  const navigation = useNavigation()
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+
+  function onClick(event: MouseEvent) {
+    if (event.ctrlKey || event.metaKey) {
+      navigation.openInTab(issue.id)
+    } else {
+      navigation.openInPanel(issue.id)
+    }
+  }
+
+  function onKeyDown(event: KeyboardEvent) {
+    // Space picks a card up and puts it down; Enter opens it, unless it ends a keyboard drag.
+    if (event.key === "Enter" && !isDragging && event.target === event.currentTarget) {
+      event.preventDefault()
+      navigation.openInPanel(issue.id)
+      return
+    }
+    listeners?.onKeyDown?.(event)
+  }
+
   return (
     <li
       ref={setNodeRef}
@@ -77,13 +104,55 @@ export function Card({ issue, config, draggable }: CardProps & { readonly dragga
       aria-label={`Issue ${issue.id}: ${issue.title}`}
       className={cn(
         CARD,
-        "list-none outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-        draggable ? "cursor-grab touch-none" : "cursor-default",
+        "group relative list-none outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        draggable ? "cursor-grab touch-none" : "cursor-pointer",
         isDragging && "opacity-40",
       )}
       style={{ transform: CSS.Translate.toString(transform), transition }}
+      onClick={onClick}
+      onKeyDown={onKeyDown}
+      // The middle button would start scrolling on Windows and paste on Linux.
+      onMouseDown={(event) => {
+        if (event.button === 1) {
+          event.preventDefault()
+        }
+      }}
+      onAuxClick={(event) => {
+        if (event.button === 1) {
+          navigation.openInTab(issue.id)
+        }
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault()
+        setMenu({ x: event.clientX, y: event.clientY })
+      }}
     >
       <CardContent issue={issue} config={config} />
+      <button
+        type="button"
+        aria-label={`Open issue ${issue.id} in a tab`}
+        className="absolute right-1 bottom-1 rounded-sm bg-card p-1 text-muted-foreground opacity-0 outline-none group-hover:opacity-100 hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        onClick={(event) => {
+          event.stopPropagation()
+          navigation.openInTab(issue.id)
+        }}
+        // A press on the button is a press on the button, not the start of a drag of the card.
+        onPointerDown={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        <Maximize2 aria-hidden="true" className="size-3.5" />
+      </button>
+      {menu !== null && (
+        <Menu
+          label={`Issue ${issue.id}`}
+          position={menu}
+          onClose={() => setMenu(null)}
+          items={[
+            { id: "panel", label: "Open in side panel", onSelect: () => navigation.openInPanel(issue.id) },
+            { id: "tab", label: "Open in tab", onSelect: () => navigation.openInTab(issue.id) },
+          ]}
+        />
+      )}
     </li>
   )
 }

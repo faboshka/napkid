@@ -10,7 +10,7 @@ criteria are defined in [spec section 21](spec.md#21-development-phases).
 | 0 | Foundation | Built and verified on macOS; merged. |
 | 1 | Storage core (no UI) | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 2 | Board | Done. Merged; every job green on Windows, macOS, and Linux. |
-| 3 | Editing and navigation | Not started |
+| 3 | Editing and navigation | Built and verified on macOS. Windows and Linux unverified until the workflows have run. |
 | 4 | Updates, attachments, history | Not started |
 | 5 | Archive and trash | Not started |
 | 6 | Configuration | Not started |
@@ -219,18 +219,102 @@ Phase 2 code. One failure on the way there, the secret scan over a value in a te
 7. File menu: New Workspace, Open Workspace, Open Recent, Close Workspace. View > Refresh.
 8. If you can, put a workspace into a folder that a sync tool watches and note anything odd.
 
+## Phase 3 - Editing and navigation
+
+From spec sections 8.1, 8.3, 10.7, 11.5, 12.3 to 12.6, 12.9, 12.10, 14.4, 14.6, and 21.
+
+### Milestones
+
+| No. | Milestone | State |
+|---|---|---|
+| 3.1 | Spike: the editor and the preview under the content policy | Done: the editor lives in a shadow tree and the policy is unchanged ([ADR 0015](adr/0015-editor-in-a-shadow-tree.md)) |
+| 3.2 | Core: emergency drafts in `.napkid/recovery/drafts/` with list, save, discard; scenario G at integration level (A and B exist since Phase 1) | Done |
+| 3.3 | Contracts and IPC: the recovery group, external links (spec 14.6), reveal and copy path, the close guard of the window | Done |
+| 3.4 | Renderer state: issue store (details, drafts, conflicts); tabs and side panel in the UI store; the navigation layer | Done |
+| 3.5 | Side panel and issue tabs; card gestures | Done |
+| 3.6 | Issue view: header and metadata editing (spec 8.3) | Done |
+| 3.7 | Description: Preview under the safety rules, Write mode with CodeMirror, Save and Cancel | Done |
+| 3.8 | External changes in open views (spec 11.5): conflict, reload, compare; file gone; file invalid | Done |
+| 3.9 | Unsaved-content prompts (spec 12.9) and shortcuts (spec 12.10) | Done |
+| 3.10 | Emergency drafts in the interface: backup, announcement on open, Recover and Discard | Done |
+| 3.11 | Component tests, the 70% floor for the renderer, end-to-end scenarios A, B, G, J | Done |
+| 3.12 | Docs, ADRs 0015 to 0017, findings note | Done |
+
+### Acceptance criteria
+
+| Criterion (spec section 21) | State |
+|---|---|
+| Scenarios A, B, G, J pass | Verified end to end on macOS, and at the levels below: A and B in the core since Phase 1 and now in the stores and components; G in the core in memory and on a real directory; J in the preview's component tests. |
+| The same draft appears in panel and tab | Verified end to end and in component tests: text typed in one view is in the other, in both directions. |
+| No duplicate tabs | Verified end to end for every gesture that opens a tab, and in the tests of the UI store. |
+| Prompts behave as specified | Verified end to end for closing a tab and closing the window (Save, Discard, Cancel, Escape), and in component tests for the panel, the workspace, and opening another workspace from the toolbar and the menu. |
+| Saving a description creates a revision | Verified end to end: one revision more after a save, two after a save over an external edit (the external edit is recorded first). |
+| Unsafe Markdown cannot execute or load remote resources | Verified end to end: no request leaves the app, no script runs, no image, script, or frame element exists in the preview. Verified in component tests for raw HTML of several kinds and for links of every scheme. |
+| Renderer coverage of at least 70% of lines, enforced | Yes: the floor is in `vitest.config.ts`. Measured: 98% of lines. |
+
+### Decisions
+
+- [ADR 0015](adr/0015-editor-in-a-shadow-tree.md): the editor in a shadow tree. This settles the
+  question that ADR 0014 left open: the content policy is not relaxed.
+- [ADR 0016](adr/0016-external-links-are-confirmed-in-the-main-process.md): links are checked and
+  confirmed in the main process.
+- [ADR 0017](adr/0017-drafts-and-unsaved-text.md): where a draft lives and when the app asks.
+- Findings: [notes/2026-11-20-phase-3-findings.md](notes/2026-11-20-phase-3-findings.md).
+
+### CI
+
+The first run of the pull request: `static` and `test` green on Windows, macOS, and Linux, with the
+coverage floors on Linux. `e2e` failed on all three systems, in one test each and for three
+different reasons, all in the tests and none in the app: a key press that no keyboard sends (Linux),
+a restart right after a kill (Windows), and a limit of five seconds for the first write of a run
+(macOS). They are described in [the findings note](notes/2026-11-20-phase-3-findings.md) and fixed.
+
+### To confirm after the next push
+
+1. `static` is green, with the secret scan over the new commits.
+2. `test` is green on Windows, macOS, and Linux. New there: the draft test on a real directory (a
+   draft is renamed over an existing one), and the component tests with CodeMirror in the test DOM.
+3. On Linux, the coverage step passes with the new floor for the renderer.
+4. `e2e` is green on Windows, macOS, and Linux. New there: `issue.spec.ts`. Two of its tests do
+   something the earlier ones did not: one ends the app with a kill signal and starts it again on
+   the same profile, one closes the window from the main process and answers the question.
+5. `required` is green after them.
+
+### To try by hand on Windows
+
+1. Click a card: the side panel opens. Drag its left edge. Open another card: the panel changes.
+2. Open a tab with the expand button of the panel, with the small button on a card, with Ctrl+click,
+   with the middle button, and from the context menu of a card. There must be one tab per issue.
+   Close tabs with their X, with the middle button, and with Ctrl+W. Ctrl+W on the Board does nothing.
+3. Change title (Enter, and Escape to revert), status, priority, due date, and tags. Each must be in
+   the file at once.
+4. Description: Write, type, undo with Ctrl+Z, redo with Ctrl+Y, save with Ctrl+S and with
+   Ctrl+Enter. Paste text from another program. Type a few lines of right-to-left text if you can.
+5. Type in the description without saving, then: open a tab for the same issue (the text is there),
+   close the tab (it asks), close the window (it asks; Cancel keeps it open), open another card (the
+   first one gets a tab with a dot).
+6. With unsaved text in the editor, change the description in another editor and save there: the
+   notice appears and Save is disabled. Try Compare versions and Reload current text.
+7. Type in a description, wait three seconds, end napkid from the Task Manager, start it again and
+   open the workspace: the draft is offered. Recover it. If napkid does not appear at the first
+   start right after it was ended, start it once more, and tell me that it happened.
+8. Put a link into a description and click it: the system asks first, and Open Link opens the
+   browser. Try an `http` link: it is not opened.
+9. More actions in the issue view: Reveal in file manager opens Explorer with the file selected;
+   Copy file path puts a path with backslashes on the clipboard.
+
 ## Outside the phases
 
 | Change | State |
 |---|---|
-| One required check for the `ci` workflow ([ci.md](ci.md#the-required-check)) | Written. Its script was run locally against sample results: it passes only when every needed job passed. Not run on GitHub yet. |
+| One required check for the `ci` workflow ([ci.md](ci.md#the-required-check)) | Merged. Its script was run locally against sample results: it passes only when every needed job passed. |
+| The packaged smoke test knows the groups of the preload API | Fixed in Phase 3. It still expected the single group of Phase 0 and had been failing since Phase 2 without being run. It passes on macOS now. |
 
-To confirm and to do on GitHub:
+Still to do on GitHub, unless it is done: in the branch rule for `main`, require the status check
+`required` and take the single jobs off the list.
 
-1. On the pull request that brings it, the check `required` appears after `static`, `test`, and `e2e`
-   and is green.
-2. Then, in the branch rule for `main`, require the status check `required` and take the single jobs
-   off the list.
+Still open from Phase 0: the `package` workflow, started by hand. It runs the packaged smoke test on
+all three systems and has never been run.
 
 ## Not built yet
 
@@ -238,22 +322,27 @@ Nothing is stubbed: what exists is complete for what it claims to do.
 
 Board and workspaces:
 
-- A click on a card does nothing: the side panel, issue tabs, and the issue view are Phase 3. Until
-  then an issue's fields other than its status are set when it is created or in its file.
+- The issue view has the title, the status, the fields, and the description. Updates, attachments,
+  and history are Phase 4; Archive and Move to trash in its menu are Phase 5.
+- No image is shown in a description, and a relative link is not opened: both wait for attachments
+  (Phase 4).
+- The compare view of a conflict shows the two versions side by side as text. A difference view comes
+  with the history (Phase 4, P7).
 - The Problems view has Retry and Choose status. Open in editor and Reveal in file manager, and the
   complete recovery screen with the affected paths, are Phase 7. The dialog for an interrupted change
   offers Try again and setting the change aside.
 - `config.yaml` is not watched; a change to it by another program is picked up when the workspace is
   next opened (Phase 6).
-- Switching or closing a workspace asks nothing, because there are no drafts yet (Phase 3).
-- Window size and position are not remembered, and there is no log file (spec 12.13).
+- Window size and position and the width of the side panel are not remembered, and there is no log
+  file (spec 12.13).
 - Auto-scroll during a drag in a long column and a board with several hundred cards were not
   measured (Phase 7).
 
 Storage core:
 
-- Updates, attachments, lifecycle, configuration changes, drafts: Phases 3 to 6. The journal already
-  has the `move` and `remove` steps they need, tested at its own level.
+- Updates, attachments, lifecycle, configuration changes: Phases 4 to 6. The journal already has
+  the `move` and `remove` steps they need, tested at its own level.
+- Emergency drafts exist for descriptions only. Drafts of updates come with updates (Phase 4).
 - The filesystem interface has no `copyFile` yet (attachments, Phase 4).
 - Revisions are written and the newest one is read; listing, verifying, and restoring them is Phase 4.
 
@@ -261,25 +350,39 @@ App shell:
 
 - The theme switcher sits in the header. It moves to Settings when Settings exists (Phase 6).
 - Help menu (About, log folder, releases page): with the features behind it (spec 12.13).
-- Renderer coverage is measured but has no threshold before Phase 3.
 - No application icon; builds carry the default Electron icon.
 - Third-party license notices for the bundled packages are not generated yet (Phase 7).
 
 ## Open questions
 
-For the owner. None blocks Phase 3.
+For the owner. None blocks Phase 4; both are asked when it starts.
 
-1. The editor of Phase 3 injects styles, as the Radix dialogs would have
-   ([ADR 0014](adr/0014-platform-dialogs-and-controls.md)), and may need the content policy to allow
-   inline styles. The owner knows; it is asked with the evidence before the policy is changed.
-2. From the [reference project review](notes/2026-11-12-reference-project-review.md#not-covered-by-the-spec-questions-for-the-owner):
-   Q10 and Q15 belong to Phases 4 and 6.
+1. Q10 of the [reference project review](notes/2026-11-12-reference-project-review.md#not-covered-by-the-spec-questions-for-the-owner):
+   what deleting an update that was edited keeps, and whether a deleted update can be edited.
+2. Q16: an issue file deleted outside the app is removed from the board (spec 11.5). Offer to restore
+   its last revision, now that revisions can be restored?
 
-Settled by the owner after Phase 2:
+Q15 of the same review belongs to Phase 6.
 
+Settled:
+
+- The editor does not need the content policy relaxed ([ADR 0015](adr/0015-editor-in-a-shadow-tree.md)).
 - The recent list names a workspace by its name, its folder, and the folder above it. No full path.
 - The dialog for a new issue stays as it is: every field that is switched on, and the description
   box. No separate title-only input.
+- Ctrl/Cmd+click and the context menu of a card open its tab; Ctrl/Cmd+Enter saves; closing a tab
+  with unsaved text asks also when the side panel shows the same issue (spec 12.3, 12.9, 12.10).
+- Confirmed by the owner after Phase 3, as built:
+  - Showing another issue in the side panel does not ask. An issue with unsaved text gets a tab,
+    opened in the background, with the mark for unsaved text (spec 12.4,
+    [ADR 0017](adr/0017-drafts-and-unsaved-text.md)).
+  - Cancel in Write mode asks before it discards changed text (spec 8.3).
+  - A link is confirmed in a message of the system, and an `https` link that carries a user name is
+    refused (spec 14.6, [ADR 0016](adr/0016-external-links-are-confirmed-in-the-main-process.md)).
+  - Enter on a focused card opens the side panel; Space alone starts a keyboard drag (spec 12.3).
+- The end-to-end tests wait up to 20 seconds for an assertion and two minutes for a test, so that a
+  slow disk on a CI machine does not fail them ([testing.md](testing.md#end-to-end-tests)).
+  Confirmed by the owner after the first CI run of Phase 3.
 
 Set aside by the owner for now. Each stays as it is until the phase that needs an answer:
 
@@ -293,20 +396,12 @@ Set aside by the owner for now. Each stays as it is until the phase that needs a
   targets of section 15, and the behavior changes of A.2 item 13, A.4, and A.5. Signing and the
   targets matter in Phase 7.
 
-## Next: Phase 3 - Editing and navigation
+## Next: Phase 4 - Updates, attachments, history
 
-- Side panel and issue tabs with one shared draft per issue and region; no duplicate tabs.
-- Description editor with Write and Preview (CodeMirror 6, react-markdown with remark-gfm), under the
-  preview safety rules of spec 14.4 and 14.6. The content policy question of ADR 0014 comes up here.
-- Metadata editing in the issue view; conflict handling in the interface (spec 11.5).
-- Unsaved-content prompts, the shortcuts of spec 12.10, and emergency drafts (spec 10.7).
-- Scenarios A, B, G, J; the 70% coverage floor for the renderer.
-
-Decided by the owner for this phase (review questions Q17 to Q19); each goes into the spec with the
-code that implements it:
-
-- Ctrl/Cmd+click on a card and a context menu on it open the issue in a tab, next to the middle click
-  of spec 12.3.
-- Ctrl/Cmd+Enter saves the text being edited, next to Ctrl/Cmd+S (spec 12.10).
-- Closing a tab with unsaved text asks Save, Discard, or Cancel also when the side panel shows the
-  same issue (spec 12.9 as written).
+- Updates in the issue view: add, edit, delete, restore; oldest first; visible in the Markdown
+  (spec 8.5). Drafts of updates, with their emergency drafts.
+- Attachments: the three ways to import, the list, deletion, and the internal protocol that serves
+  them (spec 8.6, 14.4, P8). The filesystem interface needs `copyFile`.
+- History: Activity, Versions with a difference view, restoring a revision (spec 9.4 to 9.6, P7).
+- Images from the workspace in the preview, and what a relative link means.
+- To ask the owner at the start: Q10 and Q16 of the reference project review.

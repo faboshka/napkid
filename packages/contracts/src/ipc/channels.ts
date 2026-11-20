@@ -4,6 +4,9 @@ export const IPC_CHANNELS = {
   appGetInfo: "app:getInfo",
   appGetPreferences: "app:getPreferences",
   appSetPreference: "app:setPreference",
+  appOpenExternalLink: "app:openExternalLink",
+  appSetCloseGuard: "app:setCloseGuard",
+  appAnswerCloseRequest: "app:answerCloseRequest",
   workspaceGetState: "workspace:getState",
   workspaceChooseFolder: "workspace:chooseFolder",
   workspaceCreate: "workspace:create",
@@ -18,13 +21,20 @@ export const IPC_CHANNELS = {
   issuesCreate: "issues:create",
   issuesApplyChange: "issues:applyChange",
   issuesMove: "issues:move",
+  issuesReveal: "issues:reveal",
+  issuesCopyPath: "issues:copyPath",
+  recoveryListDrafts: "recovery:listDrafts",
+  recoverySaveDraft: "recovery:saveDraft",
+  recoveryDiscardDraft: "recovery:discardDraft",
 } as const
 
 export const IPC_EVENTS = {
   appThemeChanged: "app:themeChanged",
   appCommand: "app:command",
+  appCloseRequested: "app:closeRequested",
   workspaceChanged: "workspace:changed",
   workspaceStopped: "workspace:stopped",
+  workspaceOpenRecentRequested: "workspace:openRecentRequested",
   workspaceProblemsChanged: "workspace:problemsChanged",
   issuesChanged: "issues:changed",
 } as const

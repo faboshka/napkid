@@ -13,6 +13,7 @@ export const WORKSPACE_PATHS = {
   recovery: ".napkid/recovery",
   transactions: ".napkid/recovery/transactions",
   setAside: ".napkid/recovery/set-aside",
+  drafts: ".napkid/recovery/drafts",
 } as const
 
 export function issuePath(id: number): string {

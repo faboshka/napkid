@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./theme.css";
+@import "./markdown.css";
 
 @theme inline {
   /* The default palette is removed: a utility can only name a theme token (spec 12.11). */

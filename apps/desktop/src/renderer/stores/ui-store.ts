@@ -1,12 +1,30 @@
 import { createStore, type StoreApi } from "zustand/vanilla"
 import { type BoardSort, type BoardView, MANUAL_ORDER } from "@/features/board/model"
 
-export type TabId = "board" | "problems"
+export type TabId = "board" | "problems" | `issue:${number}`
+
+export function issueTab(id: number): TabId {
+  return `issue:${id}`
+}
+
+/** The issue a tab shows, or `null` for the Board and Problems tabs. */
+export function issueOfTab(tab: TabId): number | null {
+  return tab.startsWith("issue:") ? Number(tab.slice("issue:".length)) : null
+}
+
+export const PANEL_MIN_WIDTH = 320
+export const PANEL_DEFAULT_WIDTH = 480
 
 /** What the window shows and how (spec 12.14). Session-only: none of it is stored anywhere (spec 12.7). */
 export interface UiState extends BoardView {
   readonly activeTab: TabId
   readonly problemsTabOpen: boolean
+  /** The issues that have a tab, in the order of the tab bar. One tab per issue (spec 12.4). */
+  readonly issueTabs: readonly number[]
+  /** The issue in the side panel, or `null` while the panel is closed. */
+  readonly panelIssue: number | null
+  /** In pixels. It lasts for the session. */
+  readonly panelWidth: number
   readonly bannerDismissed: boolean
   readonly collapsed: readonly string[]
   /** The status a new issue is being created in, or null while the dialog is closed. */
@@ -15,6 +33,13 @@ export interface UiState extends BoardView {
   readonly findRequests: number
   readonly showTab: (tab: TabId) => void
   readonly closeProblemsTab: () => void
+  readonly openPanel: (id: number) => void
+  readonly closePanel: () => void
+  /** Opens the tab of an issue, or goes to the one it already has. `activate: false` leaves the view where it is. */
+  readonly openIssueTab: (id: number, options?: { readonly activate?: boolean }) => void
+  /** Closes the tab. If it was showing, the tab that takes its place shows, or the one before it. */
+  readonly closeIssueTab: (id: number) => void
+  readonly setPanelWidth: (width: number) => void
   readonly dismissBanner: () => void
   readonly setQuickFind: (text: string) => void
   readonly toggleFilter: (field: "priorities" | "tags", value: string) => void
@@ -33,6 +58,8 @@ export type UiStore = StoreApi<UiState>
 const INITIAL = {
   activeTab: "board" as TabId,
   problemsTabOpen: false,
+  issueTabs: [] as readonly number[],
+  panelIssue: null as number | null,
   bannerDismissed: false,
   collapsed: [] as readonly string[],
   newIssueStatus: null as string | null,
@@ -45,10 +72,36 @@ const INITIAL = {
 export function createUiStore(): UiStore {
   return createStore<UiState>()((set) => ({
     ...INITIAL,
+    panelWidth: PANEL_DEFAULT_WIDTH,
     findRequests: 0,
     showTab: (tab) =>
       set((state) => ({ activeTab: tab, problemsTabOpen: state.problemsTabOpen || tab === "problems" })),
-    closeProblemsTab: () => set({ problemsTabOpen: false, activeTab: "board" }),
+    closeProblemsTab: () =>
+      set((state) => ({
+        problemsTabOpen: false,
+        activeTab: state.activeTab === "problems" ? "board" : state.activeTab,
+      })),
+    openPanel: (id) => set({ panelIssue: id, activeTab: "board" }),
+    closePanel: () => set({ panelIssue: null }),
+    openIssueTab: (id, options = {}) =>
+      set((state) => ({
+        issueTabs: state.issueTabs.includes(id) ? state.issueTabs : [...state.issueTabs, id],
+        activeTab: options.activate === false ? state.activeTab : issueTab(id),
+      })),
+    closeIssueTab: (id) =>
+      set((state) => {
+        const position = state.issueTabs.indexOf(id)
+        if (position === -1) {
+          return {}
+        }
+        const issueTabs = state.issueTabs.filter((other) => other !== id)
+        if (state.activeTab !== issueTab(id)) {
+          return { issueTabs }
+        }
+        const neighbor = issueTabs[position] ?? issueTabs[position - 1]
+        return { issueTabs, activeTab: neighbor === undefined ? "board" : issueTab(neighbor) }
+      }),
+    setPanelWidth: (panelWidth) => set({ panelWidth: Math.max(PANEL_MIN_WIDTH, Math.round(panelWidth)) }),
     dismissBanner: () => set({ bannerDismissed: true }),
     setQuickFind: (quickFind) => set({ quickFind }),
     toggleFilter: (field, value) =>

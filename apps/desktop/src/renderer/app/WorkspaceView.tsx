@@ -4,18 +4,50 @@ import { Button } from "@/components/ui/button"
 import { Board } from "@/features/board/Board"
 import { NewIssueDialog } from "@/features/board/NewIssueDialog"
 import { Toolbar } from "@/features/board/Toolbar"
+import { IssueView } from "@/features/issue/IssueView"
+import { SidePanel } from "@/features/issue/SidePanel"
 import { ProblemsBanner, ProblemsView } from "@/features/problems/Problems"
+import { RecoveredDrafts } from "@/features/recovery/RecoveredDrafts"
 import { cn } from "@/lib/utils"
-import { useUi, useWorkspace } from "./stores"
+import { isDirty } from "@/stores/issue-store"
+import { issueOfTab, issueTab } from "@/stores/ui-store"
+import { useIssues, useNavigation, useUi, useWorkspace } from "./stores"
 
-function Tab(props: { label: string; selected: boolean; onSelect: () => void; onClose?: () => void }) {
+interface TabProps {
+  readonly label: string
+  readonly selected: boolean
+  readonly unsaved?: boolean
+  readonly onSelect: () => void
+  readonly onClose?: () => void
+}
+
+function Tab({ label, selected, unsaved = false, onSelect, onClose }: TabProps) {
   return (
-    <div className={cn("flex items-center rounded-md", props.selected && "bg-accent text-accent-foreground")}>
-      <Button role="tab" aria-selected={props.selected} variant="ghost" size="sm" onClick={props.onSelect}>
-        {props.label}
+    <div className={cn("flex min-w-0 items-center rounded-md", selected && "bg-accent text-accent-foreground")}>
+      <Button
+        role="tab"
+        aria-selected={selected}
+        variant="ghost"
+        size="sm"
+        className="max-w-56 min-w-0"
+        onClick={onSelect}
+        // The middle button closes a tab, as it does in browsers and editors.
+        onAuxClick={(event) => {
+          if (event.button === 1 && onClose !== undefined) {
+            event.preventDefault()
+            onClose()
+          }
+        }}
+      >
+        <span dir="auto" className="truncate">
+          {label}
+        </span>
+        {unsaved && (
+          <span role="img" aria-label="unsaved changes" className="size-2 shrink-0 rounded-full bg-foreground" />
+        )}
       </Button>
-      {props.onClose !== undefined && (
-        <Button variant="ghost" size="icon" aria-label={`Close ${props.label}`} onClick={props.onClose}>
+      {onClose !== undefined && (
+        <Button variant="ghost" size="icon" aria-label={`Close ${label}`} onClick={onClose}>
           <X aria-hidden="true" />
         </Button>
       )}
@@ -23,20 +55,69 @@ function Tab(props: { label: string; selected: boolean; onSelect: () => void; on
   )
 }
 
-/** An open workspace (spec 12.1, 12.2): the tab bar, the toolbar, and the board or the Problems tab. */
+/** The tab of an issue (spec 12.4): its ID and title, and a mark while its description has unsaved text. */
+function IssueTab({ id, selected }: { id: number; selected: boolean }) {
+  const navigation = useNavigation()
+  const title = useWorkspace((state) => state.issues.find((issue) => issue.id === id)?.title)
+  const lastKnown = useIssues((state) => state.entries[id]?.detail?.title)
+  const unsaved = useIssues((state) => isDirty(state.entries[id]))
+  const name = title ?? lastKnown
+  return (
+    <Tab
+      label={name === undefined ? `#${id}` : `#${id} ${name}`}
+      selected={selected}
+      unsaved={unsaved}
+      onSelect={() => navigation.openInTab(id)}
+      onClose={() => void navigation.closeTab(id)}
+    />
+  )
+}
+
+function isTextField(element: Element | null): element is HTMLElement {
+  return (
+    element instanceof HTMLElement &&
+    (element instanceof HTMLInputElement ||
+      element instanceof HTMLTextAreaElement ||
+      element instanceof HTMLSelectElement ||
+      element.isContentEditable)
+  )
+}
+
+/**
+ * An open workspace (spec 12.1, 12.2): the tab bar, and under it the board with its side panel, the
+ * Problems tab, or the tab of an issue.
+ */
 export function WorkspaceView({ onCloseWorkspace }: { onCloseWorkspace: () => void }) {
   const activeTab = useUi((state) => state.activeTab)
   const problemsTabOpen = useUi((state) => state.problemsTabOpen)
+  const issueTabs = useUi((state) => state.issueTabs)
+  const panelIssue = useUi((state) => state.panelIssue)
   const showTab = useUi((state) => state.showTab)
   const closeProblemsTab = useUi((state) => state.closeProblemsTab)
   const creating = useUi((state) => state.newIssueStatus)
   const startNewIssue = useUi((state) => state.startNewIssue)
   const focusQuickFind = useUi((state) => state.focusQuickFind)
   const defaultStatus = useWorkspace((state) => state.workspace?.config.statuses.default)
+  const panelUnsaved = useIssues((state) => panelIssue !== null && isDirty(state.entries[panelIssue]))
+  const navigation = useNavigation()
+  const activeIssue = issueOfTab(activeTab)
 
-  // The shortcuts of spec 12.10 that this phase has something to do for.
+  // The shortcuts of spec 12.10.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      // A key that something closer to the focus has dealt with, or that belongs to an open dialog.
+      if (event.defaultPrevented || document.querySelector("dialog[open]") !== null) {
+        return
+      }
+      if (event.key === "Escape") {
+        // Leave the field first; with nothing focused, close the side panel if nothing in it is unsaved.
+        if (isTextField(document.activeElement)) {
+          document.activeElement.blur()
+        } else if (activeTab === "board" && panelIssue !== null && !panelUnsaved) {
+          void navigation.closePanel()
+        }
+        return
+      }
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) {
         return
       }
@@ -47,16 +128,22 @@ export function WorkspaceView({ onCloseWorkspace }: { onCloseWorkspace: () => vo
       } else if (key === "f") {
         event.preventDefault()
         focusQuickFind()
+      } else if (key === "s" || key === "enter") {
+        event.preventDefault()
+        void navigation.saveCurrent()
+      } else if (key === "w") {
+        event.preventDefault()
+        void navigation.closeActiveTab()
       }
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [defaultStatus, startNewIssue, focusQuickFind])
+  }, [activeTab, panelIssue, panelUnsaved, defaultStatus, startNewIssue, focusQuickFind, navigation])
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div role="tablist" aria-label="Views" className="flex items-center gap-1 border-b px-3 py-1">
-        <Tab label="Board" selected={activeTab === "board"} onSelect={() => showTab("board")} />
+      <div role="tablist" aria-label="Views" className="flex items-center gap-1 overflow-x-auto border-b px-3 py-1">
+        <Tab label="Board" selected={activeTab === "board"} unsaved={panelUnsaved} onSelect={() => showTab("board")} />
         {problemsTabOpen && (
           <Tab
             label="Problems"
@@ -65,10 +152,34 @@ export function WorkspaceView({ onCloseWorkspace }: { onCloseWorkspace: () => vo
             onClose={closeProblemsTab}
           />
         )}
+        {issueTabs.map((id) => (
+          <IssueTab key={id} id={id} selected={activeTab === issueTab(id)} />
+        ))}
       </div>
-      <Toolbar onCloseWorkspace={onCloseWorkspace} />
-      <ProblemsBanner />
-      <main className="min-h-0 flex-1 overflow-auto">{activeTab === "board" ? <Board /> : <ProblemsView />}</main>
+      {activeIssue === null && (
+        <>
+          <Toolbar onCloseWorkspace={onCloseWorkspace} />
+          <ProblemsBanner />
+          <RecoveredDrafts />
+        </>
+      )}
+      {/* The board stays in place while another tab shows, so it is found as it was left. */}
+      <div hidden={activeTab !== "board"} className="flex min-h-0 flex-1">
+        <main className="min-h-0 min-w-0 flex-1 overflow-auto">
+          <Board />
+        </main>
+        <SidePanel />
+      </div>
+      {activeTab === "problems" && (
+        <main className="min-h-0 flex-1 overflow-auto">
+          <ProblemsView />
+        </main>
+      )}
+      {activeIssue !== null && (
+        <main className="min-h-0 flex-1 overflow-auto">
+          <IssueView key={activeIssue} id={activeIssue} variant="tab" />
+        </main>
+      )}
       {creating !== null && <NewIssueDialog key={creating} />}
     </div>
   )

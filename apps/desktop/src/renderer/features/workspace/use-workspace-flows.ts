@@ -26,8 +26,11 @@ function troubleOf(request: OpenWorkspaceRequest, error: IpcError): OpenTrouble 
 /**
  * Creating and opening workspaces (spec 5.7, 5.8), as the welcome screen and the menu both start them.
  * The dialogs these flows need are rendered by `WorkspaceDialogs` from the state returned here.
+ *
+ * Opening a workspace closes the one that is open. `mayLeave` asks about unsaved text first and answers
+ * false when the user wants to stay (spec 12.9).
  */
-export function useWorkspaceFlows() {
+export function useWorkspaceFlows(mayLeave: () => Promise<boolean>) {
   const chooseFolder = useWorkspace((state) => state.chooseFolder)
   const openWorkspace = useWorkspace((state) => state.openWorkspace)
   const [creating, setCreating] = useState<FolderChoice | null>(null)
@@ -36,6 +39,9 @@ export function useWorkspaceFlows() {
 
   const open = useCallback(
     async (request: OpenWorkspaceRequest) => {
+      if (!(await mayLeave())) {
+        return
+      }
       setFailure(null)
       const result = await openWorkspace(request)
       if (result.ok) {
@@ -46,10 +52,13 @@ export function useWorkspaceFlows() {
       setTrouble(found)
       setFailure(found === null ? result.error.message : null)
     },
-    [openWorkspace],
+    [openWorkspace, mayLeave],
   )
 
   const startOpen = useCallback(async () => {
+    if (!(await mayLeave())) {
+      return
+    }
     const choice = await chooseFolder()
     if (choice === null) {
       return
@@ -59,9 +68,12 @@ export function useWorkspaceFlows() {
       return
     }
     await open({ token: choice.token })
-  }, [chooseFolder, open])
+  }, [chooseFolder, open, mayLeave])
 
   const startCreate = useCallback(async () => {
+    if (!(await mayLeave())) {
+      return
+    }
     const choice = await chooseFolder()
     if (choice === null) {
       return
@@ -73,7 +85,7 @@ export function useWorkspaceFlows() {
     } else {
       setCreating(choice)
     }
-  }, [chooseFolder, open])
+  }, [chooseFolder, open, mayLeave])
 
   return {
     creating,

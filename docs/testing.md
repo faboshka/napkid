@@ -29,14 +29,25 @@ build first, then `pnpm --filter @napkid/desktop exec playwright test -g "<part 
   the Electron glue is thin enough to be covered by the end-to-end tests.
 - Component tests render the whole `<App>` against `createFakeApi()`
   (`apps/desktop/src/renderer/test/fake-api.ts`), which behaves like the main process: it stores the
-  preference and sends the theme event, holds a workspace with issues and Problems, answers the
-  workspace and issue calls, and can be told to fail the next call of a name. They find elements by
-  role and name, like a user would.
+  preference and sends the theme event, holds a workspace with issues, descriptions, drafts, and
+  Problems, answers the calls, and can be told to fail or to hold back the next call of a name. It
+  applies a change the way the core does: against the value or the description the caller saw, with
+  `ISSUE_CONFLICT` and the current issue when that is out of date. A test changes, deletes, breaks,
+  and repairs an issue "from outside" through it, and the window is told as the watcher would tell
+  it. They find elements by role and name, like a user would.
+- The stores and the navigation layer are also tested without React, against the same fake API. The
+  two-second delay of the emergency draft is tested there with a clock the test moves.
+- The Markdown editor lives in a shadow tree, where queries by role do not look.
+  `test/editor.ts` finds it from its host element and reads, types, and presses keys through
+  CodeMirror itself. Typing with real keys is covered end to end.
 - The test DOM has no layout and no modal dialogs. Dragging is therefore tested end to end, and the
-  test setup gives the `dialog` element its open state.
+  test setup gives the `dialog` element its open state. The setup also names Chromium's vendor, the
+  only engine the app runs on, so the editor does not take a workaround for another browser.
 - A safety check has been seen failing before it was trusted. For each of these the implementation
   was broken on purpose once and the test caught it: path confinement of the app protocol, the request
-  filter, the Node.js type guard of the renderer, the promise and import lint rules.
+  filter, the Node.js type guard of the renderer, the promise and import lint rules, the rules for
+  links, the close guard, conflict detection for drafts, the questions about unsaved text, and the
+  preview creating no image and no link address.
 - A defect that was fixed has a regression test that names it.
 
 ## Tests of the storage core
@@ -97,6 +108,12 @@ link cannot be created, and the same rule is tested through a directory junction
 Playwright starts the built app from `apps/desktop` with a fresh user-data directory per test
 (`e2e/app.ts`). The tests run one at a time and are not retried.
 
+An assertion waits up to 20 seconds for its result, and a test has two minutes
+(`playwright.config.ts`). A change is acknowledged only when it is on disk, and the disk of a CI
+machine can take seconds over the first writes of a run: the first issue of a run once took more
+than five seconds to create on macOS, and the ones after it a fraction of a second. How fast a
+change is saved is not what these tests check.
+
 Things to know when writing one:
 
 - `launch()` returns once the app has put something on the page, and allows 30 seconds for that. The
@@ -110,8 +127,25 @@ Things to know when writing one:
 - Closing the page through Playwright does not close the window. Close the window from the main
   process.
 - Linux needs a display: `xvfb-run --auto-servernum pnpm test:e2e`.
-- The system's folder dialog cannot be clicked. `e2e/board.spec.ts` replaces `dialog.showOpenDialog` in
-  the main process with a function that returns the folder of the test.
+- The system's folder dialog cannot be clicked. `e2e/workspace.ts` replaces `dialog.showOpenDialog` in
+  the main process with a function that returns the folder of the test, and holds the other steps the
+  workspace tests share. `e2e/issue.spec.ts` does the same for the link question
+  (`dialog.showMessageBox`), the hand-over to the browser (`shell.openExternal`), and the file
+  manager (`shell.showItemInFolder`): none of them is ever really called in a test.
+- The editor is addressed by its role and name; Playwright looks into its shadow tree. An assertion
+  on text "in the panel" also matches text in the editor, so wait for the mode to be Preview before
+  reading a file that a save should have changed.
+- An app with unsaved text asks before it closes. The fixture gives an app ten seconds to close on
+  request when a test ends and then ends its process, so a test that stops in that state fails for
+  its own reason and not by hanging.
+- A crash is `endAbruptly(app)`, followed by `launch({ afterAnotherInstance: true })` on the same
+  user-data directory. On Windows, ending one process leaves the processes it started, which keep
+  files of the profile open, so `endAbruptly` ends the whole tree there. And the app allows one
+  instance per profile: for a moment after the old one is gone, a new one still leaves at once. The
+  option starts the app until it stays.
+- A key name is not a key press. `Shift+z` holds Shift and sends the key of an unshifted `z`, which
+  no keyboard does; the editor reads that as Ctrl+Z. Write the key that the keyboard would send:
+  `Shift+Z`.
 - Each board test gets a temporary folder as its workspace and changes files in it the way another
   program would: with `writeFile` and `rm`, while the app is running. What the watcher makes of that
   is awaited with assertions that retry, never with a pause.
@@ -130,10 +164,9 @@ tests). The reasons are in [ADR 0002](adr/0002-packaging-and-bundling.md).
 ## Coverage
 
 `pnpm test:coverage` measures all source files of the packages and the app and fails when
-`packages/core` or `packages/contracts` falls below 90% of lines or of branches
-([spec 18.4](spec.md#184-coverage)). The floors are in `vitest.config.ts`; CI checks them in the
-Linux `test` job. The renderer gets its floor in Phase 3. `pnpm check` runs the tests without
-measuring, to stay quick.
+`packages/core` or `packages/contracts` falls below 90% of lines or of branches, or the renderer
+below 70% of lines ([spec 18.4](spec.md#184-coverage)). The floors are in `vitest.config.ts`; CI
+checks them in the Linux `test` job. `pnpm check` runs the tests without measuring, to stay quick.
 
 The Electron glue (`main/index.ts`, `window.ts`, `security/harden.ts`, `smoke-test.ts`, and the
 preload script) shows as uncovered there: it runs only inside Electron and is exercised by the

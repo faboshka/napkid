@@ -1,0 +1,151 @@
+/*
+ * The rendered description (spec 12.6). All colors are theme tokens (spec 12.11). Every block takes its
+ * direction from its own text, so left-to-right and right-to-left paragraphs can be mixed (spec 12.12).
+ */
+.markdown {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.markdown :where(p, li, h1, h2, h3, h4, h5, h6, blockquote, td, th) {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown :where(p, ul, ol, pre, table, blockquote, hr) {
+  margin-block: 0.75em;
+}
+
+.markdown :where(h1, h2, h3, h4, h5, h6) {
+  margin-block: 1.25em 0.5em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.markdown h1 {
+  font-size: 1.375rem;
+}
+
+.markdown h2 {
+  font-size: 1.2rem;
+}
+
+.markdown h3 {
+  font-size: 1.05rem;
+}
+
+.markdown :where(h4, h5, h6) {
+  font-size: 0.875rem;
+}
+
+.markdown :where(ul, ol) {
+  padding-inline-start: 1.5em;
+}
+
+.markdown ul {
+  list-style: disc;
+}
+
+.markdown ol {
+  list-style: decimal;
+}
+
+.markdown li > :where(ul, ol) {
+  margin-block: 0.25em;
+}
+
+.markdown .contains-task-list {
+  list-style: none;
+  padding-inline-start: 0.25em;
+}
+
+.markdown .task-list-item input {
+  margin-inline-end: 0.5em;
+}
+
+.markdown :where(a, [role="link"]) {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.markdown [role="link"]:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--ring) 50%, transparent);
+  border-radius: calc(var(--radius) - 4px);
+}
+
+.markdown :where(code, pre) {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 0.8125rem;
+}
+
+.markdown :not(pre) > code {
+  padding: 0.1em 0.35em;
+  border-radius: calc(var(--radius) - 4px);
+  background-color: var(--muted);
+}
+
+.markdown pre {
+  padding: 0.75rem;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) - 2px);
+  background-color: var(--muted);
+}
+
+.markdown blockquote {
+  padding-inline-start: 0.75em;
+  border-inline-start: 3px solid var(--border);
+  color: var(--muted-foreground);
+}
+
+.markdown hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.markdown table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.markdown :where(th, td) {
+  padding: 0.35em 0.75em;
+  border: 1px solid var(--border);
+}
+
+.markdown th {
+  background-color: var(--muted);
+  font-weight: 600;
+}
+
+.markdown del {
+  color: var(--muted-foreground);
+}
+
+.markdown .markdown-image {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.1em 0.5em;
+  border: 1px dashed var(--border);
+  border-radius: calc(var(--radius) - 4px);
+  color: var(--muted-foreground);
+}
+
+.markdown .markdown-image svg {
+  width: 1em;
+  height: 1em;
+  flex-shrink: 0;
+}

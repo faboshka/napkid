@@ -1,6 +1,9 @@
 import {
   type CreateIssueInput,
   CreateIssueInputSchema,
+  type DiscardDraftRequest,
+  DiscardDraftRequestSchema,
+  type EmergencyDraft,
   err,
   formatTimestamp,
   type IpcResult,
@@ -11,6 +14,8 @@ import {
   type MoveTarget,
   MoveTargetSchema,
   ok,
+  type SaveDraftRequest,
+  SaveDraftRequestSchema,
   type WorkspaceConfig,
   type WorkspaceProblem,
 } from "@napkid/contracts"
@@ -32,6 +37,7 @@ import {
   runTransaction,
   TransactionConflict,
 } from "../persistence/transaction"
+import { readDrafts, removeDraft, writeDraft } from "./drafts"
 import type { Environment } from "./environment"
 import { LOCK_REFRESH_INTERVAL_MS, type WorkspaceLock } from "./lock"
 import { issuePath, revisionPaths, WORKSPACE_PATHS } from "./paths"
@@ -76,6 +82,14 @@ export interface WorkspaceSession {
   chooseStatus(id: number, status: string): Promise<IpcResult<IssueDetail>>
   /** Compares the root with the index and brings the index up to date (spec 11.3). Changes no file. */
   refresh(): Promise<IpcResult<null>>
+  /**
+   * The emergency drafts on disk (spec 10.7). A draft that holds exactly what its issue file already says
+   * has nothing to recover and is removed here.
+   */
+  listDrafts(): Promise<IpcResult<EmergencyDraft[]>>
+  /** Keeps unsaved text against a crash. Changes no issue file and creates no revision. */
+  saveDraft(request: SaveDraftRequest): Promise<IpcResult<null>>
+  discardDraft(request: DiscardDraftRequest): Promise<IpcResult<null>>
   /** The committed operation that is waiting for a blocked file, if there is one (spec 10.4). */
   pendingOperation(): PendingTransaction | null
   retryPendingOperation(): Promise<IpcResult<null>>
@@ -574,6 +588,13 @@ export function createSession(parts: SessionParts): WorkspaceSession {
       }
       throw error
     }
+    if (request.type === "set-description") {
+      // The text is saved now, so its emergency draft has done its job (spec 10.7). If the removal fails
+      // the draft is found to hold nothing new the next time the drafts are listed.
+      await removeDraft(fs, id, "description").catch((error: unknown) => {
+        environment.log("warn", `The draft of issue ${id} could not be removed: ${String(error)}`)
+      })
+    }
     return describeIssue(next, decorated(summarize(next, environment.now(), config)))
   }
 
@@ -737,6 +758,47 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     return null
   }
 
+  async function drafts(): Promise<EmergencyDraft[]> {
+    const kept: EmergencyDraft[] = []
+    for (const draft of await readDrafts(fs, environment.log)) {
+      const reading = await readIssueFile(fs, issuePath(draft.issueId), draft.issueId, config, {
+        allowUnknownStatus: true,
+      })
+      // A crash between a save and the removal of its draft leaves a draft with the saved text.
+      const same = reading.kind === "issue" ? editIssueFile(reading.document, { description: draft.text }) : null
+      if (same?.ok === true && !same.changed) {
+        await removeDraft(fs, draft.issueId, draft.type)
+      } else {
+        kept.push(draft)
+      }
+    }
+    return kept
+  }
+
+  async function saveDraft(input: SaveDraftRequest): Promise<null> {
+    const parsedDraft = SaveDraftRequestSchema.safeParse(input)
+    if (!parsedDraft.success) {
+      invalid(parsedDraft.error.issues[0]?.message ?? "The draft is not valid.")
+    }
+    // A draft is no change to the workspace, so a waiting operation does not stand in its way. A lost
+    // lock does: the folder belongs to another instance now.
+    if (stopped !== null) {
+      throw stopped
+    }
+    const draft = { ...parsedDraft.data, savedAt: formatTimestamp(environment.now()) }
+    await writeDraft(fs, draft, environment.randomId())
+    return null
+  }
+
+  async function discardDraft(input: DiscardDraftRequest): Promise<null> {
+    const parsedRequest = DiscardDraftRequestSchema.safeParse(input)
+    if (!parsedRequest.success) {
+      invalid(parsedRequest.error.issues[0]?.message ?? "The request is not valid.")
+    }
+    await removeDraft(fs, parsedRequest.data.issueId, parsedRequest.data.type)
+    return null
+  }
+
   async function retry(): Promise<null> {
     if (stopped !== null) {
       throw stopped
@@ -825,6 +887,9 @@ export function createSession(parts: SessionParts): WorkspaceSession {
         return change(id, request, { allowUnknownStatus: true })
       }),
     refresh: () => enqueue(reconcile),
+    listDrafts: () => enqueue(drafts),
+    saveDraft: (request) => enqueue(() => saveDraft(request)),
+    discardDraft: (request) => enqueue(() => discardDraft(request)),
     pendingOperation: () => pending?.transaction ?? null,
     retryPendingOperation: () => enqueue(retry),
     on(listener) {

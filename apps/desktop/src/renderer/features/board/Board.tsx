@@ -40,7 +40,11 @@ export function Board() {
   const sensors = useSensors(
     // A few pixels of travel before a press becomes a drag, so that a click stays a click.
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    // Space picks a card up. Enter is left out of the start keys: on a card it opens the issue.
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+      keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] },
+    }),
   )
 
   const view = useMemo<BoardView>(() => ({ quickFind, priorities, tags, sort }), [quickFind, priorities, tags, sort])

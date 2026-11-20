@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto"
-import { basename, dirname } from "node:path"
+import { basename, dirname, join } from "node:path"
 import {
   type ApplyChangeRequest,
   type ChooseStatusRequest,
   type CreateIssueInput,
   type CreateWorkspaceRequest,
+  type DiscardDraftRequest,
+  type EmergencyDraft,
   err,
   type FolderChoice,
   formatTimestamp,
@@ -16,6 +18,7 @@ import {
   type OpenWorkspaceRequest,
   ok,
   type RecentWorkspace,
+  type SaveDraftRequest,
   type WorkspaceProblem,
   type WorkspaceState,
   type WorkspaceStoppedEvent,
@@ -26,6 +29,7 @@ import {
   type Environment,
   type FileSystem,
   inspectDirectory,
+  issueFileName,
   openWorkspace,
   type WorkspaceSession,
 } from "@napkid/core"
@@ -38,6 +42,9 @@ export interface WorkspaceControllerOptions {
   readonly openDirectory: (path: string) => Promise<FileSystem>
   /** Shows the system's folder dialog. `null` when the user cancelled. */
   readonly chooseFolder: () => Promise<string | null>
+  /** Shows a file in the system's file manager, by its absolute path. */
+  readonly revealPath: (path: string) => void
+  readonly copyText: (text: string) => void
   readonly onStateChanged: (state: WorkspaceState) => void
   readonly onIssuesChanged: (event: IssuesChangedEvent) => void
   readonly onProblemsChanged: () => void
@@ -59,6 +66,12 @@ export interface WorkspaceController {
   createIssue(input: CreateIssueInput): Promise<IpcResult<IssueDetail>>
   applyChange(request: ApplyChangeRequest): Promise<IpcResult<IssueDetail>>
   moveIssue(request: MoveIssueRequest): Promise<IpcResult<IssueSummary>>
+  /** Shows the file of an active issue in the file manager. The path stays in the main process. */
+  revealIssue(id: number): IpcResult<null>
+  copyIssuePath(id: number): IpcResult<null>
+  listDrafts(): Promise<IpcResult<EmergencyDraft[]>>
+  saveDraft(request: SaveDraftRequest): Promise<IpcResult<null>>
+  discardDraft(request: DiscardDraftRequest): Promise<IpcResult<null>>
 }
 
 const NO_WORKSPACE = "No workspace is open."
@@ -165,8 +178,11 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
         options.onStopped({ code: event.code, message: STOPPED_MESSAGES[event.code] })
         closeOpen().then(changed, (error: unknown) => environment.log("error", String(error)))
       } else {
-        const type = event.type === "issue-added" ? "added" : event.type === "issue-changed" ? "changed" : "removed"
-        options.onIssuesChanged({ type, id: event.id })
+        options.onIssuesChanged(
+          event.type === "issue-removed"
+            ? { type: "removed", id: event.id }
+            : { type: event.type === "issue-added" ? "added" : "changed", id: event.id, version: event.version },
+        )
       }
     })
     open = { path, session, unsubscribe }
@@ -176,6 +192,18 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
 
   function withSession<T>(use: (session: WorkspaceSession) => T): T | IpcResult<never> {
     return open === null ? err("WORKSPACE_NOT_FOUND", NO_WORKSPACE) : use(open.session)
+  }
+
+  /** Hands the absolute path of an active issue's file to something that stays in the main process. */
+  function withIssueFile(id: number, use: (path: string) => void): IpcResult<null> {
+    if (open === null) {
+      return err("WORKSPACE_NOT_FOUND", NO_WORKSPACE)
+    }
+    if (!open.session.listActive().some((issue) => issue.id === id)) {
+      return err("ISSUE_NOT_FOUND", `Issue ${id} does not exist among the active issues.`)
+    }
+    use(join(open.path, issueFileName(id)))
+    return ok(null)
   }
 
   return {
@@ -246,5 +274,10 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
     createIssue: async (input) => withSession((session) => session.createIssue(input)),
     applyChange: async (request) => withSession((session) => session.applyChange(request.id, request.change)),
     moveIssue: async (request) => withSession((session) => session.moveIssue(request.id, request.target)),
+    revealIssue: (id) => withIssueFile(id, options.revealPath),
+    copyIssuePath: (id) => withIssueFile(id, options.copyText),
+    listDrafts: async () => withSession((session) => session.listDrafts()),
+    saveDraft: async (request) => withSession((session) => session.saveDraft(request)),
+    discardDraft: async (request) => withSession((session) => session.discardDraft(request)),
   }
 }

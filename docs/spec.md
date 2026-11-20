@@ -860,7 +860,9 @@ currently is on disk:
 - Metadata is edited in the issue view. Cards are read-only except for dragging.
 - Archived and trashed issues are read-only in the app. To edit one, unarchive or restore it first.
 - A failed save keeps the user's input and shows the error; nothing is reported as saved before it is
-  committed (INV-4).
+  committed (INV-4). A title that was refused is not sent again merely because the focus leaves the
+  field; Enter tries again.
+- Cancel in Write mode asks before it discards changed text.
 
 ### 8.4 Ordering and ranks
 
@@ -1245,10 +1247,14 @@ Lightweight protection for unsaved description and update text. It is not autosa
 - About two seconds after typing stops, the draft is written to `.napkid/recovery/drafts/`
   (`000042-description.json`, `000042-update-<update id>.json`, `000042-update-new.json`). Best effort.
 - An entry holds: issue ID, draft type, update ID if any, the hash of the region the draft started
-  from, a timestamp, and the text.
-- Saving or discarding removes the entry. A crash leaves it.
+  from, a timestamp, and the text. The file is described in `docs/workspace-format.md`.
+- Saving or discarding removes the entry, and so does typing back to the saved text. A crash leaves
+  it. An entry whose text is exactly what the issue file already says holds nothing to recover and is
+  removed when the drafts are listed.
 - On open, recoverable drafts are announced per issue with Recover and Discard. Recovering loads the
-  text into the editor; the committed file changes only when the user saves.
+  text into the editor; the committed file changes only when the user saves. Discard asks first.
+- The draft of an issue that cannot be edited, because its file is gone or is a Problem, is listed with
+  its text to read and copy, and can be discarded.
 - If the region changed since the draft started, the draft and the current text are shown together and
   the user must reconcile before saving (11.5).
 - The last few seconds of typing can be lost in a crash. Drafts never create revisions.
@@ -1317,11 +1323,11 @@ content hash equals that value is ignored.
 |---|---|
 | File changed, no draft for that issue | Reload, update the index, notify open views. The external edit stands. |
 | File changed, draft exists for a region that did not change | Keep the draft. Other regions refresh around it. |
-| File changed in the region being drafted | Mark the draft conflicted. Both versions are kept. Saving is blocked until the user chooses: reload current text (draft stays available to copy), compare versions, or cancel. |
+| File changed in the region being drafted | Mark the draft conflicted. Both versions are kept. Saving is blocked until the user chooses: reload current text (draft stays available to copy), compare versions, or cancel. Compare versions shows the current text beside the user's; from there the user may save their own version. Cancel is the Cancel of Write mode. |
 | File deleted | Remove from the index. Open views show that the file is gone; a draft is kept as an emergency draft. |
 | New valid file | Add to the index (6.7). |
-| File becomes invalid | Move to Problems. Open views become read-only. |
-| File becomes valid again | Leave Problems and return to the board. |
+| File becomes invalid | Move to Problems. Open views become read-only and say why; a draft is kept as an emergency draft. |
+| File becomes valid again | Leave Problems and return to the board. Open views become editable again. |
 
 V1 does no automatic three-way text merge.
 
@@ -1365,11 +1371,13 @@ V1 does no automatic three-way text merge.
 
 | Interaction | Result |
 |---|---|
-| Click | Open the issue in the side panel |
-| Middle click, or the card's expand action | Open or focus the issue's tab |
+| Click, or Enter on a focused card | Open the issue in the side panel |
+| Middle click, Ctrl/Cmd+click, or the card's expand action | Open or focus the issue's tab |
+| Context menu | Offers both: open in the side panel, open in a tab |
 | Drag | Move or reorder, when allowed (8.4) |
 
-Keyboard dragging provided by the drag-and-drop library SHOULD be enabled.
+Keyboard dragging provided by the drag-and-drop library SHOULD be enabled. Space picks a card up and
+puts it down; Enter is left for opening.
 
 ### 12.4 Side panel and issue tabs
 
@@ -1380,15 +1388,22 @@ Keyboard dragging provided by the drag-and-drop library SHOULD be enabled.
 - Both offer the same functions.
 - There is exactly one draft per issue and region. The panel and the tab of the same issue show the same
   draft. Opening an issue that already has a tab focuses that tab. Drafts survive switching tabs.
-- Tabs with unsaved content show an indicator.
+- Tabs with unsaved content show an indicator. So does the Board tab while the issue in the side panel
+  has unsaved content.
+- Selecting another issue for the side panel asks nothing and loses nothing: if the issue that was
+  there has unsaved content and no tab, it gets a tab, opened in the background.
+- A tab is also closed by a middle click on it. A tab whose issue is no longer on the board stays, with
+  a notice in place of the issue.
 
 ### 12.5 Issue view
 
 - Header: ID, title (editable), status, and a menu with Archive, Move to trash, Reveal in file manager,
-  Copy file path.
+  Copy file path. The last two are done by the main process: the page never learns the path (14.4).
 - Metadata: priority, due date, tags (per configuration), created and updated times, lifecycle times.
 - Description: Preview and Write modes. Preview is the default when opening. Write mode has Save and
-  Cancel.
+  Cancel. While text is being edited, Preview shows the unsaved text, and Save and Cancel stay in
+  reach. A view that opens on an issue with a draft opens in Write mode.
+- Warnings of the issue (6.8) are listed with the fields.
 - Updates: oldest first, each with Edit and Delete; an editor for a new update at the end; tombstones
   with Restore.
 - Attachments list (8.6).
@@ -1425,15 +1440,21 @@ Whenever an action would discard unsaved content - closing a tab, switching or c
 quitting, archiving or trashing the issue - the app asks: Save, Discard, Cancel. A successful save
 clears the unsaved state. Cancel leaves everything as it was.
 
+- Closing the side panel asks like closing a tab. Both ask also when the other view of the same issue
+  stays open.
+- An action that concerns several issues asks once, for all of them: Save all, Discard all, Cancel.
+- A save that fails calls the action off: nothing is closed, and the issue is shown with the reason.
+- Cancel is the answer that Escape gives, and the button that has the focus.
+
 ### 12.10 Keyboard shortcuts
 
 | Shortcut (Ctrl on Windows and Linux, Cmd on macOS) | Action |
 |---|---|
-| Ctrl/Cmd+S | Save the content being edited |
+| Ctrl/Cmd+S, Ctrl/Cmd+Enter | Save the content being edited |
 | Ctrl/Cmd+N | New issue |
 | Ctrl/Cmd+W | Close the current tab (not the Board) |
 | Ctrl/Cmd+F | Focus quick find |
-| Escape | Leave the field or close the side panel, if nothing is unsaved |
+| Escape | Leave the field; with no field focused, close the side panel if nothing in it is unsaved. In the title field Escape puts the saved title back. |
 
 ### 12.11 Themes
 
@@ -1504,9 +1525,9 @@ Illustrative; the final API is small, typed, and organized by feature.
 
 | Group | Operations |
 |---|---|
-| app | getInfo, getPreferences, setPreference, openExternalLink, openLogFolder |
+| app | getInfo, getPreferences, setPreference, openExternalLink, openLogFolder, setCloseGuard, answerCloseRequest |
 | workspace | create, open, close, listRecent, getConfig, updateConfig, refresh, getProblems |
-| issues | listActive, get, create, applyChange, move, restoreUpdate |
+| issues | listActive, get, create, applyChange, move, restoreUpdate, reveal, copyPath |
 | lifecycle | archive, unarchive, trash, restoreFromTrash, deletePermanently, emptyTrash, listArchived, listTrashed, getTrashUsage |
 | history | listRevisions, getRevision, getDiff, restoreRevision |
 | configHistory | list, get, restore |
@@ -1519,7 +1540,9 @@ Illustrative; the final API is small, typed, and organized by feature.
 The main process notifies the renderer about: issue added, changed, or removed from the active index;
 problems changed; configuration changed; recovery state changed; automatic archiving done; theme
 changed. Events name the affected resource and carry its current version. The renderer treats them as
-prompts to update, not as the authoritative data.
+prompts to update, not as the authoritative data. Two more events ask the window to do something that
+may need a question about unsaved content first: the user wants to close the window, and the menu asks
+for a recent workspace.
 
 ### 13.4 Error codes
 
@@ -1566,8 +1589,10 @@ updater, remote configuration, remote fonts or scripts, remote Markdown assets, 
 
 ### 14.4 Markdown and attachments
 
-- Workspace files and Markdown are untrusted input. Raw HTML in Markdown is not rendered or executed.
+- Workspace files and Markdown are untrusted input. Raw HTML in Markdown is not rendered or executed:
+  it is shown as the text it is.
 - Remote images and media are not fetched; the preview shows the alternative text and the URL as text.
+  No element that could fetch them is created.
 - Attachments are served by a restricted internal protocol. The main process maps each request to the
   attachment directory of one issue, rejects anything outside it and any symbolic link, and sends a
   correct content type with sniffing disabled. Only images are shown inline. Other attachment types are
@@ -1587,6 +1612,12 @@ A link in Markdown is opened only after: validating the URL, checking that the s
 showing a confirmation with the full URL, and handing it to the operating system's default browser.
 Other schemes are not opened; the user can copy them. The app window never navigates to an external
 page.
+
+- All of this happens in the main process; the page only reports the click. The confirmation is a
+  message of the system with Open Link, Copy Link, and Cancel, and it shows the URL as the browser
+  will read it.
+- An `https` URL that carries a user name or a password is not opened either.
+- A link in the preview has no address of its own that the page could follow.
 
 ### 14.7 Filesystem paths
 
