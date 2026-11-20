@@ -346,21 +346,14 @@ App shell:
 
 ## Open questions
 
-For the owner. None blocks Phase 4. Each is built the way it is described, and easy to change.
+For the owner. None blocks Phase 4; both are asked when it starts.
 
-1. Showing another issue in the side panel while the one in it has unsaved text: the app does not
-   ask. The first issue gets a tab, opened in the background, with the mark for unsaved text
-   ([ADR 0017](adr/0017-drafts-and-unsaved-text.md), point 4). The alternative is to ask Save,
-   Discard, or Cancel, as closing the panel does.
-2. Cancel in Write mode asks before it discards changed text. The spec did not ask for that question.
-3. A link is confirmed in a message of the system, not in a dialog of the app, and an `https` link
-   that carries a user name is refused ([ADR 0016](adr/0016-external-links-are-confirmed-in-the-main-process.md)).
-4. Enter on a focused card opens the side panel, and Space alone starts a keyboard drag. Without it
-   the keyboard had no way to open an issue. The owner's answer to Q17 named Ctrl/Cmd+click and the
-   context menu only.
-5. From the [reference project review](notes/2026-11-12-reference-project-review.md#not-covered-by-the-spec-questions-for-the-owner):
-   Q10 (deleting an edited update) belongs to Phase 4, Q15 to Phase 6, Q16 (an issue file deleted
-   outside the app: offer to restore its last revision?) to Phase 4, where revisions can be restored.
+1. Q10 of the [reference project review](notes/2026-11-12-reference-project-review.md#not-covered-by-the-spec-questions-for-the-owner):
+   what deleting an update that was edited keeps, and whether a deleted update can be edited.
+2. Q16: an issue file deleted outside the app is removed from the board (spec 11.5). Offer to restore
+   its last revision, now that revisions can be restored?
+
+Q15 of the same review belongs to Phase 6.
 
 Settled:
 
@@ -369,8 +362,15 @@ Settled:
 - The dialog for a new issue stays as it is: every field that is switched on, and the description
   box. No separate title-only input.
 - Ctrl/Cmd+click and the context menu of a card open its tab; Ctrl/Cmd+Enter saves; closing a tab
-  with unsaved text asks also when the side panel shows the same issue. All three are in the spec
-  now (12.3, 12.9, 12.10).
+  with unsaved text asks also when the side panel shows the same issue (spec 12.3, 12.9, 12.10).
+- Confirmed by the owner after Phase 3, as built:
+  - Showing another issue in the side panel does not ask. An issue with unsaved text gets a tab,
+    opened in the background, with the mark for unsaved text (spec 12.4,
+    [ADR 0017](adr/0017-drafts-and-unsaved-text.md)).
+  - Cancel in Write mode asks before it discards changed text (spec 8.3).
+  - A link is confirmed in a message of the system, and an `https` link that carries a user name is
+    refused (spec 14.6, [ADR 0016](adr/0016-external-links-are-confirmed-in-the-main-process.md)).
+  - Enter on a focused card opens the side panel; Space alone starts a keyboard drag (spec 12.3).
 
 Set aside by the owner for now. Each stays as it is until the phase that needs an answer:
 
