@@ -37,10 +37,10 @@ describe("scanning the workspace root (spec 5.2, 6.8)", () => {
       ".napkid/trash/000051.md": "not even read",
     })
     await fs.makeDir("000005.md")
-    const result = await scanActiveIssues(fs, config)
+    const result = await scanActiveIssues(fs, config, 0)
     expect(result.problems).toEqual([])
-    expect(result.issues.map((issue) => issue.id)).toEqual([1, 2])
-    expect(result.issues[1]).toMatchObject({
+    expect(result.issues.map((issue) => issue.summary.id)).toEqual([1, 2])
+    expect(result.issues[1]?.summary).toMatchObject({
       title: "Issue 2",
       status: "todo",
       priority: "high",
@@ -67,8 +67,8 @@ describe("scanning the workspace root (spec 5.2, 6.8)", () => {
       ".napkid/trash/000010.md": "trashed copy",
     })
     fs.addSymlink("000011.md")
-    const result = await scanActiveIssues(fs, config)
-    expect(result.issues.map((issue) => issue.id)).toEqual([1])
+    const result = await scanActiveIssues(fs, config, 0)
+    expect(result.issues.map((issue) => issue.summary.id)).toEqual([1])
     expect(codes(result.problems)).toEqual([
       "0.md: id-invalid",
       "99999999999999999999.md: id-invalid",
@@ -101,8 +101,8 @@ describe("scanning the workspace root (spec 5.2, 6.8)", () => {
     const fs = createFaultFileSystem(inner, {
       failures: [{ operation: "readFile", path: "000002.md", reason: "permission-denied" }],
     })
-    const result = await scanActiveIssues(fs, config)
-    expect(result.issues.map((issue) => issue.id)).toEqual([1])
+    const result = await scanActiveIssues(fs, config, 0)
+    expect(result.issues.map((issue) => issue.summary.id)).toEqual([1])
     expect(result.problems).toEqual([
       {
         path: "000002.md",
@@ -116,7 +116,7 @@ describe("scanning the workspace root (spec 5.2, 6.8)", () => {
   it("drops a file that disappears during the scan", async () => {
     const inner = await workspace({ "000001.md": issueText(1) })
     const fs = createFaultFileSystem(inner, { failures: [{ operation: "readFile", reason: "not-found" }] })
-    expect(await scanActiveIssues(fs, config)).toEqual({ issues: [], problems: [] })
+    expect(await scanActiveIssues(fs, config, 0)).toEqual({ issues: [], problems: [], highestId: 1 })
   })
 
   it("fills times the file does not hold from its modification time (spec 6.7)", async () => {
@@ -124,7 +124,7 @@ describe("scanning the workspace root (spec 5.2, 6.8)", () => {
       { "000001.md": "---\nid: 1\ntitle: By hand\nstatus: todo\n---\n" },
       Date.UTC(2026, 10, 12, 8, 30, 15, 999),
     )
-    const [issue] = (await scanActiveIssues(fs, config)).issues
+    const [issue] = (await scanActiveIssues(fs, config, 0)).issues.map((entry) => entry.summary)
     expect(issue).toMatchObject({
       rank: null,
       createdAt: "2026-11-12T08:30:15Z",
@@ -143,8 +143,10 @@ describe("scanning the workspace root (spec 5.2, 6.8)", () => {
         .replace("---\n", '---\ncompleted_at: "2026-11-01T00:00:00Z"\n'),
       "000004.md": issueText(4).replace('rank: "V"', 'rank: "W"'),
     })
-    const result = await scanActiveIssues(fs, config)
-    expect(result.issues.map((issue) => [issue.id, issue.warnings.map((warning) => warning.code)])).toEqual([
+    const result = await scanActiveIssues(fs, config, 0)
+    expect(
+      result.issues.map((issue) => [issue.summary.id, issue.summary.warnings.map((warning) => warning.code)]),
+    ).toEqual([
       [1, ["rank-duplicate"]],
       [2, ["rank-duplicate"]],
       [3, []],
@@ -178,8 +180,8 @@ describe("scanning the workspace root (spec 5.2, 6.8)", () => {
       ),
     }
     const warnings = async (subject: WorkspaceConfig) =>
-      (await scanActiveIssues(await workspace(files), subject)).issues.map((issue) =>
-        issue.warnings.map((warning) => `${warning.code}:${warning.field}`),
+      (await scanActiveIssues(await workspace(files), subject, 0)).issues.map((issue) =>
+        issue.summary.warnings.map((warning) => `${warning.code}:${warning.field}`),
       )
     expect(await warnings(required)).toEqual([
       [
@@ -192,7 +194,7 @@ describe("scanning the workspace root (spec 5.2, 6.8)", () => {
       [],
     ])
     expect(await warnings(off)).toEqual([["rank-duplicate:rank"], ["rank-duplicate:rank"], []])
-    const kept = (await scanActiveIssues(await workspace(files), off)).issues[2]
+    const kept = (await scanActiveIssues(await workspace(files), off, 0)).issues[2]?.summary
     expect(kept).toMatchObject({ priority: "high", dueDate: "2026-12-01", tags: ["a"] })
   })
 

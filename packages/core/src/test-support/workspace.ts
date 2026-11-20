@@ -14,6 +14,8 @@ export interface TestEnvironment extends Environment {
   advance(milliseconds: number): void
   /** Fires every repeating timer once and waits for what they started. */
   tick(): Promise<void>
+  /** Fires the one-shot timers that are waiting, and waits for what they started. */
+  elapse(): Promise<void>
   readonly logs: string[]
   readonly alive: Set<number>
   readonly timers: number
@@ -32,6 +34,7 @@ export function testEnvironment(options: TestEnvironmentOptions = {}): TestEnvir
   let time = options.time ?? START_TIME
   let counter = options.idSeed ?? 1
   const callbacks = new Set<() => void>()
+  const delayed = new Set<() => void>()
   const processId = options.processId ?? 100
   const alive = new Set([processId])
   const logs: string[] = []
@@ -47,6 +50,19 @@ export function testEnvironment(options: TestEnvironmentOptions = {}): TestEnvir
       return () => {
         callbacks.delete(callback)
       }
+    },
+    after(_delay, callback) {
+      delayed.add(callback)
+      return () => {
+        delayed.delete(callback)
+      }
+    },
+    async elapse() {
+      for (const callback of [...delayed]) {
+        delayed.delete(callback)
+        callback()
+      }
+      await new Promise((resolve) => setImmediate(resolve))
     },
     log: (level, message) => {
       logs.push(`${level}: ${message}`)

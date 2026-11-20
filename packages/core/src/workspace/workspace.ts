@@ -158,7 +158,7 @@ export async function openWorkspace(
         )
       }
       const state = await loadState(fs, environment)
-      const scan = await scanActiveIssues(fs, config.config)
+      const scan = await scanActiveIssues(fs, config.config, environment.now())
       return ok(
         createSession({
           fs,

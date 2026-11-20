@@ -8,8 +8,8 @@ criteria are defined in [spec section 21](spec.md#21-development-phases).
 | Phase | Topic | State |
 |---|---|---|
 | 0 | Foundation | Built and verified on macOS; merged. |
-| 1 | Storage core (no UI) | Built. Green on macOS and Linux; one Windows failure fixed, to be confirmed by the next run. |
-| 2 | Board | Not started |
+| 1 | Storage core (no UI) | Done. Merged; every job green on Windows, macOS, and Linux. |
+| 2 | Board | Built and verified on macOS. Windows and Linux unverified until the workflows have run. |
 | 3 | Editing and navigation | Not started |
 | 4 | Updates, attachments, history | Not started |
 | 5 | Archive and trash | Not started |
@@ -89,13 +89,13 @@ Everything in this phase lives in `packages/core`, with shared rules and shapes 
 | # | Milestone | State |
 |---|---|---|
 | 1.1 | Spec sections 3, 5 to 11, 13.4, 18 re-read; plan written | Done |
-| 1.2 | Filesystem abstraction (10.1): path rules for INV-10, Node.js adapter, in-memory adapter, fault-plan adapter, one contract test suite run against both; durable single-file write (10.3); spike P3 | Done. Green on macOS and Linux; Windows after one fix, to be confirmed |
+| 1.2 | Filesystem abstraction (10.1): path rules for INV-10, Node.js adapter, in-memory adapter, fault-plan adapter, one contract test suite run against both; durable single-file write (10.3); spike P3 | Done |
 | 1.3 | Issue format (section 6): encodings, fences, markers, frontmatter through the `yaml` Document API (spike P2), in-place edits, W1 to W4, fixture corpus of 126 files, property tests | Done |
 | 1.4 | Configuration (section 7): schema, loading, validation, default file | Done |
 | 1.5 | Transactions and recovery (10.4, 10.5): redo journal (spike P9), staging, checks, apply, recovery on open, setting a stuck transaction aside | Done |
 | 1.6 | Workspace: create (5.7), open (5.8), `state.json` and ID allocation (5.4), workspace lock (10.8, spike P5), scan with Problem and Warning classification (6.8) | Done |
 | 1.7 | Session: operation queue, list, read, create, field and description changes with conflict detection (8.1), revisions and capture of external changes (9.1 to 9.3), rank generation for "top of column" | Done |
-| 1.8 | Crash-point enumeration for creation and change; scenarios H, I, M, O, P, Q; named tests for the invariants this phase touches; integration tests on real directories; coverage gate for core and contracts | Done. Green on macOS and Linux; on Windows everything of this row passed |
+| 1.8 | Crash-point enumeration for creation and change; scenarios H, I, M, O, P, Q; named tests for the invariants this phase touches; integration tests on real directories; coverage gate for core and contracts | Done |
 | 1.9 | Docs: `workspace-format.md`, architecture, testing, ADRs 0006 to 0011, findings note; the preferences store uses the core's durable write | Done |
 
 ### Acceptance criteria
@@ -124,43 +124,20 @@ Phase 5.
 | ID | Outcome |
 |---|---|
 | P2 | [ADR 0006](adr/0006-frontmatter-edits-by-source-range.md). Accepted. |
-| P3 | [ADR 0007](adr/0007-durable-writes.md). Accepted for macOS and Linux; Windows pending one green run. |
+| P3 | [ADR 0007](adr/0007-durable-writes.md). Accepted. |
 | P5 | [ADR 0009](adr/0009-workspace-lock.md). Accepted. |
 | P9 | [ADR 0008](adr/0008-redo-journal.md). Accepted. |
 | P10, first part | [ADR 0011](adr/0011-rank-generation.md). Proposed; creating an issue needed a rank before Phase 2. |
 
 Findings of the spikes: [notes/2026-11-20-phase-1-findings.md](notes/2026-11-20-phase-1-findings.md).
 
-### What the first CI run showed
+### CI
 
-The owner supplied the logs of the first run of the Phase 1 pull request.
-
-| Job | Result |
-|---|---|
-| `static` | Green: secret scan, format, lint, type-check, dependency rules, docs ASCII check. |
-| `test` on Linux | Green, with the coverage thresholds. |
-| `test` on macOS | Green. |
-| `test` on Windows | One failure out of 1690 tests, fixed since (below). The two "busy files on Windows" tests ran for the first time and passed, as did the tests with links and junctions and the check of the fixture bytes. |
-| `e2e` on all three | Green. |
-
-The failure: with a file where a folder belongs (`file/below`), Windows answers "not found" and other
-systems "not a directory". The Node.js adapter passed that answer on. It now looks at what is in the
-way itself, for every call, and the contract tests assert the same result on every system
-([findings](notes/2026-11-20-phase-1-findings.md#first-ci-run)).
-
-In the run after that fix, the owner reported one failure in `e2e` on Windows: the first test did
-not see the app's content within the five seconds an assertion waits. The first start on that runner
-took about three times as long as in the run before. Starting the app now has its own limit in the
-test fixture, and the assertions keep theirs
-([findings](notes/2026-11-20-phase-1-findings.md#second-ci-run-a-slow-start-on-windows)). The result
-of the other jobs of that run was not reported.
-
-### To confirm after the next push
-
-1. `e2e` on `windows-2025` is green.
-2. `test` on `windows-2025` is green: the fix for a file in place of a folder has not been seen
-   passing there yet.
-3. The other jobs are still green.
+The run on `main` after the merge was green in every job: `static`, `test` and `e2e` on Windows,
+macOS, and Linux, with the coverage thresholds on Linux and the two Windows-only tests on Windows.
+Two failures on the way there, both on Windows and both fixed, are described in
+[the findings note](notes/2026-11-20-phase-1-findings.md): a file in place of a folder was reported
+differently there, and one end-to-end test did not allow for a slow first start.
 
 Still open from Phase 0: the `package` workflow, started by hand (item 6 of the Phase 0 list). Run
 results cannot be read from the development machine, so the owner reports them.
@@ -175,49 +152,121 @@ Phase 1 has no user interface, so there is nothing new to click. What helps:
 3. If a virus scanner or a sync tool is active on the machine, run `pnpm test` twice and note whether
    any test fails only sometimes: that would point at a file being held by another program.
 
+## Phase 2 - Board
+
+### Milestones
+
+| # | Milestone | State |
+|---|---|---|
+| 2.1 | Spec sections 5.7 to 5.9, 8.1, 8.2, 8.4, 11, 12.1 to 12.3, 12.7, 12.13, 12.14, 13 re-read; plan written | Done |
+| 2.2 | Core: moving and reordering by neighbors (8.4), rebalancing a column in one transaction, the same placement for new issues and status changes (spike P10) | Done |
+| 2.3 | Core: reconciliation of the root with the index (11.3 to 11.5), the app's own writes ignored (11.4), "Choose status" for a file whose only fault is an unknown status | Done |
+| 2.4 | Core: watching the root, debounced, as a hint for reconciliation (11.2, spike P4) | Done on macOS; Windows and Linux not run |
+| 2.5 | Contracts, main, preload: IPC for workspace and issues with events (13.2, 13.3); folder dialogs; recent workspaces in the preferences (5.9); the app-level single-instance lock; refresh when the window regains focus; File menu and View > Refresh | Done |
+| 2.6 | Renderer: UI store and workspace store (12.14); welcome screen with create, open, recent (12.1); tab bar, board with columns, cards, and issue creation (12.2, 12.3, 8.2) | Done |
+| 2.7 | Renderer: drag and drop with keyboard dragging (spike P1); quick find, filters, temporary sorting, collapsed columns (12.7, 8.4) | Done |
+| 2.8 | Renderer: Problems banner and a minimal Problems view with Retry and Choose status (11.6) | Done |
+| 2.9 | Tests: core, main, and component tests; end-to-end tests for creating, moving, reordering, reopening, external changes, and scenarios N and R | Done on macOS; Windows and Linux not run |
+| 2.10 | Docs, ADRs 0011 to 0014, findings note | Done |
+
+### Acceptance criteria
+
+| Criterion (spec section 21) | State |
+|---|---|
+| Issues can be created, moved, reordered | Verified end to end on macOS: creation from the toolbar and from a column, a drag with the pointer across columns, a drag with the keyboard within a column. |
+| Order survives reopening | Verified end to end: after closing and reopening the workspace, and after restarting the app. |
+| Filters and sorting change no file | Verified end to end: every file of the workspace is compared before and after. |
+| External edits, creations, and deletions show up | Verified end to end and on a real directory in the core's integration tests, including a save by rename. |
+| An invalid file is listed in Problems rather than vanishing | Verified end to end and in component tests. |
+| Archive and trash are not indexed | Verified: files placed there do not reach the board; their IDs are still not handed out again. |
+| Scenarios N and R pass | Verified at integration level in the core and end to end. |
+| End-to-end job in CI | The job exists since Phase 0 and now runs these tests. Not run on Windows or Linux yet. |
+
+### Spikes settled
+
+| ID | Outcome |
+|---|---|
+| P1 | [ADR 0012](adr/0012-drag-and-drop.md). Accepted. |
+| P4 | [ADR 0013](adr/0013-watching-and-reconciliation.md). Accepted for macOS; Windows and Linux pending. |
+| P10 | [ADR 0011](adr/0011-rank-generation.md). Accepted, with rebalancing. |
+
+Also decided: dialogs and list controls use the platform's own elements
+([ADR 0014](adr/0014-platform-dialogs-and-controls.md)). Findings:
+[notes/2026-11-20-phase-2-findings.md](notes/2026-11-20-phase-2-findings.md).
+
+### To confirm after the next push
+
+1. `test` is green on Windows, macOS, and Linux. New there: the watching test on a real directory
+   ("notices files that another program creates, saves by rename, and deletes").
+2. `e2e` is green on Windows, macOS, and Linux. New there: `board.spec.ts`, with a pointer drag, a
+   keyboard drag, and tests that change files while the app runs and wait for the board to follow.
+3. On Linux, the coverage step still passes.
+
+### To try by hand on Windows
+
+1. Create a workspace in a plain local folder. Create a few issues, from the toolbar and from a column.
+2. Drag a card to another column with the mouse. Reorder within a column. Then with the keyboard: Tab
+   to a card, Space, arrow keys, Space. Close the workspace, open it from the recent list: the order
+   must be the same.
+3. With the board open, edit an issue file in an editor and save: the card must follow within a
+   second. Create a file by hand (`id`, `title`, `status` are enough). Delete one.
+4. Set a `status` in a file to something that does not exist: the card leaves the board, the banner
+   appears, and Choose status in the Problems tab brings it back.
+5. Quit the app with a workspace open and start it again: the welcome screen lists it. Then end the
+   app from the Task Manager while a workspace is open and start it again: it must open without a
+   question about the lock.
+6. Start the app a second time while it runs: the first window comes to the front.
+7. File menu: New Workspace, Open Workspace, Open Recent, Close Workspace. View > Refresh.
+8. If you can, put a workspace into a folder that a sync tool watches and note anything odd.
+
 ## Not built yet
 
 Nothing is stubbed: what exists is complete for what it claims to do.
 
+Board and workspaces:
+
+- A click on a card does nothing: the side panel, issue tabs, and the issue view are Phase 3. Until
+  then an issue's fields other than its status are set when it is created or in its file.
+- The Problems view has Retry and Choose status. Open in editor and Reveal in file manager, and the
+  complete recovery screen with the affected paths, are Phase 7. The dialog for an interrupted change
+  offers Try again and setting the change aside.
+- `config.yaml` is not watched; a change to it by another program is picked up when the workspace is
+  next opened (Phase 6).
+- Switching or closing a workspace asks nothing, because there are no drafts yet (Phase 3).
+- Window size and position are not remembered, and there is no log file (spec 12.13).
+- Auto-scroll during a drag in a long column and a board with several hundred cards were not
+  measured (Phase 7).
+
 Storage core:
 
-- Rebalancing a column (spec 8.4) arrives with moving and reordering in Phase 2. Until then, when no
-  rank fits in front of the first issue of a column, a new issue shares that rank and both show a
-  Warning; and issues without a rank sort above a new issue until they are changed
-  ([ADR 0011](adr/0011-rank-generation.md)).
-- Nothing watches the workspace root (Phase 2). A file changed by another program is noticed when
-  that issue is next read or changed, or at the next opening; the Problems of other files are
-  refreshed only at opening.
-- A Problem caused by an unknown status cannot be fixed from the session yet ("Choose status",
-  Phase 2).
-- Moving and reordering, updates, attachments, lifecycle, configuration changes, drafts: Phases 2
-  to 6. The journal already has the `move` and `remove` steps they need, tested at its own level.
+- Updates, attachments, lifecycle, configuration changes, drafts: Phases 3 to 6. The journal already
+  has the `move` and `remove` steps they need, tested at its own level.
 - The filesystem interface has no `copyFile` yet (attachments, Phase 4).
 - Revisions are written and the newest one is read; listing, verifying, and restoring them is Phase 4.
-- The session is not connected to IPC. The only part of the core the app uses is the durable write.
 
-App shell, unchanged since Phase 0:
+App shell:
 
-- The application menu has only Quit, the Edit roles, and View > Theme. Workspace commands, Refresh,
-  and Help (About, log folder, releases page) arrive with the features behind them (spec 12.13).
-- The theme switcher sits in the header of the shell. It moves to Settings when Settings exists
-  (Phase 6).
-- The welcome screen is a placeholder: name, tagline, version. Create, open, and the recent list are
-  Phase 2.
-- No log file yet (spec 12.13). Internal errors of the main process go to its standard error stream.
-- Window size and position are not remembered (spec 12.13).
-- No single-instance lock for the app (spec 10.8); the workspace lock exists.
+- The theme switcher sits in the header. It moves to Settings when Settings exists (Phase 6).
+- Help menu (About, log folder, releases page): with the features behind it (spec 12.13).
 - Renderer coverage is measured but has no threshold before Phase 3.
 - No application icon; builds carry the default Electron icon.
 - Third-party license notices for the bundled packages are not generated yet (Phase 7).
 
 ## Open questions
 
-For the owner. None blocks Phase 2.
+For the owner. None blocks Phase 3.
 
-1. From the [reference project review](notes/2026-11-12-reference-project-review.md#not-covered-by-the-spec-questions-for-the-owner):
-   Q10, Q15, and Q16 belong to Phases 4, 6, and 2. Q17 to Q23 concern the interface. The questions
-   about reading files are settled ([ADR 0010](adr/0010-reading-hand-written-files.md)).
+1. The editor of Phase 3 injects styles, as the Radix dialogs would have
+   ([ADR 0014](adr/0014-platform-dialogs-and-controls.md)), and may need the content policy to allow
+   inline styles. The owner knows; it is asked with the evidence before the policy is changed.
+2. From the [reference project review](notes/2026-11-12-reference-project-review.md#not-covered-by-the-spec-questions-for-the-owner):
+   Q10 and Q15 belong to Phases 4 and 6.
+
+Settled by the owner after Phase 2:
+
+- The recent list names a workspace by its name, its folder, and the folder above it. No full path.
+- The dialog for a new issue stays as it is: every field that is switched on, and the description
+  box. No separate title-only input.
 
 Set aside by the owner for now. Each stays as it is until the phase that needs an answer:
 
@@ -231,13 +280,20 @@ Set aside by the owner for now. Each stays as it is until the phase that needs a
   targets of section 15, and the behavior changes of A.2 item 13, A.4, and A.5. Signing and the
   targets matter in Phase 7.
 
-## Next: Phase 2 - Board
+## Next: Phase 3 - Editing and navigation
 
-- IPC for workspace and issues: the session behind typed calls and events, absolute paths kept in the
-  main process.
-- Welcome screen with create, open, and recent workspaces; the application-level single-instance lock.
-- Board, columns, cards, issue creation; moving and reordering with ranks, and rebalancing (spike P10,
-  drag and drop spike P1).
-- Watching the root and reconciliation (section 11, spike P4); a minimal Problems view with "Choose
-  status"; quick find, filters, temporary sorting.
-- The first scenario-level end-to-end tests (N and R).
+- Side panel and issue tabs with one shared draft per issue and region; no duplicate tabs.
+- Description editor with Write and Preview (CodeMirror 6, react-markdown with remark-gfm), under the
+  preview safety rules of spec 14.4 and 14.6. The content policy question of ADR 0014 comes up here.
+- Metadata editing in the issue view; conflict handling in the interface (spec 11.5).
+- Unsaved-content prompts, the shortcuts of spec 12.10, and emergency drafts (spec 10.7).
+- Scenarios A, B, G, J; the 70% coverage floor for the renderer.
+
+Decided by the owner for this phase (review questions Q17 to Q19); each goes into the spec with the
+code that implements it:
+
+- Ctrl/Cmd+click on a card and a context menu on it open the issue in a tab, next to the middle click
+  of spec 12.3.
+- Ctrl/Cmd+Enter saves the text being edited, next to Ctrl/Cmd+S (spec 12.10).
+- Closing a tab with unsaved text asks Save, Discard, or Cancel also when the side panel shows the
+  same issue (spec 12.9 as written).

@@ -3,7 +3,16 @@ import type { MenuItemConstructorOptions } from "electron"
 import { describe, expect, it, vi } from "vitest"
 import { buildMenuTemplate, type MenuOptions } from "./menu"
 
-const base: MenuOptions = { platform: "win32", isDevelopment: false, theme: "system", onThemeSelected: () => undefined }
+const base: MenuOptions = {
+  platform: "win32",
+  isDevelopment: false,
+  theme: "system",
+  onThemeSelected: () => undefined,
+  workspaceOpen: false,
+  recent: [],
+  onCommand: () => undefined,
+  onOpenRecent: () => undefined,
+}
 
 function submenuOf(item: MenuItemConstructorOptions | undefined): MenuItemConstructorOptions[] {
   return Array.isArray(item?.submenu) ? item.submenu : []
@@ -60,7 +69,60 @@ describe("application menu", () => {
     for (const platform of ["win32", "linux"] satisfies NodeJS.Platform[]) {
       const template = buildMenuTemplate({ ...base, platform })
       expect(template[0]?.label).toBe("File")
-      expect(submenuOf(template[0]).map((item) => item.role)).toEqual(["quit"])
+      expect(submenuOf(template[0]).at(-1)?.role).toBe("quit")
     }
+    const macFile = submenuOf(mac.find((item) => item.label === "File"))
+    expect(macFile.some((item) => item.role === "quit")).toBe(false)
+  })
+
+  it("offers the workspace commands of spec 12.13 under File and Refresh under View", () => {
+    const onCommand = vi.fn<MenuOptions["onCommand"]>()
+    const template = buildMenuTemplate({ ...base, onCommand })
+    const file = submenuOf(template.find((item) => item.label === "File"))
+    expect(file.map((item) => item.label ?? item.role ?? item.type)).toEqual([
+      "New Workspace...",
+      "Open Workspace...",
+      "Open Recent",
+      "Close Workspace",
+      "separator",
+      "quit",
+    ])
+    for (const id of ["new-workspace", "open-workspace", "close-workspace", "refresh"]) {
+      const item = allItems(template).find((candidate) => candidate.id === id)
+      ;(item?.click as (() => void) | undefined)?.()
+    }
+    expect(onCommand.mock.calls.map(([command]) => command)).toEqual([
+      "new-workspace",
+      "open-workspace",
+      "close-workspace",
+      "refresh",
+    ])
+  })
+
+  it("enables Close Workspace and Refresh only while a workspace is open", () => {
+    const enabled = (workspaceOpen: boolean) =>
+      Object.fromEntries(
+        allItems(buildMenuTemplate({ ...base, workspaceOpen }))
+          .filter((item) => item.id === "close-workspace" || item.id === "refresh" || item.id === "new-workspace")
+          .map((item) => [item.id, item.enabled]),
+      )
+    expect(enabled(false)).toEqual({ "new-workspace": true, "close-workspace": false, refresh: false })
+    expect(enabled(true)).toEqual({ "new-workspace": true, "close-workspace": true, refresh: true })
+  })
+
+  it("lists the recent workspaces under Open Recent and reports the one that is chosen", () => {
+    const onOpenRecent = vi.fn<MenuOptions["onOpenRecent"]>()
+    const recent = [
+      { key: "k1", label: "Alpha (Projects/alpha)" },
+      { key: "k2", label: "Beta" },
+    ]
+    const find = (template: MenuItemConstructorOptions[]) =>
+      allItems(template).find((item) => item.id === "open-recent")
+    const menu = find(buildMenuTemplate({ ...base, recent, onOpenRecent }))
+    expect(menu?.enabled).toBe(true)
+    expect(submenuOf(menu).map((item) => item.label)).toEqual(["Alpha (Projects/alpha)", "Beta"])
+    ;(submenuOf(menu)[1]?.click as (() => void) | undefined)?.()
+    expect(onOpenRecent).toHaveBeenCalledExactlyOnceWith("k2")
+    expect(find(buildMenuTemplate(base))?.enabled).toBe(false)
   })
 })

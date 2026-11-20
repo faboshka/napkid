@@ -1,20 +1,55 @@
-import type { NapkidApi, ThemeChangedEvent } from "@napkid/contracts"
+import type { NapkidApi } from "@napkid/contracts"
 import { IPC_CHANNELS, IPC_EVENTS } from "@napkid/contracts/channels"
 import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron"
+
+function call<Request, Response>(channel: string): (request: Request) => Promise<Response> {
+  return (request) => ipcRenderer.invoke(channel, request)
+}
+
+function query<Response>(channel: string): () => Promise<Response> {
+  return () => ipcRenderer.invoke(channel)
+}
+
+function subscription<Payload>(channel: string): (listener: (payload: Payload) => void) => () => void {
+  return (listener) => {
+    const forward = (_event: IpcRendererEvent, payload: Payload): void => listener(payload)
+    ipcRenderer.on(channel, forward)
+    return () => {
+      ipcRenderer.removeListener(channel, forward)
+    }
+  }
+}
 
 // The whole surface the renderer gets (spec 4.2): named operations only, never ipcRenderer itself.
 const api: NapkidApi = {
   app: {
-    getInfo: () => ipcRenderer.invoke(IPC_CHANNELS.appGetInfo),
-    getPreferences: () => ipcRenderer.invoke(IPC_CHANNELS.appGetPreferences),
-    setPreference: (request) => ipcRenderer.invoke(IPC_CHANNELS.appSetPreference, request),
-    onThemeChanged: (listener) => {
-      const forward = (_event: IpcRendererEvent, payload: ThemeChangedEvent): void => listener(payload)
-      ipcRenderer.on(IPC_EVENTS.appThemeChanged, forward)
-      return () => {
-        ipcRenderer.removeListener(IPC_EVENTS.appThemeChanged, forward)
-      }
-    },
+    getInfo: query(IPC_CHANNELS.appGetInfo),
+    getPreferences: query(IPC_CHANNELS.appGetPreferences),
+    setPreference: call(IPC_CHANNELS.appSetPreference),
+    onThemeChanged: subscription(IPC_EVENTS.appThemeChanged),
+    onCommand: subscription(IPC_EVENTS.appCommand),
+  },
+  workspace: {
+    getState: query(IPC_CHANNELS.workspaceGetState),
+    chooseFolder: query(IPC_CHANNELS.workspaceChooseFolder),
+    create: call(IPC_CHANNELS.workspaceCreate),
+    open: call(IPC_CHANNELS.workspaceOpen),
+    close: query(IPC_CHANNELS.workspaceClose),
+    refresh: query(IPC_CHANNELS.workspaceRefresh),
+    getProblems: query(IPC_CHANNELS.workspaceGetProblems),
+    chooseStatus: call(IPC_CHANNELS.workspaceChooseStatus),
+    forgetRecent: call(IPC_CHANNELS.workspaceForgetRecent),
+    onChanged: subscription(IPC_EVENTS.workspaceChanged),
+    onStopped: subscription(IPC_EVENTS.workspaceStopped),
+    onProblemsChanged: (listener) => subscription<undefined>(IPC_EVENTS.workspaceProblemsChanged)(() => listener()),
+  },
+  issues: {
+    listActive: query(IPC_CHANNELS.issuesListActive),
+    get: call(IPC_CHANNELS.issuesGet),
+    create: call(IPC_CHANNELS.issuesCreate),
+    applyChange: call(IPC_CHANNELS.issuesApplyChange),
+    move: call(IPC_CHANNELS.issuesMove),
+    onChanged: subscription(IPC_EVENTS.issuesChanged),
   },
 }
 

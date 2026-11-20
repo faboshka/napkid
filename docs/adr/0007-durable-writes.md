@@ -1,7 +1,6 @@
 # 0007. Durable writes through a small in-house adapter (P3)
 
-Status: Accepted for macOS and Linux; Windows pending a green run after the fix described in the
-findings note
+Status: Accepted. Green on Windows, macOS, and Linux in CI since the merge of Phase 1.
 
 Date: 2026-11-20
 

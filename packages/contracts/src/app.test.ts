@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { AppInfoSchema, appCalls, SetPreferenceRequestSchema, ThemePreferenceSchema } from "./app"
+import { issueCalls, workspaceCalls } from "./calls"
 import { IPC_CHANNELS, IPC_EVENTS } from "./ipc/channels"
 
 describe("app.getInfo response", () => {
@@ -41,8 +42,9 @@ describe("channels", () => {
     expect(new Set(names).size).toBe(names.length)
   })
 
-  it("gives every call of the app group its own channel", () => {
-    const channels = Object.values(appCalls).map((call) => call.channel)
+  it("gives every call its own channel, and every channel a call with schemas", () => {
+    const calls = [...Object.values(appCalls), ...Object.values(workspaceCalls), ...Object.values(issueCalls)]
+    const channels = calls.map((call) => call.channel)
     expect(channels.sort()).toEqual(Object.values(IPC_CHANNELS).sort())
   })
 

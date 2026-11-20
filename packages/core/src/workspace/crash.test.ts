@@ -145,6 +145,17 @@ describe("crash-point enumeration (spec 18.3, P9)", () => {
     expect([...result.outcomes].sort()).toEqual(["new", "old"])
   })
 
+  it("INV-5 INV-6 a move that rebalances a column is all or nothing for every file it rewrites", async () => {
+    // Issue 3 is hand-written and has no rank, so putting issue 1 in front of it gives both a rank.
+    const result = await sweep(
+      (session) =>
+        session.moveIssue(1, { status: "todo", previousId: null, nextId: 3, seen: { status: "backlog", rank: "V" } }),
+      1,
+    )
+    expect(result.points).toBeGreaterThanOrEqual(22)
+    expect([...result.outcomes].sort()).toEqual(["new", "old"])
+  })
+
   it("INV-5 opening a workspace can be interrupted at any point and repeated", async () => {
     const base = await baseWorkspace()
     await base.remove(".napkid/state.json")

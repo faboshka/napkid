@@ -98,6 +98,32 @@ describe("preferences store", () => {
     expect((await openPreferencesStore(directory)).current()).toEqual({ theme: "light" })
   })
 
+  it("keeps the recent workspaces next to the theme, newest first, at most ten, and only in the main process", async () => {
+    const store = await openPreferencesStore(directory)
+    expect(store.recent()).toEqual([])
+    const entries = Array.from({ length: 12 }, (_, index) => ({
+      path: join(directory, `board-${index}`),
+      name: `Board ${index}`,
+      lastOpenedAt: "2026-11-12T09:00:00Z",
+    }))
+    await store.writeRecent(entries)
+    await store.write({ theme: "dark" })
+    expect(store.recent()).toHaveLength(10)
+
+    const reopened = await openPreferencesStore(directory)
+    expect(reopened.current()).toEqual({ theme: "dark" })
+    expect(reopened.recent().map((entry) => entry.name)).toEqual(entries.slice(0, 10).map((entry) => entry.name))
+    await reopened.writeRecent([])
+    expect(JSON.parse(await readFile(filePath(), "utf8"))).toEqual({ format: 1, theme: "dark" })
+  })
+
+  it("drops a damaged recent list without losing the theme", async () => {
+    await writeFile(filePath(), JSON.stringify({ format: 1, theme: "dark", recent: [{ path: 5 }, "x"] }))
+    const store = await openPreferencesStore(directory)
+    expect(store.current()).toEqual({ theme: "dark" })
+    expect(store.recent()).toEqual([])
+  })
+
   it("removes a staged file that a crash left behind, with the next write", async () => {
     await writeFile(join(directory, "preferences.json.0000.tmp"), "half")
     await writeFile(join(directory, "unrelated.tmp"), "not ours")

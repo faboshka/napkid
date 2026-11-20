@@ -415,7 +415,9 @@ whatever the lifecycle state of the issue.
 ```
 
 - `next_id` is the next ID to allocate. It only grows.
-- Allocation is part of the creation transaction: an ID is consumed exactly when creation commits.
+- Allocation is part of the creation transaction: an ID is consumed exactly when creation commits. The
+  names in the workspace are looked at again at that moment, as on open, so an ID that another program
+  has put to use since is skipped.
 - On open: `next_id = max(next_id, highest ID seen + 1)`, where "seen" covers file names in the root,
   archive, and trash, and directory names in history. This also accepts issues created by hand (6.7).
 - If `state.json` is missing or unreadable it is rebuilt the same way and a warning is logged. Known
@@ -476,6 +478,8 @@ Archive and trash contents are not parsed during opening.
 - The app keeps a list of recently opened workspaces (path, name, last opened) in application-local
   preferences, never inside a workspace.
 - One workspace is open at a time. Switching does not need a restart.
+- The window shows a recent workspace by its name, its folder, and the folder that one is in. The
+  full path stays in the main process (14.4).
 - Switching, closing, or quitting with unsaved drafts asks Save / Discard / Cancel (12.9). Emergency
   draft backups do not replace that question.
 
@@ -865,8 +869,11 @@ currently is on disk:
   Locale-aware comparison MUST NOT be used.
 - The core computes ranks; the renderer only names the neighbors. Moving an issue normally changes only
   that issue.
-- If a rank cannot be generated between two neighbors (equal ranks) or would exceed 48 characters, the
-  core rebalances that column in one transaction, keeping the visible order.
+- If a rank cannot be generated between two neighbors (equal ranks, a neighbor without a rank) or would
+  exceed 48 characters, the core rebalances that column in one transaction, keeping the visible order:
+  every issue of the column whose rank changes is rewritten and gets a revision with a `rank_changed`
+  event.
+- A card dropped where it already is changes nothing.
 - Moving to another status updates status, rank, `completed_at` (8.9), and `updated_at`. A reorder
   within a column changes only `rank` and does not touch `updated_at`.
 - The board updates optimistically while the move is committed; on failure it snaps back and says why.
@@ -1284,13 +1291,13 @@ those files are next used.
 
 - Watched: the workspace root, non-recursively, for issue candidates; and `.napkid/config.yaml`.
   History, recovery, archive, and trash are not watched and never cause board refreshes.
-- Watcher notifications are hints. They are debounced and trigger reconciliation of the named file.
-  They are never trusted to be complete.
+- Watcher notifications are hints. They are debounced and trigger a reconciliation. They are never
+  trusted to be complete.
 
 ### 11.3 Reconciliation
 
 A full reconciliation compares the root with the index (size and modification time first, then content
-hash) and runs:
+hash; a modification time within two seconds of the last look is not trusted) and runs:
 
 - when a workspace opens;
 - when the window regains focus;

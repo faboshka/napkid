@@ -1,0 +1,91 @@
+import type { FolderChoice, IpcError, OpenWorkspaceRequest } from "@napkid/contracts"
+import { useCallback, useState } from "react"
+import { useWorkspace } from "@/app/stores"
+
+/** Something that stands between the user and an open workspace, and that only the user can decide. */
+export type OpenTrouble =
+  | {
+      readonly kind: "takeover"
+      readonly request: OpenWorkspaceRequest
+      readonly token: string
+      readonly message: string
+    }
+  | { readonly kind: "recovery"; readonly request: OpenWorkspaceRequest; readonly id: string; readonly message: string }
+
+function troubleOf(request: OpenWorkspaceRequest, error: IpcError): OpenTrouble | null {
+  const details = typeof error.details === "object" && error.details !== null ? error.details : {}
+  if (error.code === "WORKSPACE_LOCKED" && "takeoverToken" in details && typeof details.takeoverToken === "string") {
+    return { kind: "takeover", request, token: details.takeoverToken, message: error.message }
+  }
+  if (error.code === "WORKSPACE_RECOVERY_REQUIRED" && "id" in details && typeof details.id === "string") {
+    return { kind: "recovery", request, id: details.id, message: error.message }
+  }
+  return null
+}
+
+/**
+ * Creating and opening workspaces (spec 5.7, 5.8), as the welcome screen and the menu both start them.
+ * The dialogs these flows need are rendered by `WorkspaceDialogs` from the state returned here.
+ */
+export function useWorkspaceFlows() {
+  const chooseFolder = useWorkspace((state) => state.chooseFolder)
+  const openWorkspace = useWorkspace((state) => state.openWorkspace)
+  const [creating, setCreating] = useState<FolderChoice | null>(null)
+  const [trouble, setTrouble] = useState<OpenTrouble | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
+
+  const open = useCallback(
+    async (request: OpenWorkspaceRequest) => {
+      setFailure(null)
+      const result = await openWorkspace(request)
+      if (result.ok) {
+        setTrouble(null)
+        return
+      }
+      const found = troubleOf(request, result.error)
+      setTrouble(found)
+      setFailure(found === null ? result.error.message : null)
+    },
+    [openWorkspace],
+  )
+
+  const startOpen = useCallback(async () => {
+    const choice = await chooseFolder()
+    if (choice === null) {
+      return
+    }
+    if (!choice.workspace) {
+      setFailure(`"${choice.folder}" is not a napkid workspace. Use Create workspace to make it one.`)
+      return
+    }
+    await open({ token: choice.token })
+  }, [chooseFolder, open])
+
+  const startCreate = useCallback(async () => {
+    const choice = await chooseFolder()
+    if (choice === null) {
+      return
+    }
+    setFailure(null)
+    // A folder that already is a workspace is opened, not created again (spec 5.7).
+    if (choice.workspace) {
+      await open({ token: choice.token })
+    } else {
+      setCreating(choice)
+    }
+  }, [chooseFolder, open])
+
+  return {
+    creating,
+    trouble,
+    failure,
+    open,
+    startOpen,
+    startCreate,
+    stopCreating: () => setCreating(null),
+    dismissTrouble: () => setTrouble(null),
+    dismissFailure: () => setFailure(null),
+  }
+}
+
+export type WorkspaceFlows = ReturnType<typeof useWorkspaceFlows>

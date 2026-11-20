@@ -122,3 +122,16 @@ export const IssueChangeSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("set-description"), text: z.string(), baseHash: HashSchema }),
 ])
 export type IssueChange = z.input<typeof IssueChangeSchema>
+
+/**
+ * Where a card was dropped (spec 8.1, 8.4): the column, and the cards directly above and below it there,
+ * `null` at an end of the column. `seen` is the place the issue had when the user picked it up; a move
+ * based on a place that has changed since is a conflict.
+ */
+export const MoveTargetSchema = z.strictObject({
+  status: z.string(),
+  previousId: IssueIdSchema.nullable(),
+  nextId: IssueIdSchema.nullable(),
+  seen: z.strictObject({ status: z.string(), rank: z.string().nullable() }),
+})
+export type MoveTarget = z.infer<typeof MoveTargetSchema>

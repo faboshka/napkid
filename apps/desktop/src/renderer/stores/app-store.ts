@@ -1,12 +1,6 @@
-import {
-  type AppInfo,
-  err,
-  type IpcError,
-  type IpcResult,
-  type NapkidApi,
-  type ThemePreference,
-} from "@napkid/contracts"
+import type { AppInfo, IpcError, NapkidApi, ThemePreference } from "@napkid/contracts"
 import { createStore, type StoreApi } from "zustand/vanilla"
+import { settle } from "@/lib/settle"
 
 export interface AppState {
   /** null until the main process has answered. */
@@ -21,15 +15,6 @@ export interface AppState {
 }
 
 export type AppStore = StoreApi<AppState>
-
-// A call that fails to reach the main process at all rejects instead of returning an envelope.
-async function settle<T>(call: Promise<IpcResult<T>>): Promise<IpcResult<T>> {
-  try {
-    return await call
-  } catch {
-    return err("INTERNAL_ERROR", "The application did not answer.")
-  }
-}
 
 export function createAppStore(api: NapkidApi): AppStore {
   return createStore<AppState>()((set) => ({

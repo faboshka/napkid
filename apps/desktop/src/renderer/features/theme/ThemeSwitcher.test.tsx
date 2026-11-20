@@ -113,7 +113,7 @@ describe("theme switcher", () => {
 
   it("is disabled until the stored choice is known", () => {
     const { api } = createFakeApi()
-    const pending = { app: { ...api.app, getPreferences: () => new Promise<never>(() => undefined) } }
+    const pending = { ...api, app: { ...api.app, getPreferences: () => new Promise<never>(() => undefined) } }
     render(<App api={pending} />)
 
     for (const radio of screen.getAllByRole("radio")) {

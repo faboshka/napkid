@@ -27,6 +27,11 @@ function problem(path: string, id: number | null, code: WorkspaceProblem["code"]
   } satisfies WorkspaceProblem
 }
 
+export interface ReadOptions {
+  /** Returns the issue although its status is not configured: the one fault the app can fix (spec 6.8). */
+  readonly allowUnknownStatus?: boolean
+}
+
 /**
  * Reads one active issue file and judges everything that the file and the configuration decide
  * (spec 6.8). Duplicate IDs are judged by the scan, which sees the other files.
@@ -36,6 +41,7 @@ export async function readIssueFile(
   path: string,
   id: number,
   config: WorkspaceConfig,
+  options: ReadOptions = {},
 ): Promise<FileReading> {
   let bytes: Uint8Array
   let mtimeMs: number
@@ -83,7 +89,7 @@ export async function readIssueFile(
       ),
     }
   }
-  const unknownStatus = statusProblem(document.fields, config)
+  const unknownStatus = options.allowUnknownStatus === true ? null : statusProblem(document.fields, config)
   if (unknownStatus !== null) {
     return { kind: "problem", problem: problem(path, id, unknownStatus.code, unknownStatus.message) }
   }
@@ -148,7 +154,7 @@ export function describeIssue(document: IssueDocument, summary: IssueSummary): I
 }
 
 /** Board order within a column: by rank, issues without one first, ties by ID (spec 6.7, 8.4). */
-export function compareIssues(a: IssueSummary, b: IssueSummary): number {
+export function compareIssues(a: Pick<IssueSummary, "id" | "rank">, b: Pick<IssueSummary, "id" | "rank">): number {
   if (a.rank === null || b.rank === null) {
     return a.rank === b.rank ? a.id - b.id : a.rank === null ? -1 : 1
   }
@@ -177,17 +183,42 @@ export function withDuplicateRanks(issues: readonly IssueSummary[]): IssueSummar
   })
 }
 
-export interface ScanResult {
-  readonly issues: readonly IssueSummary[]
-  readonly problems: readonly WorkspaceProblem[]
+/** An active issue as the index holds it: what the board shows, and what the file looked like when it was read. */
+export interface IndexedIssue {
+  readonly summary: IssueSummary
+  readonly size: number
+  readonly mtimeMs: number
+  /** When the file was last compared with the index, in the clock of the session. */
+  readonly checkedAt: number
 }
+
+export interface ScanResult {
+  readonly issues: readonly IndexedIssue[]
+  readonly problems: readonly WorkspaceProblem[]
+  /** The highest ID that a name in the root stands for; 0 when there is none. */
+  readonly highestId: number
+}
+
+/**
+ * A modification time this close to the last look is not proof that the file is unchanged: some file
+ * systems keep times in steps of two seconds, and a second write can land within the same step.
+ */
+const UNSETTLED_MS = 2000
 
 /**
  * Reads the workspace root and builds the index of active issues (spec 5.2, 5.8 step 7). Every file
  * that looks like an issue ends up either in the index or in the problems; nothing is dropped quietly
  * (INV-13). Archive and trash are not read, only their file names, to find IDs used twice.
+ *
+ * With `known`, the index of an earlier scan, this is a reconciliation (spec 11.3): a file whose size
+ * and modification time have not changed is not read again.
  */
-export async function scanActiveIssues(fs: FileSystem, config: WorkspaceConfig): Promise<ScanResult> {
+export async function scanActiveIssues(
+  fs: FileSystem,
+  config: WorkspaceConfig,
+  now: number,
+  known: ReadonlyMap<number, IndexedIssue> = new Map(),
+): Promise<ScanResult> {
   const problems: WorkspaceProblem[] = []
   const candidates: { name: string; id: number; canonical: boolean; link: boolean }[] = []
   for (const entry of await fs.list("")) {
@@ -217,7 +248,7 @@ export async function scanActiveIssues(fs: FileSystem, config: WorkspaceConfig):
     }
   }
 
-  const issues: IssueSummary[] = []
+  const issues: IndexedIssue[] = []
   for (const candidate of candidates.sort((a, b) => a.id - b.id || (a.name < b.name ? -1 : 1))) {
     const found: WorkspaceProblem[] = []
     const others = candidates.filter((other) => other.id === candidate.id && other.name !== candidate.name)
@@ -239,14 +270,38 @@ export async function scanActiveIssues(fs: FileSystem, config: WorkspaceConfig):
         ),
       )
     } else {
-      const reading = await readIssueFile(fs, candidate.name, candidate.id, config)
-      if (reading.kind === "problem") {
-        found.push(reading.problem)
-      } else if (reading.kind === "issue" && found.length === 0) {
-        issues.push(summarize(reading.document, reading.mtimeMs, config))
+      const before = known.get(candidate.id)
+      const stat = before === undefined ? null : await fs.stat(candidate.name).catch(() => null)
+      const unchanged =
+        before !== undefined &&
+        stat?.kind === "file" &&
+        stat.size === before.size &&
+        stat.mtimeMs === before.mtimeMs &&
+        before.mtimeMs < before.checkedAt - UNSETTLED_MS
+      if (unchanged) {
+        if (found.length === 0) {
+          issues.push({ ...before, checkedAt: now })
+        }
+      } else {
+        const reading = await readIssueFile(fs, candidate.name, candidate.id, config)
+        if (reading.kind === "problem") {
+          found.push(reading.problem)
+        } else if (reading.kind === "issue" && found.length === 0) {
+          issues.push({
+            summary: summarize(reading.document, reading.mtimeMs, config),
+            size: reading.document.bytes.byteLength,
+            mtimeMs: reading.mtimeMs,
+            checkedAt: now,
+          })
+        }
       }
     }
     problems.push(...found)
   }
-  return { issues: withDuplicateRanks(issues), problems }
+  const ranked = withDuplicateRanks(issues.map((issue) => issue.summary))
+  return {
+    issues: issues.map((issue, position) => ({ ...issue, summary: ranked[position] as IssueSummary })),
+    problems,
+    highestId: candidates.reduce((highest, candidate) => Math.max(highest, candidate.id), 0),
+  }
 }

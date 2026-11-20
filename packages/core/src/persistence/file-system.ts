@@ -37,6 +37,12 @@ export interface FileSystem {
   rename(from: string, to: string): Promise<void>
   /** Removes a file, or a directory with everything in it. Fails with `not-found` when nothing is there. */
   remove(path: string): Promise<void>
+  /**
+   * Tells when something directly in the root changed, until the returned function is called. `name` is
+   * the entry concerned, or `null` when the system did not say or the watching itself failed. These are
+   * hints: they can be missing, late, or repeated, and never replace a look at the directory (spec 11.2).
+   */
+  watchRoot?(listener: (name: string | null) => void): () => void
 }
 
 export type FileSystemFailure =

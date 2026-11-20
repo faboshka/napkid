@@ -143,7 +143,8 @@ Electron lives in a module that does not import Electron:
 | `security/request-filter.ts` | Which requests of the session may proceed. |
 | `security/harden.ts` | Applies the above to the session and to every page (Electron glue). |
 | `ipc/ipc-handler.ts` | Wraps an operation for IPC: sender check, request validation, result envelope. |
-| `preferences-store.ts` | Application preferences in the user-data directory, written durably. |
+| `preferences-store.ts` | Application preferences in the user-data directory, written durably: the theme and the recent workspaces. |
+| `workspace-controller.ts` | The one open workspace: opens and closes sessions of the core, keeps the folders the user picked and the recent list, and turns session events into events for the window. |
 | `menu.ts` | The application menu as a template. |
 | `window.ts`, `theme.ts` | The one window and its background color. |
 | `smoke-test.ts` | The self-check mode used by the packaged smoke test. |
@@ -165,6 +166,26 @@ Every call follows spec 13.1:
 
 A call is added by describing it in `contracts` (channel, request schema, response schema), adding it
 to the preload API, and registering a handler with `registerCall` in `index.ts`.
+
+The groups so far (`packages/contracts/src/app.ts` and `calls.ts`):
+
+| Group | Calls | Events |
+|---|---|---|
+| `app` | `getInfo`, `getPreferences`, `setPreference` | theme changed; a command from the menu |
+| `workspace` | `getState`, `chooseFolder`, `create`, `open`, `close`, `refresh`, `getProblems`, `chooseStatus`, `forgetRecent` | state changed; stopped; problems changed |
+| `issues` | `listActive`, `get`, `create`, `applyChange`, `move` | an issue was added, changed, or removed |
+
+Two rules shape them:
+
+- No absolute path crosses to the window (spec 14.4). `chooseFolder` shows the system dialog in the
+  main process and returns a token with the folder's own name; a recent workspace is named by a key.
+  The controller maps both back to paths.
+- An event says that something changed, not what (spec 13.3). The window asks for the list again,
+  once per burst of events.
+
+A menu item that needs a dialog of the window (New Workspace, Open Workspace, Close Workspace) is
+sent to the window as a command and runs the same flow as the button there. Refresh and Open Recent
+are handled in the main process.
 
 ### Security baseline
 
@@ -192,9 +213,23 @@ class can only name a token.
 
 ### Renderer: `apps/desktop/src/renderer`
 
-Organized by feature (`features/`), with shared UI components copied from shadcn/ui in
-`components/ui`. The preload API is passed to `<App>` as a prop, and the store is created from it, so
-a test renders the whole app against a fake API without touching globals.
+Organized by feature (`features/`), with shared UI components in `components/ui`: buttons, inputs,
+and the toggle group are copied from shadcn/ui; dialogs and list controls are the platform's own
+elements ([ADR 0014](adr/0014-platform-dialogs-and-controls.md)). The preload API is passed to `<App>`
+as a prop, and the stores are created from it, so a test renders the whole app against a fake API
+without touching globals.
 
-The only store so far is the app store (`stores/app-store.ts`): the app info and a projection of the
-theme preference. The UI store and the issue store of spec 12.14 arrive with the board.
+| Store | Holds |
+|---|---|
+| `stores/app-store.ts` | The app info and a projection of the theme preference. |
+| `stores/workspace-store.ts` | The open workspace as the window knows it: configuration, recent list, issue summaries, Problems, the last failure, and the order of the cards while a move is on its way to disk. A projection: the core is authoritative, and the store asks again when told that something changed. |
+| `stores/ui-store.ts` | What the window shows and how: active tab, quick find, filters, sort, collapsed columns. Session-only, and reset when another workspace opens. |
+
+| Feature | Holds |
+|---|---|
+| `features/workspace` | The welcome screen, and the flows for creating and opening a workspace with their dialogs, including the takeover of a lock and an interrupted change. |
+| `features/board` | `model.ts`: the board as pure functions of the summaries (columns, quick find, filters, sorting, overdue). `Board.tsx`: the columns and drag and drop ([ADR 0012](adr/0012-drag-and-drop.md)). Cards, toolbar, and the dialog for a new issue. |
+| `features/problems` | The banner and the Problems tab, with Retry and Choose status. |
+| `features/theme` | The theme switcher. |
+
+A click on a card does nothing yet: the side panel and the issue view are Phase 3.

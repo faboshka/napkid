@@ -16,6 +16,8 @@ export interface Environment {
   isProcessAlive(processId: number): boolean
   /** Calls back at the given interval until the returned function is called. */
   repeat(intervalMs: number, callback: () => void): () => void
+  /** Calls back once after the given time, unless the returned function is called first. */
+  after(delayMs: number, callback: () => void): () => void
   log(level: "info" | "warn" | "error", message: string): void
 }
 
@@ -48,6 +50,11 @@ export function createNodeEnvironment(options: NodeEnvironmentOptions): Environm
       // A background refresh must not keep the process alive on its own.
       timer.unref()
       return () => clearInterval(timer)
+    },
+    after(delayMs, callback) {
+      const timer = setTimeout(callback, delayMs)
+      timer.unref()
+      return () => clearTimeout(timer)
     },
     log: options.log ?? (() => undefined),
   }

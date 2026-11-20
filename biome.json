@@ -44,6 +44,14 @@
       "correctness": {
         "noUndeclaredDependencies": "error"
       },
+      "a11y": {
+        "noLabelWithoutControl": {
+          "level": "error",
+          "options": {
+            "inputComponents": ["Input", "Select", "Textarea"]
+          }
+        }
+      },
       "nursery": {
         "noFloatingPromises": "error",
         "noMisusedPromises": "error"

@@ -25,7 +25,12 @@ Every job calls the same `pnpm` scripts that run locally ([development.md](devel
 - A failing Windows job blocks like any other failure. Windows is the main platform of use and cannot
   be checked on the development machine.
 - The secret scan is gitleaks, downloaded at a pinned version and verified against a pinned checksum.
-  It reads the whole history, before anything is installed.
+  It reads the whole history, before anything is installed. Because it reads every commit, a finding
+  goes away only when the commit that holds it is replaced, not when a later commit removes the line.
+  The same scan runs locally with `gitleaks git --no-banner --redact --verbose .` where gitleaks is
+  installed; it is not part of `pnpm check`, which needs nothing beyond the package manager.
+- Test data must not look like a secret: the scan takes a long, varied value behind a word such as
+  `key`, `token`, or `password` for one. Use short, plainly made-up values.
 - When an end-to-end job fails, its Playwright output is kept with the run for seven days.
 
 ### package
