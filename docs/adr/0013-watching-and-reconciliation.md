@@ -1,6 +1,6 @@
 # 0013. Watching the root with the platform watcher, as a hint (P4)
 
-Status: Accepted for macOS; Windows and Linux pending the next CI run
+Status: Accepted
 
 Date: 2026-11-20
 

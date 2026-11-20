@@ -9,7 +9,7 @@ criteria are defined in [spec section 21](spec.md#21-development-phases).
 |---|---|---|
 | 0 | Foundation | Built and verified on macOS; merged. |
 | 1 | Storage core (no UI) | Done. Merged; every job green on Windows, macOS, and Linux. |
-| 2 | Board | Built and verified on macOS. Windows and Linux unverified until the workflows have run. |
+| 2 | Board | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 3 | Editing and navigation | Not started |
 | 4 | Updates, attachments, history | Not started |
 | 5 | Archive and trash | Not started |
@@ -180,27 +180,27 @@ Phase 1 has no user interface, so there is nothing new to click. What helps:
 | An invalid file is listed in Problems rather than vanishing | Verified end to end and in component tests. |
 | Archive and trash are not indexed | Verified: files placed there do not reach the board; their IDs are still not handed out again. |
 | Scenarios N and R pass | Verified at integration level in the core and end to end. |
-| End-to-end job in CI | The job exists since Phase 0 and now runs these tests. Not run on Windows or Linux yet. |
+| End-to-end job in CI | Yes: the job exists since Phase 0, now runs these tests, and was green on Windows, macOS, and Linux. |
 
 ### Spikes settled
 
 | ID | Outcome |
 |---|---|
 | P1 | [ADR 0012](adr/0012-drag-and-drop.md). Accepted. |
-| P4 | [ADR 0013](adr/0013-watching-and-reconciliation.md). Accepted for macOS; Windows and Linux pending. |
+| P4 | [ADR 0013](adr/0013-watching-and-reconciliation.md). Accepted. |
 | P10 | [ADR 0011](adr/0011-rank-generation.md). Accepted, with rebalancing. |
 
 Also decided: dialogs and list controls use the platform's own elements
 ([ADR 0014](adr/0014-platform-dialogs-and-controls.md)). Findings:
 [notes/2026-11-20-phase-2-findings.md](notes/2026-11-20-phase-2-findings.md).
 
-### To confirm after the next push
+### CI
 
-1. `test` is green on Windows, macOS, and Linux. New there: the watching test on a real directory
-   ("notices files that another program creates, saves by rename, and deletes").
-2. `e2e` is green on Windows, macOS, and Linux. New there: `board.spec.ts`, with a pointer drag, a
-   keyboard drag, and tests that change files while the app runs and wait for the board to follow.
-3. On Linux, the coverage step still passes.
+Every job was green, as the owner confirmed: `static`, and `test` and `e2e` on Windows, macOS, and
+Linux. New in these runs were the watching test on a real directory, `board.spec.ts` with its pointer
+and keyboard drags and its changes to files while the app runs, and the coverage step over the
+Phase 2 code. One failure on the way there, the secret scan over a value in a test, is described in
+[the findings note](notes/2026-11-20-phase-2-findings.md).
 
 ### To try by hand on Windows
 
@@ -218,6 +218,19 @@ Also decided: dialogs and list controls use the platform's own elements
 6. Start the app a second time while it runs: the first window comes to the front.
 7. File menu: New Workspace, Open Workspace, Open Recent, Close Workspace. View > Refresh.
 8. If you can, put a workspace into a folder that a sync tool watches and note anything odd.
+
+## Outside the phases
+
+| Change | State |
+|---|---|
+| One required check for the `ci` workflow ([ci.md](ci.md#the-required-check)) | Written. Its script was run locally against sample results: it passes only when every needed job passed. Not run on GitHub yet. |
+
+To confirm and to do on GitHub:
+
+1. On the pull request that brings it, the check `required` appears after `static`, `test`, and `e2e`
+   and is green.
+2. Then, in the branch rule for `main`, require the status check `required` and take the single jobs
+   off the list.
 
 ## Not built yet
 

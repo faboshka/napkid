@@ -1816,7 +1816,9 @@ Checks arrive with the phase that makes them meaningful.
 
 Rules: workflows run with read-only repository permissions unless a job needs more; a newer run on the
 same pull request cancels the older one; actions are pinned; no secrets are needed for pull-request
-checks; the `release` workflow creates a draft that a person publishes.
+checks; the `release` workflow creates a draft that a person publishes. The jobs of the `ci` workflow
+that block a merge are collected by one job, `required`, which lists them and passes only if all of
+them passed. It is the only check that the branch rule on GitHub names (`docs/ci.md`).
 
 Cost: on a private repository, Windows and macOS runner minutes are charged against the included quota
 at a multiple of Linux minutes, macOS by far the highest. Static checks therefore run on Linux only. If
