@@ -1,3 +1,4 @@
+import { EMPTY_REGION_HASH } from "@napkid/contracts"
 import fc from "fast-check"
 import { describe, expect, it } from "vitest"
 import {
@@ -138,9 +139,22 @@ describe("body structure", () => {
         ],
         text: "Started.",
         hash: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+        block: { start: expect.any(Number), end: expect.any(Number) },
       },
     ])
+    // Where an update is in the text: from its start marker to the end of the line of its end marker.
+    const block = result.updates[0]?.block ?? { start: 0, end: 0 }
+    expect(text.slice(block.start, block.end)).toBe(
+      `${update("u1")}\n\n### 2026-11-12 10:00 UTC\n\nStarted.\n\n${UPDATE_END}\n`,
+    )
+    // And what lies between the markers of the updates region.
+    const region = result.updatesRegion ?? { start: 0, end: 0 }
+    expect(text.slice(region.start, region.end)).toBe(`\n${text.slice(block.start, block.end)}\n`)
     expect(result.outside).toEqual(["\n## Description\n\n", "\n## Updates\n\n", "\n", "\n", ""])
+  })
+
+  it("has no updates region in a body without markers", () => {
+    expect(parsed("Just text.\n").updatesRegion).toBeNull()
   })
 
   it("takes a body without markers as the description, whatever it contains", () => {
@@ -356,6 +370,12 @@ describe("region content", () => {
     expect(checkRegionContent(`text\n${END}`)).toMatch(/Line 2 is a napkid marker/)
     expect(checkRegionContent(`text\r\n${UPDATE_END}\r\n`)).toMatch(/Line 2/)
     expect(checkRegionContent("<!-- napkid:not-a-marker -->")).toBeNull()
+  })
+
+  it("gives an empty region the hash that a draft of a new update starts from", () => {
+    const empty = parsed(body(START, "", END, "", UPDATES_START, "", UPDATES_END))
+    expect(empty.description.text).toBe("")
+    expect(empty.description.hash).toBe(EMPTY_REGION_HASH)
   })
 
   it("normalizes content to LF without surrounding blank lines, keeping inner indentation", () => {

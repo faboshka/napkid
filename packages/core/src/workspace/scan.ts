@@ -5,11 +5,13 @@ import {
   type WorkspaceConfig,
   type WorkspaceProblem,
 } from "@napkid/contracts"
+import { referencedAttachments } from "../issues/attachment-names"
 import { issueWarnings, statusProblem } from "../issues/classify"
 import { type IssueDocument, parseIssueFile } from "../issues/issue-file"
 import { parseIssueFileName } from "../issues/issue-id"
 import { compareRanks } from "../issues/rank"
 import { type FileSystem, FileSystemError, listIfPresent } from "../persistence/file-system"
+import { attachmentNames, linkedAttachmentFolders, withAttachmentWarning } from "./attachments"
 import { WORKSPACE_PATHS } from "./paths"
 
 export type FileReading =
@@ -190,6 +192,8 @@ export interface IndexedIssue {
   readonly mtimeMs: number
   /** When the file was last compared with the index, in the clock of the session. */
   readonly checkedAt: number
+  /** The attachments the text refers to. Whether they exist is looked up again at every scan. */
+  readonly references: readonly string[]
 }
 
 export interface ScanResult {
@@ -292,13 +296,22 @@ export async function scanActiveIssues(
             size: reading.document.bytes.byteLength,
             mtimeMs: reading.mtimeMs,
             checkedAt: now,
+            references: referencedAttachments(reading.document),
           })
         }
       }
     }
     problems.push(...found)
   }
-  const ranked = withDuplicateRanks(issues.map((issue) => issue.summary))
+  // Attachments are not watched, so whether a referenced file exists is looked up at every scan, also
+  // for an issue whose own file has not changed. An issue without references costs nothing here.
+  const checked: IssueSummary[] = []
+  for (const issue of issues) {
+    const names = issue.references.length === 0 ? new Set<string>() : await attachmentNames(fs, issue.summary.id)
+    checked.push(withAttachmentWarning(issue.summary, issue.references, names))
+  }
+  problems.push(...(await linkedAttachmentFolders(fs)))
+  const ranked = withDuplicateRanks(checked)
   return {
     issues: issues.map((issue, position) => ({ ...issue, summary: ranked[position] as IssueSummary })),
     problems,

@@ -13,10 +13,20 @@ function directives(policy: string): Map<string, string[]> {
 describe("release policy", () => {
   const policy = directives(buildContentSecurityPolicy(null))
 
-  it("denies by default and allows scripts, styles, images, and fonts only from the app itself", () => {
+  it("denies by default and allows scripts, styles, and fonts only from the app itself", () => {
     expect(policy.get("default-src")).toEqual(["'none'"])
-    for (const name of ["script-src", "style-src", "img-src", "font-src"]) {
+    for (const name of ["script-src", "style-src", "font-src"]) {
       expect(policy.get(name)).toEqual(["'self'"])
+    }
+  })
+
+  it("allows images from the app itself and from the attachment protocol, and from nowhere else (spec 14.4)", () => {
+    expect(policy.get("img-src")).toEqual(["'self'", "napkid://attachments"])
+    // Nothing but images may come from there: no script, style, font, frame, or connection.
+    for (const [name, sources] of policy) {
+      if (name !== "img-src") {
+        expect(sources, name).not.toContain("napkid://attachments")
+      }
     }
   })
 

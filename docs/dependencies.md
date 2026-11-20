@@ -21,6 +21,7 @@ Everything the packaged app contains besides its own code. All of it is bundled 
 | `lucide-react` | renderer | Icons. | ISC |
 | `@dnd-kit/core`, `@dnd-kit/sortable`, `@dnd-kit/utilities` | renderer | Dragging cards with the pointer and the keyboard ([ADR 0012](adr/0012-drag-and-drop.md)). | MIT |
 | `@codemirror/state`, `@codemirror/view`, `@codemirror/commands`, `@codemirror/language`, `@codemirror/lang-markdown`, `@lezer/highlight` | renderer | The Markdown editor: CodeMirror 6, taken as its parts and not as the bundle that also brings search, completion, and linting ([ADR 0015](adr/0015-editor-in-a-shadow-tree.md)). `@lezer/highlight` names the syntax elements that the editor's theme styles. | MIT |
+| `@codemirror/merge` | renderer | The difference between two revisions, read-only, in the editor that is already there ([ADR 0019](adr/0019-difference-view.md)). The spec names it for this. It brings no package that the editor had not brought. | MIT |
 | `react-markdown`, `remark-gfm` | renderer | Rendering a description as GitHub-flavored Markdown. It builds elements and never parses HTML from the text ([ADR 0016](adr/0016-external-links-are-confirmed-in-the-main-process.md)). | MIT |
 
 The four packages after `zustand` are the runtime side of shadcn/ui, which the spec names but which
@@ -28,8 +29,8 @@ is copied source and not a package. The owner approved adding them as components
 
 ### Transitive dependencies
 
-`pnpm deps:licenses` lists all of them. As of 2026-11-20, with the editor and the Markdown renderer:
-213 packages; 208 MIT, 3 ISC, 1 Apache-2.0, 1 0BSD. Most of the growth is the Markdown renderer,
+`pnpm deps:licenses` lists all of them. As of 2026-11-20, with the editor, the Markdown renderer, and
+the difference view: 214 packages; 209 MIT, 3 ISC, 1 Apache-2.0, 1 0BSD. Most of the growth is the Markdown renderer,
 which is built from many small packages of one family (unified, remark, micromark, mdast, hast).
 
 Licenses outside the list of spec section 17 need a note here:
@@ -46,7 +47,7 @@ which are small, finished utilities with no open security reports. `yaml` 2.9.1 
 dnd-kit packages had their last releases in 2023 and 2024: they are finished and widely used, and the
 project's newer work goes into a separate package that is still before 1.0. CodeMirror and the
 unified family behind react-markdown are maintained, with releases in 2026. The audit was run again
-after they were added and reported nothing.
+after they were added, and again after `@codemirror/merge`, and reported nothing.
 
 ## Build-time and development tools
 

@@ -1,4 +1,5 @@
 import {
+  type Attachment,
   type CreateIssueInput,
   CreateIssueInputSchema,
   type DiscardDraftRequest,
@@ -11,22 +12,44 @@ import {
   IssueChangeSchema,
   type IssueDetail,
   type IssueSummary,
+  isValidTitle,
   type MoveTarget,
   MoveTargetSchema,
   ok,
+  type RestoreRevisionRequest,
+  RestoreRevisionRequestSchema,
+  type Revision,
+  type RevisionInfo,
   type SaveDraftRequest,
   SaveDraftRequestSchema,
   type WorkspaceConfig,
   type WorkspaceProblem,
 } from "@napkid/contracts"
 import { CoreError } from "../errors/core-error"
-import { type RevisionEvent, type RevisionSource, readHead, renderRevisionMetadata } from "../history/revisions"
+import {
+  listRevisions,
+  newestRevision,
+  type RevisionEvent,
+  type RevisionSource,
+  readHead,
+  readRevision,
+  renderRevisionMetadata,
+} from "../history/revisions"
+import {
+  attachmentDirectory,
+  attachmentFileName,
+  attachmentReference,
+  inlineImageType,
+  referencedAttachments,
+} from "../issues/attachment-names"
 import { statusProblem } from "../issues/classify"
-import { editIssueFile, type IssueDocument, type IssueEdit, renderNewIssue } from "../issues/issue-file"
+import { editIssueFile, type IssueDocument, type IssueEdit, parseIssueFile, renderNewIssue } from "../issues/issue-file"
 import { parseIssueFileName } from "../issues/issue-id"
 import { type Placement, placeInColumn } from "../issues/placement"
+import { normalizeRegionContent } from "../markdown/body"
 import { rankBetween } from "../issues/rank"
 import { type FileSystem, FileSystemError, isFileSystemError, toCoreError } from "../persistence/file-system"
+import { writeFileDurable } from "../persistence/durable-write"
 import { contentHash } from "../persistence/hash"
 import {
   applyJournal,
@@ -37,6 +60,7 @@ import {
   runTransaction,
   TransactionConflict,
 } from "../persistence/transaction"
+import { attachmentNames, takenAttachmentNames, withAttachmentWarning } from "./attachments"
 import { readDrafts, removeDraft, writeDraft } from "./drafts"
 import type { Environment } from "./environment"
 import { LOCK_REFRESH_INTERVAL_MS, type WorkspaceLock } from "./lock"
@@ -58,6 +82,8 @@ export type WorkspaceEvent =
   | { readonly type: "issue-added" | "issue-changed"; readonly id: number; readonly version: string }
   | { readonly type: "issue-removed"; readonly id: number }
   | { readonly type: "problems-changed" }
+  /** A file was added to or removed from the attachments of an issue. The issue file did not change. */
+  | { readonly type: "attachments-changed"; readonly id: number }
   /** The session stopped writing for good; the workspace has to be opened again. */
   | { readonly type: "closed"; readonly code: "WORKSPACE_LOCK_LOST" | "WORKSPACE_RECOVERY_REQUIRED" }
 
@@ -87,6 +113,27 @@ export interface WorkspaceSession {
    * has nothing to recover and is removed here.
    */
   listDrafts(): Promise<IpcResult<EmergencyDraft[]>>
+  /** The revisions of an active issue, oldest first, from their metadata (spec 9.4). Reads no snapshot. */
+  listRevisions(id: number): Promise<IpcResult<RevisionInfo[]>>
+  /** One revision with its snapshot, the hash of which is verified (spec 9.2). */
+  getRevision(id: number, revision: number): Promise<IpcResult<Revision>>
+  /** Sets the issue back to what a revision holds, as a new revision (spec 9.6). */
+  restoreRevision(request: RestoreRevisionRequest): Promise<IpcResult<IssueDetail>>
+  /** The files in the attachment directory of an active issue, by name (spec 8.6). */
+  listAttachments(id: number): Promise<IpcResult<Attachment[]>>
+  /**
+   * Adds a file to the attachments of an issue under a name that is safe everywhere and not taken. No
+   * existing attachment is ever replaced. The issue file is not touched: the reference is the user's
+   * to save.
+   */
+  importAttachment(
+    id: number,
+    file: { readonly name: string; readonly data: Uint8Array },
+  ): Promise<IpcResult<Attachment>>
+  /** Removes an attachment file. This cannot be undone: attachments have no history. */
+  deleteAttachment(id: number, name: string): Promise<IpcResult<null>>
+  /** The content of an attachment that is shown inline, for the preview (spec 14.4). */
+  readAttachment(id: number, name: string): Promise<IpcResult<{ data: Uint8Array; contentType: string }>>
   /** Keeps unsaved text against a crash. Changes no issue file and creates no revision. */
   saveDraft(request: SaveDraftRequest): Promise<IpcResult<null>>
   discardDraft(request: DiscardDraftRequest): Promise<IpcResult<null>>
@@ -110,6 +157,8 @@ export interface SessionParts {
 
 /** Hints from the watcher are collected for this long before the root is looked at (spec 11.2). */
 export const WATCH_DEBOUNCE_MS = 200
+
+type FieldChange = Extract<IssueChange, { seen: unknown }>
 
 const FIELD_NAMES = {
   "set-title": "title",
@@ -154,6 +203,8 @@ export function createSession(parts: SessionParts): WorkspaceSession {
   let closed = false
   let tail: Promise<unknown> = Promise.resolve()
   let cancelReconcile: (() => void) | null = null
+  /** The names in the attachment directory of the issues that were read in this session. */
+  const attachmentCache = new Map<number, ReadonlySet<string>>()
   const listeners = new Set<(event: WorkspaceEvent) => void>()
 
   function emit(event: WorkspaceEvent): void {
@@ -228,6 +279,12 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     return withDuplicateRanks([...columnOf(summary.status, summary.id), summary]).at(-1) as IssueSummary
   }
 
+  /** The summary of a document, with the Warning for attachments that its text names and the folder lacks. */
+  function summaryOf(document: IssueDocument, mtimeMs: number): IssueSummary {
+    const names = attachmentCache.get(document.fields.id) ?? new Set<string>()
+    return withAttachmentWarning(summarize(document, mtimeMs, config), referencedAttachments(document), names)
+  }
+
   function forgetProblems(path: string): void {
     if (problems.some((entry) => entry.path === path)) {
       problems = problems.filter((entry) => entry.path !== path)
@@ -254,6 +311,7 @@ export function createSession(parts: SessionParts): WorkspaceSession {
       if (statusProblem(reading.document.fields, config) === null) {
         forgetProblems(path)
       }
+      attachmentCache.set(id, await attachmentNames(fs, id))
       return reading
     }
     if (index.delete(id)) {
@@ -273,11 +331,17 @@ export function createSession(parts: SessionParts): WorkspaceSession {
   }
 
   function remember(document: IssueDocument, mtimeMs: number): IssueDetail {
-    const summary = summarize(document, mtimeMs, config)
+    const summary = summaryOf(document, mtimeMs)
     const before = index.get(summary.id)
     // The time on disk is not known here, so the next reconciliation reads the file once more and
     // finds the content it already has (spec 11.4).
-    index.set(summary.id, { summary, size: document.bytes.byteLength, mtimeMs: Number.NaN, checkedAt: 0 })
+    index.set(summary.id, {
+      summary,
+      size: document.bytes.byteLength,
+      mtimeMs: Number.NaN,
+      checkedAt: 0,
+      references: referencedAttachments(document),
+    })
     if (before === undefined) {
       emit({ type: "issue-added", id: summary.id, version: summary.version })
     } else if (before.summary.version !== summary.version) {
@@ -491,6 +555,27 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     return { completedAt: formatTimestamp(environment.now()) }
   }
 
+  /**
+   * The text an update had before it was deleted: from the newest revision in which it is not deleted
+   * (spec 8.5). `null` when no revision holds it.
+   */
+  async function textBeforeDeletion(id: number, updateId: string): Promise<string | null> {
+    for (let revision = await newestRevision(fs, id); revision >= 1; revision -= 1) {
+      const bytes = await fs.readFile(revisionPaths(id, revision).snapshot).catch((error: unknown) => {
+        if (isFileSystemError(error, "not-found")) {
+          return null
+        }
+        throw error
+      })
+      const parsed = bytes === null ? null : parseIssueFile(bytes)
+      const update = parsed?.ok === true ? parsed.document.body.updates.find((other) => other.id === updateId) : null
+      if (update != null && update.deletedAt === null) {
+        return update.text
+      }
+    }
+    return null
+  }
+
   async function change(
     id: number,
     input: IssueChange,
@@ -505,7 +590,7 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     const current = await load(id, options)
     const { document, mtimeMs } = current
     const { fields } = document
-    const detail = (): IssueDetail => describeIssue(document, decorated(summarize(document, mtimeMs, config)))
+    const detail = (): IssueDetail => describeIssue(document, decorated(summaryOf(document, mtimeMs)))
     let edit: Draft = {}
     let placement: Placement | null = null
     const events: RevisionEvent[] = []
@@ -520,8 +605,56 @@ export function createSession(parts: SessionParts): WorkspaceSession {
       }
       edit.description = request.text
       events.push({ type: "description_changed" })
+    } else if (request.type === "add-update") {
+      if (normalizeRegionContent(request.text) === "") {
+        invalid("An update needs some text.")
+      }
+      const updateId = environment.randomId()
+      edit.update = { kind: "add", id: updateId, at: formatTimestamp(environment.now()), text: request.text }
+      events.push({ type: "update_added", update_id: updateId })
+    } else if (
+      request.type === "edit-update" ||
+      request.type === "delete-update" ||
+      request.type === "restore-update"
+    ) {
+      const found = document.body.updates.find((update) => update.id === request.updateId)
+      // Gone, or not the text the user saw: both are a conflict (spec 8.1).
+      if (found === undefined || found.hash !== request.seenHash) {
+        conflict(id, detail(), "An update")
+      }
+      const now = formatTimestamp(environment.now())
+      if (request.type === "edit-update") {
+        if (found.deletedAt !== null) {
+          invalid("A deleted update cannot be edited. Restore it first.")
+        }
+        const text = normalizeRegionContent(request.text)
+        if (text === "") {
+          invalid("An update needs some text. To remove it, delete it.")
+        }
+        if (text === found.text) {
+          return detail()
+        }
+        edit.update = { kind: "edit", id: found.id, text, editedAt: now }
+        events.push({ type: "update_edited", update_id: found.id })
+      } else if (request.type === "delete-update") {
+        if (found.deletedAt !== null) {
+          return detail()
+        }
+        edit.update = { kind: "delete", id: found.id, deletedAt: now }
+        events.push({ type: "update_deleted", update_id: found.id })
+      } else {
+        if (found.deletedAt === null) {
+          return detail()
+        }
+        const text = await textBeforeDeletion(id, found.id)
+        if (text === null) {
+          invalid("The text of this update is not in the history of the issue, so it cannot be restored.")
+        }
+        edit.update = { kind: "restore", id: found.id, text }
+        events.push({ type: "update_restored", update_id: found.id })
+      }
     } else {
-      const values: Record<Exclude<IssueChange["type"], "set-description">, string | readonly string[] | null> = {
+      const values: Record<FieldChange["type"], string | readonly string[] | null> = {
         "set-title": fields.title,
         "set-status": fields.status,
         "set-priority": fields.priority,
@@ -580,22 +713,144 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     } catch (error) {
       if (error instanceof CoreError && error.code === "ISSUE_CONFLICT") {
         const fresh = await load(id, options)
-        conflict(
-          id,
-          describeIssue(fresh.document, decorated(summarize(fresh.document, fresh.mtimeMs, config))),
-          "The file",
-        )
+        conflict(id, describeIssue(fresh.document, decorated(summaryOf(fresh.document, fresh.mtimeMs))), "The file")
       }
       throw error
     }
-    if (request.type === "set-description") {
-      // The text is saved now, so its emergency draft has done its job (spec 10.7). If the removal fails
-      // the draft is found to hold nothing new the next time the drafts are listed.
-      await removeDraft(fs, id, "description").catch((error: unknown) => {
-        environment.log("warn", `The draft of issue ${id} could not be removed: ${String(error)}`)
+    // The text is saved now, so its emergency draft has done its job (spec 10.7). If the removal fails
+    // the draft is found to hold nothing new the next time the drafts are listed.
+    const saved: DiscardDraftRequest | null =
+      request.type === "set-description"
+        ? { issueId: id, type: "description" }
+        : request.type === "add-update"
+          ? { issueId: id, type: "update", updateId: null }
+          : request.type === "edit-update" || request.type === "delete-update"
+            ? { issueId: id, type: "update", updateId: request.updateId }
+            : null
+    if (saved !== null) {
+      await removeDraft(fs, saved).catch((error: unknown) => {
+        environment.log("warn", `A draft of issue ${id} could not be removed: ${String(error)}`)
       })
     }
-    return describeIssue(next, decorated(summarize(next, environment.now(), config)))
+    return describeIssue(next, decorated(summaryOf(next, environment.now())))
+  }
+
+  async function revisionsOf(id: number): Promise<RevisionInfo[]> {
+    await load(id)
+    return (await listRevisions(fs, id)).map(({ contentHash: _hash, ...info }) => info)
+  }
+
+  async function revision(id: number, number: number): Promise<Revision> {
+    await load(id)
+    const found = await readRevision(fs, id, number)
+    if (found === null) {
+      invalid(`Issue ${id} has no revision ${number}.`)
+    }
+    const { contentHash: _hash, ...info } = found.record
+    const parsed = parseIssueFile(found.bytes)
+    return {
+      ...info,
+      // A snapshot that is not valid UTF-8 is still shown, as far as it can be read.
+      markdown: new TextDecoder().decode(found.bytes),
+      issue: parsed.ok
+        ? {
+            title: parsed.document.fields.title,
+            status: parsed.document.fields.status,
+            priority: parsed.document.fields.priority,
+            dueDate: parsed.document.fields.dueDate,
+            tags: [...parsed.document.fields.tags],
+            description: parsed.document.body.description.text,
+            updates: describeIssue(parsed.document, summarize(parsed.document, 0, config)).updates,
+          }
+        : null,
+    }
+  }
+
+  async function restore(input: RestoreRevisionRequest): Promise<IssueDetail> {
+    const parsedRequest = RestoreRevisionRequestSchema.safeParse(input)
+    if (!parsedRequest.success) {
+      invalid(parsedRequest.error.issues[0]?.message ?? "The request is not valid.")
+    }
+    const request = parsedRequest.data
+    const { id } = request
+    assertWritable()
+    const current = await load(id)
+    const { document, mtimeMs } = current
+    const { fields } = document
+    const detail = (): IssueDetail => describeIssue(document, decorated(summaryOf(document, mtimeMs)))
+    // The user decided on the issue as they saw it. If it is another one now, they decide again (INV-1).
+    if (document.version !== request.seenVersion) {
+      conflict(id, detail(), "The issue")
+    }
+    const found = await readRevision(fs, id, request.revision)
+    if (found === null) {
+      invalid(`Issue ${id} has no revision ${request.revision}.`)
+    }
+    if (found.record.damaged) {
+      invalid(`Revision ${request.revision} is damaged: its content is not what was recorded. It is not restored.`)
+    }
+    const snapshot = parseIssueFile(found.bytes)
+    if (!snapshot.ok) {
+      invalid(`Revision ${request.revision} cannot be read as an issue. ${snapshot.problem.message}`)
+    }
+    const then = snapshot.document.fields
+    const off = (field: "priority" | "due_date" | "tags"): boolean => config.fields[field].mode === "off"
+
+    const status = request.status ?? then.status
+    if (categoryOf(status) === undefined) {
+      throw new CoreError(
+        "VALIDATION_ERROR",
+        `The status "${status}" of that revision is not a status of this workspace. Choose one to restore with.`,
+        { details: { field: "status", value: status } },
+      )
+    }
+    const priority = request.priority !== undefined ? request.priority : then.priority
+    if (!off("priority") && priority !== null && !config.priorities.options.some((option) => option.id === priority)) {
+      throw new CoreError(
+        "VALIDATION_ERROR",
+        `The priority "${priority}" of that revision is not a priority of this workspace. Choose one, or none.`,
+        { details: { field: "priority", value: priority } },
+      )
+    }
+
+    let placement: Placement | null = null
+    // What a restore brings back (spec 9.6). A field that is switched off is left as it is.
+    const edit: Draft = {
+      ...(isValidTitle(then.title) ? { title: then.title } : {}),
+      ...(off("priority") ? {} : { priority }),
+      ...(off("due_date") ? {} : { dueDate: then.dueDate }),
+      ...(off("tags") ? {} : { tags: then.tags }),
+      description: snapshot.document.body.description.text,
+      updatesFrom: snapshot.document,
+    }
+    // Nothing differs: nothing to write, and no revision (spec 8.1).
+    const probe = editIssueFile(document, status === fields.status ? edit : { ...edit, status })
+    if (probe.ok && !probe.changed) {
+      return detail()
+    }
+    if (status !== fields.status) {
+      // Like every change of status: to the top of the column, with the completion time that goes with it.
+      placement = placeInColumn(columnOf(status, id), 0)
+      Object.assign(edit, { status, rank: placement.rank, ...completionFor(document, status) })
+    } else if (isMissing(document, "rank")) {
+      const column = columnOf(fields.status, id)
+      const rank = rankBetween(null, column.find((issue) => issue.rank !== null)?.rank ?? null)
+      placement = rank === null ? placeInColumn(column, 0) : { rank, others: new Map() }
+      edit.rank = placement.rank
+    }
+    const next = edited(document, completed(document, mtimeMs, edit, true))
+    const events: RevisionEvent[] = [{ type: "revision_restored", revision: request.revision }]
+    const rewrites = [{ id, current, next, events }, ...(await rankRewrites(placement?.others ?? new Map()))]
+    try {
+      await commitRewrites(`Restore revision ${request.revision} of issue ${id}`, rewrites)
+    } catch (error) {
+      if (error instanceof CoreError && error.code === "ISSUE_CONFLICT") {
+        const fresh = await load(id)
+        conflict(id, describeIssue(fresh.document, decorated(summaryOf(fresh.document, fresh.mtimeMs))), "The file")
+      }
+      throw error
+    }
+    return describeIssue(next, decorated(summaryOf(next, environment.now())))
   }
 
   async function move(id: number, input: MoveTarget): Promise<IssueSummary> {
@@ -608,7 +863,7 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     const current = await load(id)
     const { document, mtimeMs } = current
     const { fields } = document
-    const here = (): IssueSummary => decorated(summarize(document, mtimeMs, config))
+    const here = (): IssueSummary => decorated(summaryOf(document, mtimeMs))
     if (fields.status !== target.seen.status || fields.rank !== target.seen.rank) {
       conflict(id, describeIssue(document, here()), "The position")
     }
@@ -633,7 +888,7 @@ export function createSession(parts: SessionParts): WorkspaceSession {
 
     if (target.status === fields.status) {
       // Dropped where it already is: nothing to write (spec 8.1).
-      const own = [...column, summarize(document, mtimeMs, config)].sort(compareIssues)
+      const own = [...column, summaryOf(document, mtimeMs)].sort(compareIssues)
       if (own.findIndex((issue) => issue.id === id) === position) {
         return here()
       }
@@ -651,7 +906,7 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     const moved = edited(document, completed(document, mtimeMs, edit, !sameColumn))
     const rewrites = [{ id, current, next: moved, events }, ...(await rankRewrites(placement.others))]
     await commitRewrites(`Move issue ${id}`, rewrites)
-    return decorated(summarize(moved, environment.now(), config))
+    return decorated(summaryOf(moved, environment.now()))
   }
 
   async function create(input: CreateIssueInput): Promise<IssueDetail> {
@@ -741,6 +996,9 @@ export function createSession(parts: SessionParts): WorkspaceSession {
         emit({ type: "issue-added", id, version })
       } else if (before.summary.version !== version) {
         emit({ type: "issue-changed", id, version })
+      } else if (missingAttachments(before.summary) !== missingAttachments(entry.summary)) {
+        // The issue file is the same, but a file it refers to came or went.
+        emit({ type: "attachments-changed", id })
       }
     }
     for (const id of [...index.keys()]) {
@@ -758,6 +1016,80 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     return null
   }
 
+  function describeAttachment(id: number, name: string, size: number, references: readonly string[]): Attachment {
+    return {
+      name,
+      size,
+      image: inlineImageType(name) !== null,
+      referenced: references.includes(name),
+      reference: attachmentReference(id, name),
+    }
+  }
+
+  async function attachments(id: number): Promise<Attachment[]> {
+    const { document } = await load(id)
+    const references = referencedAttachments(document)
+    const listed: Attachment[] = []
+    for (const name of [...(attachmentCache.get(id) ?? [])].sort((a, b) => a.localeCompare(b))) {
+      const stat = await fs.stat(`${attachmentDirectory(id)}/${name}`)
+      if (stat?.kind === "file") {
+        listed.push(describeAttachment(id, name, stat.size, references))
+      }
+    }
+    return listed
+  }
+
+  /** What an issue says about attachments its text names and its folder lacks. */
+  const missingAttachments = (summary: IssueSummary): string =>
+    summary.warnings.find((warning) => warning.code === "attachment-missing")?.message ?? ""
+
+  /** After the attachment directory changed: the Warning of the issue is judged again and everyone is told. */
+  async function attachmentsChanged(id: number): Promise<void> {
+    const { document, mtimeMs } = await load(id)
+    const entry = index.get(id)
+    if (entry !== undefined) {
+      index.set(id, { ...entry, summary: decorated(summaryOf(document, mtimeMs)) })
+    }
+    emit({ type: "attachments-changed", id })
+  }
+
+  async function importAttachment(id: number, file: { name: string; data: Uint8Array }): Promise<Attachment> {
+    assertWritable()
+    const { document } = await load(id)
+    const directory = attachmentDirectory(id)
+    const name = attachmentFileName(file.name, await takenAttachmentNames(fs, id))
+    const target = `${directory}/${name}`
+    await fs.makeDir(directory)
+    // The name was chosen against what is there. Anything that appeared since is not replaced.
+    if ((await fs.stat(target)) !== null) {
+      throw new CoreError("FILE_BUSY", `"${target}" appeared while the file was being added. Nothing was replaced.`)
+    }
+    await writeFileDurable(fs, target, file.data, { token: environment.randomId() })
+    await attachmentsChanged(id)
+    return describeAttachment(id, name, file.data.byteLength, referencedAttachments(document))
+  }
+
+  async function deleteAttachment(id: number, name: string): Promise<null> {
+    assertWritable()
+    await load(id)
+    // Only a file that the listing shows can be named: never a path, a folder, or a link.
+    if (!(attachmentCache.get(id)?.has(name) ?? false)) {
+      throw new CoreError("VALIDATION_ERROR", `Issue ${id} has no attachment "${name}".`)
+    }
+    await fs.remove(`${attachmentDirectory(id)}/${name}`)
+    await attachmentsChanged(id)
+    return null
+  }
+
+  async function readAttachment(id: number, name: string): Promise<{ data: Uint8Array; contentType: string }> {
+    const contentType = inlineImageType(name)
+    await load(id)
+    if (contentType === null || !(attachmentCache.get(id)?.has(name) ?? false)) {
+      throw new CoreError("VALIDATION_ERROR", `Issue ${id} has no attachment "${name}" that can be shown.`)
+    }
+    return { data: await fs.readFile(`${attachmentDirectory(id)}/${name}`), contentType }
+  }
+
   async function drafts(): Promise<EmergencyDraft[]> {
     const kept: EmergencyDraft[] = []
     for (const draft of await readDrafts(fs, environment.log)) {
@@ -765,9 +1097,20 @@ export function createSession(parts: SessionParts): WorkspaceSession {
         allowUnknownStatus: true,
       })
       // A crash between a save and the removal of its draft leaves a draft with the saved text.
-      const same = reading.kind === "issue" ? editIssueFile(reading.document, { description: draft.text }) : null
-      if (same?.ok === true && !same.changed) {
-        await removeDraft(fs, draft.issueId, draft.type)
+      let nothingNew = false
+      if (reading.kind === "issue" && draft.type === "description") {
+        const same = editIssueFile(reading.document, { description: draft.text })
+        nothingNew = same.ok && !same.changed
+      } else if (reading.kind === "issue" && draft.type === "update") {
+        const text = normalizeRegionContent(draft.text)
+        const updates = reading.document.body.updates
+        // For an update that was being written: it is saved if an update with exactly its text exists.
+        nothingNew = updates.some(
+          (update) => (draft.updateId === null || update.id === draft.updateId) && update.text === text,
+        )
+      }
+      if (nothingNew) {
+        await removeDraft(fs, draft)
       } else {
         kept.push(draft)
       }
@@ -795,7 +1138,7 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     if (!parsedRequest.success) {
       invalid(parsedRequest.error.issues[0]?.message ?? "The request is not valid.")
     }
-    await removeDraft(fs, parsedRequest.data.issueId, parsedRequest.data.type)
+    await removeDraft(fs, parsedRequest.data)
     return null
   }
 
@@ -887,6 +1230,13 @@ export function createSession(parts: SessionParts): WorkspaceSession {
         return change(id, request, { allowUnknownStatus: true })
       }),
     refresh: () => enqueue(reconcile),
+    listRevisions: (id) => enqueue(() => revisionsOf(id)),
+    getRevision: (id, number) => enqueue(() => revision(id, number)),
+    restoreRevision: (request) => enqueue(() => restore(request)),
+    listAttachments: (id) => enqueue(() => attachments(id)),
+    importAttachment: (id, file) => enqueue(() => importAttachment(id, file)),
+    deleteAttachment: (id, name) => enqueue(() => deleteAttachment(id, name)),
+    readAttachment: (id, name) => enqueue(() => readAttachment(id, name)),
     listDrafts: () => enqueue(drafts),
     saveDraft: (request) => enqueue(() => saveDraft(request)),
     discardDraft: (request) => enqueue(() => discardDraft(request)),

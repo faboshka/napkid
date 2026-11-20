@@ -1,5 +1,7 @@
 import { z } from "zod"
+import { AttachmentRequestSchema, AttachmentSchema, ImportAttachmentsRequestSchema } from "./attachments"
 import { HashSchema, IssueIdSchema, TimestampSchema } from "./fields"
+import { GetRevisionRequestSchema, RestoreRevisionRequestSchema, RevisionInfoSchema, RevisionSchema } from "./history"
 import type { IpcCall } from "./ipc/call"
 import { IPC_CHANNELS } from "./ipc/channels"
 import {
@@ -135,6 +137,45 @@ export const issueCalls = {
     channel: IPC_CHANNELS.issuesCopyPath,
     request: z.strictObject({ id: IssueIdSchema }),
     response: Nothing,
+  },
+} as const satisfies Record<string, IpcCall<unknown, unknown>>
+
+const IssueRequestSchema = z.strictObject({ id: IssueIdSchema })
+
+/** Attachments (spec 8.6). Files are named by issue and file name; a path never crosses to the page. */
+export const attachmentCalls = {
+  list: { channel: IPC_CHANNELS.attachmentsList, request: IssueRequestSchema, response: z.array(AttachmentSchema) },
+  /** Shows the system's file dialog and imports what the user picks. Empty when the dialog is cancelled. */
+  choose: {
+    channel: IPC_CHANNELS.attachmentsChoose,
+    request: IssueRequestSchema,
+    response: z.array(AttachmentSchema),
+  },
+  import: {
+    channel: IPC_CHANNELS.attachmentsImport,
+    request: ImportAttachmentsRequestSchema,
+    response: z.array(AttachmentSchema),
+  },
+  delete: { channel: IPC_CHANNELS.attachmentsDelete, request: AttachmentRequestSchema, response: Nothing },
+  reveal: { channel: IPC_CHANNELS.attachmentsReveal, request: AttachmentRequestSchema, response: Nothing },
+} as const satisfies Record<string, IpcCall<unknown, unknown>>
+
+/** History (spec 9). */
+export const historyCalls = {
+  listRevisions: {
+    channel: IPC_CHANNELS.historyListRevisions,
+    request: IssueRequestSchema,
+    response: z.array(RevisionInfoSchema),
+  },
+  getRevision: {
+    channel: IPC_CHANNELS.historyGetRevision,
+    request: GetRevisionRequestSchema,
+    response: RevisionSchema,
+  },
+  restoreRevision: {
+    channel: IPC_CHANNELS.historyRestoreRevision,
+    request: RestoreRevisionRequestSchema,
+    response: IssueDetailSchema,
   },
 } as const satisfies Record<string, IpcCall<unknown, unknown>>
 

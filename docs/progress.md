@@ -10,8 +10,8 @@ criteria are defined in [spec section 21](spec.md#21-development-phases).
 | 0 | Foundation | Built and verified on macOS; merged. |
 | 1 | Storage core (no UI) | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 2 | Board | Done. Merged; every job green on Windows, macOS, and Linux. |
-| 3 | Editing and navigation | Built and verified on macOS. Windows and Linux unverified until the workflows have run. |
-| 4 | Updates, attachments, history | Not started |
+| 3 | Editing and navigation | Done. Merged; every job green on Windows, macOS, and Linux. |
+| 4 | Updates, attachments, history | Built and verified on macOS. Committed and pushed; what CI showed is not recorded yet. |
 | 5 | Archive and trash | Not started |
 | 6 | Configuration | Not started |
 | 7 | Hardening and release | Not started |
@@ -268,17 +268,8 @@ coverage floors on Linux. `e2e` failed on all three systems, in one test each an
 different reasons, all in the tests and none in the app: a key press that no keyboard sends (Linux),
 a restart right after a kill (Windows), and a limit of five seconds for the first write of a run
 (macOS). They are described in [the findings note](notes/2026-11-20-phase-3-findings.md) and fixed.
-
-### To confirm after the next push
-
-1. `static` is green, with the secret scan over the new commits.
-2. `test` is green on Windows, macOS, and Linux. New there: the draft test on a real directory (a
-   draft is renamed over an existing one), and the component tests with CodeMirror in the test DOM.
-3. On Linux, the coverage step passes with the new floor for the renderer.
-4. `e2e` is green on Windows, macOS, and Linux. New there: `issue.spec.ts`. Two of its tests do
-   something the earlier ones did not: one ends the app with a kill signal and starts it again on
-   the same profile, one closes the window from the main process and answers the question.
-5. `required` is green after them.
+After the fixes every job was green on all three systems, `required` included, as the owner
+confirmed.
 
 ### To try by hand on Windows
 
@@ -303,12 +294,110 @@ a restart right after a kill (Windows), and a limit of five seconds for the firs
 9. More actions in the issue view: Reveal in file manager opens Explorer with the file selected;
    Copy file path puts a path with backslashes on the clipboard.
 
+## Phase 4 - Updates, attachments, history
+
+From spec sections 6.4, 8.1, 8.5, 8.6, 9, 10.7, 12.5, 14.4, and 21.
+
+### Milestones
+
+| No. | Milestone | State |
+|---|---|---|
+| 4.1 | Core: updates. Add, edit, delete, restore as changes of an issue (spec 8.5), with the conflict rule of spec 8.1 and one revision each | Done |
+| 4.2 | Core: history. List revisions from their metadata, read one with its hash verified, restore one (spec 9.2, 9.6) | Done |
+| 4.3 | Core: attachments. File name rules, import without overwriting, list with "referenced", delete, the Warning for a missing file (spec 8.6, 6.8) | Done |
+| 4.4 | Core: emergency drafts for updates (spec 10.7) | Done |
+| 4.5 | Spike P8: the attachment protocol under the content policy. Contracts, IPC, and main process for attachments and history | Done ([ADR 0018](adr/0018-attachments-protocol-and-import.md)) |
+| 4.6 | Interface: updates in the issue view, with drafts, conflicts, and tombstones | Done |
+| 4.7 | Interface: attachments. File dialog, drop, paste, the list, images and links in the preview | Done |
+| 4.8 | Spike P7: the difference view. Interface: Activity, Versions, preview, difference, Restore | Done ([ADR 0019](adr/0019-difference-view.md)) |
+| 4.9 | Component and end-to-end tests; crash-point enumeration for the new changes; deliberate defects | Done on macOS; Windows and Linux not run |
+| 4.10 | Docs, ADRs 0018 to 0020, findings note | Done |
+
+### Acceptance criteria
+
+| Criterion (spec section 21) | State |
+|---|---|
+| Updates stay oldest first | Verified end to end on macOS, on screen and in the file, and in the core's tests. A new update is added at the end of the updates region. |
+| Edits and deletions are visible in the Markdown | Verified end to end: the file is read after each step for `edited_at` and `(edited)`, and for `deleted_at`, `(deleted)`, and the tombstone text, with the ID and the time of the update unchanged. |
+| Deleted content is recoverable | Verified end to end: after the deletion the text is in no place but one snapshot of the history, and Restore brings it back from there. In the core, a crash at every step of that restore leaves the old or the new state. |
+| Attachment references are relative and portable | Verified end to end: the file holds `attachments/000001/...` with forward slashes and percent-encoding, no path of the workspace or of the source, and no address of the app. On a real directory: names are made safe for every system, and a name that differs only in case does not replace a file. Not verified: a workspace carried from one operating system to another (scenario L). |
+| Restoring a revision adds a revision | Verified end to end: six revisions after five, every earlier file of the history unchanged byte for byte, and the new one records `revision_restored` with the revision it came from. |
+| Missing attachments produce a Warning | Verified end to end: after the file is deleted in the app, for a hand-written issue when the workspace is opened, and gone again after the file is put back and the workspace refreshed. In the core also after a restore that brings a reference back. |
+
+### Spikes settled
+
+| ID | Outcome |
+|---|---|
+| P7 | [ADR 0019](adr/0019-difference-view.md). Accepted. |
+| P8 | [ADR 0018](adr/0018-attachments-protocol-and-import.md). Accepted. |
+
+Findings: [notes/2026-11-20-phase-4-findings.md](notes/2026-11-20-phase-4-findings.md).
+
+### What was run, on macOS, on 2026-11-20
+
+| Check | Result |
+|---|---|
+| `pnpm check` | Passed: format, lint, docs check, 10 type-check projects, 2138 tests. The 2 tests that need the Windows sharing rules skip themselves here. |
+| `pnpm test:coverage` | Passed its floors. Measured, in lines: contracts 100%; the directories of the core between 96% and 100%; the issue view 98%, the stores 97%. |
+| `pnpm test:e2e` | 35 tests, 10 of them new. Seven complete runs, six passed. The one failure was a check in this phase's history test that depended on two saves falling into different seconds. It was corrected; the three new files then passed five times in a row, and the four complete runs after that passed. |
+| `pnpm package`, `pnpm smoke:packaged` | Passed for the Apple silicon build. The Intel build is made and was not started. |
+| gitleaks over the history and over a copy of the working tree | Nothing found. |
+| `pnpm deps:audit` | No known vulnerabilities. |
+| Deliberate defects | 41 put into the new code, one at a time; a test failed for each. |
+
+### Decisions beyond the spikes
+
+[ADR 0020](adr/0020-updates-and-restoring-a-revision.md): what the spec left open for updates and
+for restoring a revision. It was built without an answer from the owner, who confirmed it on
+2026-11-21. The single points are under [Open questions](#open-questions).
+
+### CI
+
+The phase is committed and pushed. What the run showed is not known here yet.
+
+### To confirm after the push
+
+1. `static`: the secret scan passes over the new tests and fixtures.
+2. `test` on Windows: the tests of attachments on a real directory. They make files with names that
+   Windows does not allow or reserves, put a junction in place of an attachment folder, and skip the
+   part with a link to a file when the account may not create one.
+3. `test` on Linux: the coverage floors, and the same tests on a file system that tells `Shot.png`
+   and `shot.png` apart.
+4. `e2e` on Windows and Linux: `attachments.spec.ts` (files handed to the page through a file input
+   of the test, a file of 100 MB that takes no room, paths compared with the separators of the
+   system), `updates.spec.ts` (a restart right after a kill), and `history.spec.ts`.
+5. `required` is green.
+
+### To try by hand on Windows
+
+1. Updates: add two, edit one, delete one, restore it. Look at the file in an editor after each
+   step. Type an update, wait three seconds, end napkid from the Task Manager, start it again: the
+   update is offered under "Recovered drafts".
+2. Attach a file with Add files. Then drag a file from Explorer onto the issue. Then copy an image
+   file in Explorer and paste it into the description, and take a screenshot (Win+Shift+S) and paste
+   that: the first keeps its name, the second is named `pasted-...png`. Each time a reference appears
+   where the cursor is.
+3. Attach two files with the same name from different folders, and one whose name differs only in
+   case: none replaces another.
+4. Save, and look at the image in the preview. Click a link to a file that is not an image: Explorer
+   opens with the file selected. The same from the button in the list.
+5. Delete an attachment that the text still refers to: the preview says the file is missing, and the
+   card and the issue view show a Warning. Put a file with that name back by hand and press Refresh:
+   both are gone.
+6. If you have a file above 100 MB: attach it, answer Skip, then attach it again and answer Attach.
+   Note how long it takes and whether the window stays responsive.
+7. History: open it, read the Activity, switch to Versions, pick a revision, look at Preview and
+   Difference, in the light and in the dark theme. Restore an old revision: the issue changes, and
+   the list has one revision more.
+8. Change the text of a snapshot in `.napkid\history\000001\` by hand and pick that revision: it is
+   marked as damaged and cannot be restored.
+
 ## Outside the phases
 
 | Change | State |
 |---|---|
 | One required check for the `ci` workflow ([ci.md](ci.md#the-required-check)) | Merged. Its script was run locally against sample results: it passes only when every needed job passed. |
-| The packaged smoke test knows the groups of the preload API | Fixed in Phase 3. It still expected the single group of Phase 0 and had been failing since Phase 2 without being run. It passes on macOS now. |
+| The packaged smoke test knows the groups of the preload API | Fixed in Phase 3. It still expected the single group of Phase 0 and had been failing since Phase 2 without being run. It passes on macOS, with the two groups of Phase 4 added. |
 
 Still to do on GitHub, unless it is done: in the branch rule for `main`, require the status check
 `required` and take the single jobs off the list.
@@ -322,12 +411,14 @@ Nothing is stubbed: what exists is complete for what it claims to do.
 
 Board and workspaces:
 
-- The issue view has the title, the status, the fields, and the description. Updates, attachments,
-  and history are Phase 4; Archive and Move to trash in its menu are Phase 5.
-- No image is shown in a description, and a relative link is not opened: both wait for attachments
-  (Phase 4).
-- The compare view of a conflict shows the two versions side by side as text. A difference view comes
-  with the history (Phase 4, P7).
+- Archive and Move to trash in the menu of the issue view are Phase 5.
+- A relative link that is not an attachment of the issue, such as a link to another issue file, is
+  not opened (spec 8.6).
+- The compare view of a conflict shows the two versions side by side as text. It does not use the
+  difference view of the history.
+- The attachment folder is not watched: a file that another program adds or removes shows when the
+  issue is read again or the workspace is refreshed. There is no progress display while a large file
+  is attached.
 - The Problems view has Retry and Choose status. Open in editor and Reveal in file manager, and the
   complete recovery screen with the affected paths, are Phase 7. The dialog for an interrupted change
   offers Try again and setting the change aside.
@@ -340,11 +431,11 @@ Board and workspaces:
 
 Storage core:
 
-- Updates, attachments, lifecycle, configuration changes: Phases 4 to 6. The journal already has
-  the `move` and `remove` steps they need, tested at its own level.
-- Emergency drafts exist for descriptions only. Drafts of updates come with updates (Phase 4).
-- The filesystem interface has no `copyFile` yet (attachments, Phase 4).
-- Revisions are written and the newest one is read; listing, verifying, and restoring them is Phase 4.
+- Lifecycle and configuration changes: Phases 5 and 6. The journal already has the `move` and
+  `remove` steps they need, tested at its own level. The attachment folder does not move with an
+  issue yet, because nothing moves an issue yet.
+- The events `archived`, `unarchived`, `trashed`, and `restored_from_trash` of spec 9.2 are not
+  written yet. A revision that carries one is shown with the name of the event.
 
 App shell:
 
@@ -355,14 +446,9 @@ App shell:
 
 ## Open questions
 
-For the owner. None blocks Phase 4; both are asked when it starts.
-
-1. Q10 of the [reference project review](notes/2026-11-12-reference-project-review.md#not-covered-by-the-spec-questions-for-the-owner):
-   what deleting an update that was edited keeps, and whether a deleted update can be edited.
-2. Q16: an issue file deleted outside the app is removed from the board (spec 11.5). Offer to restore
-   its last revision, now that revisions can be restored?
-
-Q15 of the same review belongs to Phase 6.
+For the owner: none at the moment. The questions named Q10, Q15, and Q16 below are those of the
+[reference project review](notes/2026-11-12-reference-project-review.md#not-covered-by-the-spec-questions-for-the-owner).
+Q15 belongs to Phase 6.
 
 Settled:
 
@@ -383,8 +469,27 @@ Settled:
 - The end-to-end tests wait up to 20 seconds for an assertion and two minutes for a test, so that a
   slow disk on a CI machine does not fail them ([testing.md](testing.md#end-to-end-tests)).
   Confirmed by the owner after the first CI run of Phase 3.
+- Confirmed by the owner after Phase 4, as built
+  ([ADR 0020](adr/0020-updates-and-restoring-a-revision.md)):
+  - Q10: a deleted update keeps `edited_at` beside `deleted_at`, and it cannot be edited until it
+    is restored. Deleting a deleted update, and restoring one that is not deleted, change nothing
+    (spec 8.5).
+  - Restoring a revision replaces the whole updates region with that of the snapshot. Text before
+    the description, between the regions, and after the updates stays as it is (spec 9.6).
+  - Restore is offered only while no text of the issue is unsaved.
+  - A reference to an attachment has to match the file name in case too, on every system
+    (spec 8.6).
 
 Set aside by the owner for now. Each stays as it is until the phase that needs an answer:
+
+- An SVG attachment is not shown inline, because it can carry script. It is a link like other files
+  (spec 8.6, [ADR 0018](adr/0018-attachments-protocol-and-import.md)). The owner accepted this for
+  now, on 2026-11-21, and wants to come back to it. No phase needs the answer; ask again when
+  Phase 7 is planned at the latest.
+- Q16: an issue file deleted outside the app leaves the board (spec 11.5), and its history stays on
+  disk. The app does not offer to bring it back from its last revision. The owner said no for now,
+  on 2026-11-21, and wants to come back to it. Ask again when Phase 7 is planned at the latest:
+  that phase gives the Problems view its actions.
 
 - The maintainer contact of the Debian package: `electron-builder.yml` carries a placeholder address
   built from the GitHub user name. Needed before a Linux package is published (Phase 7).
@@ -395,13 +500,3 @@ Set aside by the owner for now. Each stays as it is until the phase that needs a
 - Spec Appendix B: repository visibility, signing certificates for macOS and Windows, the performance
   targets of section 15, and the behavior changes of A.2 item 13, A.4, and A.5. Signing and the
   targets matter in Phase 7.
-
-## Next: Phase 4 - Updates, attachments, history
-
-- Updates in the issue view: add, edit, delete, restore; oldest first; visible in the Markdown
-  (spec 8.5). Drafts of updates, with their emergency drafts.
-- Attachments: the three ways to import, the list, deletion, and the internal protocol that serves
-  them (spec 8.6, 14.4, P8). The filesystem interface needs `copyFile`.
-- History: Activity, Versions with a difference view, restoring a revision (spec 9.4 to 9.6, P7).
-- Images from the workspace in the preview, and what a relative link means.
-- To ask the owner at the start: Q10 and Q16 of the reference project review.

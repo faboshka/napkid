@@ -65,6 +65,11 @@ export function App({ api }: { api: NapkidApi }) {
         reloadIssues()
         issues.getState().issuesChanged(event)
       }),
+      api.attachments.onChanged((event) => {
+        // A file that came or went can change a Warning on the board as well as in the open view.
+        reloadIssues()
+        issues.getState().attachmentsChanged(event)
+      }),
       issues.subscribe(followUnsaved),
       // Tabs, drafts, quick find, filters, and sorting belong to one opening of one workspace (spec 12.7).
       workspace.subscribe((state, previous) => {

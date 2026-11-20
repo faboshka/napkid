@@ -1,8 +1,11 @@
+import { readFile, stat } from "node:fs/promises"
 import { join } from "node:path"
 import {
   type AppCommand,
   appCalls,
+  attachmentCalls,
   err,
+  historyCalls,
   IPC_EVENTS,
   type IpcCall,
   issueCalls,
@@ -31,6 +34,7 @@ import {
 } from "electron"
 import { APP_ENTRY_URL, APP_SCHEME, isAppContentUrl } from "./app-origin"
 import { createAppProtocolHandler } from "./app-protocol"
+import { createAttachmentProtocolHandler, isAttachmentUrl } from "./attachment-protocol"
 import { createCloseGuard } from "./close-guard"
 import { openExternalLink } from "./external-links"
 import { createIpcHandler, type IpcHandlerOptions, isTrustedSender } from "./ipc/ipc-handler"
@@ -168,6 +172,14 @@ function registerWorkspaceCalls(workspaces: WorkspaceController): void {
   registerCall(issueCalls.move, (request) => workspaces.moveIssue(request))
   registerCall(issueCalls.reveal, (request) => workspaces.revealIssue(request.id))
   registerCall(issueCalls.copyPath, (request) => workspaces.copyIssuePath(request.id))
+  registerCall(attachmentCalls.list, (request) => workspaces.listAttachments(request.id))
+  registerCall(attachmentCalls.choose, (request) => workspaces.chooseAttachments(request.id))
+  registerCall(attachmentCalls.import, (request) => workspaces.importAttachments(request))
+  registerCall(attachmentCalls.delete, (request) => workspaces.deleteAttachment(request))
+  registerCall(attachmentCalls.reveal, (request) => workspaces.revealAttachment(request))
+  registerCall(historyCalls.listRevisions, (request) => workspaces.listRevisions(request.id))
+  registerCall(historyCalls.getRevision, (request) => workspaces.getRevision(request))
+  registerCall(historyCalls.restoreRevision, (request) => workspaces.restoreRevision(request))
   registerCall(recoveryCalls.listDrafts, () => workspaces.listDrafts())
   registerCall(recoveryCalls.saveDraft, (request) => workspaces.saveDraft(request))
   registerCall(recoveryCalls.discardDraft, (request) => workspaces.discardDraft(request))
@@ -234,12 +246,16 @@ async function start(): Promise<void> {
     { devServerUrl, allowDevTools: isDevelopment },
     devServerUrl === null ? null : buildContentSecurityPolicy(devServerUrl),
   )
-  protocol.handle(
-    APP_SCHEME,
-    createAppProtocolHandler({
-      rendererDir: join(import.meta.dirname, "../renderer"),
-      contentSecurityPolicy: buildContentSecurityPolicy(null),
-    }),
+  const serveApp = createAppProtocolHandler({
+    rendererDir: join(import.meta.dirname, "../renderer"),
+    contentSecurityPolicy: buildContentSecurityPolicy(null),
+  })
+  // Attachment images have a host of their own on the app's scheme: another origin than the pages.
+  const serveAttachment = createAttachmentProtocolHandler({
+    read: (target) => controller?.readAttachment(target) ?? Promise.resolve(null),
+  })
+  protocol.handle(APP_SCHEME, (request) =>
+    isAttachmentUrl(request.url) ? serveAttachment(request) : serveApp(request),
   )
   const environment = createNodeEnvironment({
     appVersion: app.getVersion(),
@@ -259,6 +275,33 @@ async function start(): Promise<void> {
         mainWindow === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(mainWindow, options)
       return result.canceled ? null : (result.filePaths[0] ?? null)
     },
+    chooseFiles: async () => {
+      const options: OpenDialogOptions = { properties: ["openFile", "multiSelections"] }
+      const result =
+        mainWindow === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(mainWindow, options)
+      return result.canceled ? [] : result.filePaths
+    },
+    sourceFile: async (path) => {
+      const found = await stat(path)
+      if (!found.isFile()) {
+        throw new Error("Not a regular file.")
+      }
+      return { size: found.size, read: async () => new Uint8Array(await readFile(path)) }
+    },
+    confirmLargeFile: async (name, bytes) => {
+      const options = {
+        type: "question" as const,
+        message: `Attach "${name}"?`,
+        detail: `The file is ${Math.round(bytes / (1024 * 1024))} MB. It will be copied into the workspace.`,
+        buttons: ["Attach", "Skip"],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+      }
+      const answer =
+        mainWindow === null ? await dialog.showMessageBox(options) : await dialog.showMessageBox(mainWindow, options)
+      return answer.response === 0
+    },
     revealPath: (path) => shell.showItemInFolder(path),
     copyText: (text) => clipboard.writeText(text),
     onStateChanged: (state) => {
@@ -268,6 +311,7 @@ async function start(): Promise<void> {
     },
     onIssuesChanged: (event) => send(IPC_EVENTS.issuesChanged, event),
     onProblemsChanged: () => send(IPC_EVENTS.workspaceProblemsChanged),
+    onAttachmentsChanged: (event) => send(IPC_EVENTS.attachmentsChanged, event),
     onStopped: (event) => send(IPC_EVENTS.workspaceStopped, event),
   })
   controller = workspaces

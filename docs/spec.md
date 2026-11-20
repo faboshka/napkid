@@ -911,9 +911,14 @@ position would be ambiguous. The UI says so. Status can still be changed in the 
 ```
 
 - Restoring a deleted update takes its content from the newest revision in which it was not deleted and
-  removes `deleted_at`.
+  removes `deleted_at`. If no revision holds that content, the restore is refused.
 - Each create, edit, delete, and restore produces a revision.
 - Deleting does not purge content from history. The user documentation must say so plainly.
+- An edit, a deletion, and a restore carry the hash of the update as the user saw it. If the update is
+  gone from the file or its text is another one, the change is a conflict (8.1) and writes nothing.
+- An update needs text: an empty one is refused. A deleted update keeps its `edited_at` and cannot be
+  edited until it is restored. Deleting a deleted update, restoring one that is not deleted, and an
+  edit to the same text change nothing and create no revision.
 
 ### 8.6 Attachments
 
@@ -924,17 +929,33 @@ position would be ambiguous. The UI says so. Status can still be changed in the 
 - Ways to add: file picker, dropping a file on the issue view, pasting from the clipboard.
 - Import: validate the source, copy it into the attachment directory, then insert a reference at the
   cursor of the editor (an image reference for images, a link otherwise). The copy happens at once; the
-  reference is part of the draft and is saved with it.
+  reference is part of the draft and is saved with it. The reference goes into the editor the user was
+  last in. With no editor open, the description goes into Write mode and the reference ends it.
+- The main process reads the source and writes it into the workspace with an exclusive, durable write
+  (10.3). The issue file is not touched by an import or by a deletion.
 - File names: the original name is kept where possible, after normalization to Unicode NFC, replacement
   of characters that are invalid on any supported OS, avoidance of reserved device names, and a length
-  limit of 100 characters. Collisions are detected case-insensitively and resolved with a numeric
-  suffix. An existing attachment is never overwritten. References are percent-encoded where needed.
-- A pasted image is stored as `pasted-YYYYMMDD-HHMMSS.png`.
+  limit of 100 characters and 240 bytes in UTF-8. Collisions are detected case-insensitively, against
+  everything in the directory, and resolved with a numeric suffix. An existing attachment is never
+  overwritten. References are percent-encoded where needed.
+- A pasted image is stored as `pasted-YYYYMMDD-HHMMSS.png`, with the time in UTC and the extension of
+  its type (`png`, `jpg`, `gif`, `webp`). Other pasted data keeps its name.
 - Files above 100 MB need a confirmation before import.
 - The issue view lists the files in the attachment directory, marks the ones no longer referenced, and
   offers: insert reference, reveal in file manager, delete. Deleting an attachment file is confirmed and
   irreversible, because binary contents are not versioned.
 - Removing a reference from the text never deletes the file.
+- A reference names a file by its exact name, case included, so that a workspace behaves the same on
+  every OS (INV-12). References count in the description and in updates that are not deleted, written
+  inline or as a reference definition; code blocks do not count.
+- Shown inline in the preview: PNG, JPEG, GIF, and WebP. Every other file, an SVG included because it
+  can carry script, is a link that shows the file in the file manager.
+- The attachment directory is not watched. What another program adds or removes there is noticed when
+  the issue is read and when the workspace is refreshed.
+- A symbolic link or a file where an attachment directory belongs is never followed or replaced
+  (INV-10): for the app the issue then has no attachments, and an import says what is in the way. Such
+  a link is listed as a Problem (5.2) by its path; the issue beside it stays on the board and can be
+  edited. A link inside the directory is not an attachment either.
 - Revisions keep references, not binaries. Restoring a revision that references a missing file works
   and shows a Warning.
 - Plain Markdown links to other issue files are not maintained and can break when issues move.
@@ -1050,11 +1071,14 @@ Restore validates before moving anything. The issue stays in trash until restore
 - `source`: `application`, `external`, `automatic`, or `migration`.
 - `events` carry enough detail to describe the change without reading snapshots. Types:
   `issue_created`, `field_changed` (with `from` and `to`), `description_changed`, `update_added`,
-  `update_edited`, `update_deleted`, `update_restored` (each with the update ID), `rank_changed`,
-  `archived`, `unarchived`, `trashed`, `restored_from_trash`, `revision_restored` (with the source
-  revision), `external_change`.
+  `update_edited`, `update_deleted`, `update_restored` (each with the update ID as `update_id`),
+  `rank_changed`, `archived`, `unarchived`, `trashed`, `restored_from_trash`, `revision_restored` (with
+  the source revision as `revision`), `external_change`. An event type the app does not know is shown
+  by its name and never hidden.
 - `content_hash` is the SHA-256 of the snapshot bytes. It is verified when a revision is read; a
   mismatch marks that revision as damaged in the UI without hiding it.
+- Listing the revisions reads the metadata only. A revision whose metadata is missing or cannot be
+  understood is listed as damaged.
 - The metadata format is versioned and documented in `docs/workspace-format.md`.
 
 ### 9.3 External changes in history
@@ -1086,6 +1110,14 @@ Rank-only revisions are collapsed by default.
 Lists revisions newest first with timestamp, source, and summary; previews a snapshot; shows the
 difference between two revisions; offers Restore.
 
+- The preview shows the fields, the description, and the updates of the snapshot, read-only. A
+  snapshot that cannot be read as an issue file is shown as the text it is. Attachments have no
+  history, so a reference in a snapshot is shown with the file as it is now.
+- The difference is between the texts of two snapshots, the whole issue file, from the older to the
+  newer one: the newer text, with what the older one had instead above each change. A revision is
+  compared with the one before it unless the user picks another.
+- The history is read from disk when the user opens it, and again after each change to the issue.
+
 ### 9.6 Restoring a revision
 
 1. Load the snapshot and verify its hash.
@@ -1099,6 +1131,14 @@ difference between two revisions; offers Restore.
   top of its column. `updated_at` is set to now.
 - All later revisions stay. A restore adds history; it never removes any.
 - If the restored text references attachments that no longer exist, a Warning is shown.
+- The request carries the version of the issue file the user was looking at. If the file is another
+  one now, the restore is a conflict (8.1) and writes nothing. The interface offers Restore only while
+  no text of the issue is unsaved.
+- A damaged revision (9.2) and a snapshot that cannot be read as an issue file are never restored.
+- The updates region is taken from the snapshot as a whole, with the text between its update blocks.
+  Text before the description, between the regions, and after the updates stays as it is (INV-2).
+- A field that the configuration has switched off is left as it is. A restore that would change
+  nothing writes nothing and creates no revision.
 
 ### 9.7 Retention
 
@@ -1134,7 +1174,6 @@ interface FileSystem {
   createExclusive(path: string, data: Uint8Array): Promise<void>
   rename(from: string, to: string): Promise<void>
   remove(path: string): Promise<void>
-  copyFile(from: string, to: string): Promise<void>
 }
 ```
 
@@ -1142,7 +1181,9 @@ interface FileSystem {
   traversal, no absolute paths, no symbolic links on the way.
 - It stays small. It is not a copy of the Node.js `fs` API. As built, `writeFileDurable` is a function
   on top of `createExclusive` and `rename`, so that a crash between the two is a state the fault plan
-  produces like any other; `copyFile` arrives with attachments (Phase 4).
+  produces like any other. There is no `copyFile`: the source of an attachment is outside the
+  workspace, where this interface has no paths, so the main process reads it and the bytes are
+  written durably ([ADR 0018](adr/0018-attachments-protocol-and-import.md)).
 - Production adapter: Node.js. Transient failures of rename and remove caused by other programs holding
   a file (common on Windows) are retried with backoff for about two seconds before they count as errors.
 - Test adapter: supports a fault plan - fail or "crash" at the Nth operation, and simulate disk full,
@@ -1247,10 +1288,13 @@ Lightweight protection for unsaved description and update text. It is not autosa
 - About two seconds after typing stops, the draft is written to `.napkid/recovery/drafts/`
   (`000042-description.json`, `000042-update-<update id>.json`, `000042-update-new.json`). Best effort.
 - An entry holds: issue ID, draft type, update ID if any, the hash of the region the draft started
-  from, a timestamp, and the text. The file is described in `docs/workspace-format.md`.
+  from, a timestamp, and the text. The file is described in `docs/workspace-format.md`. An update ID
+  that is not safe as part of a file name, as a hand-written one can be, is replaced there by a hash
+  of it.
 - Saving or discarding removes the entry, and so does typing back to the saved text. A crash leaves
   it. An entry whose text is exactly what the issue file already says holds nothing to recover and is
-  removed when the drafts are listed.
+  removed when the drafts are listed. For an update that was being written, that is the case when an
+  update with exactly its text exists.
 - On open, recoverable drafts are announced per issue with Recover and Discard. Recovering loads the
   text into the editor; the committed file changes only when the user saves. Discard asks first.
 - The draft of an issue that cannot be edited, because its file is gone or is a Problem, is listed with
@@ -1405,9 +1449,11 @@ puts it down; Enter is left for opening.
   reach. A view that opens on an issue with a draft opens in Write mode.
 - Warnings of the issue (6.8) are listed with the fields.
 - Updates: oldest first, each with Edit and Delete; an editor for a new update at the end; tombstones
-  with Restore.
-- Attachments list (8.6).
-- History: Activity and Versions (section 9).
+  with Restore. Each update that is being edited has a draft of its own, with the conflict handling
+  of 11.5. Unsaved text for an update that another program removed from the file stays on screen until
+  the user discards it.
+- Attachments list (8.6). Files dropped on the issue view or pasted into it are attached.
+- History: Activity and Versions (section 9), closed until the user opens it.
 - Archived and trashed issues show a read-only view with Unarchive or Restore.
 
 ### 12.6 Editor and preview
@@ -1527,19 +1573,19 @@ Illustrative; the final API is small, typed, and organized by feature.
 |---|---|
 | app | getInfo, getPreferences, setPreference, openExternalLink, openLogFolder, setCloseGuard, answerCloseRequest |
 | workspace | create, open, close, listRecent, getConfig, updateConfig, refresh, getProblems |
-| issues | listActive, get, create, applyChange, move, restoreUpdate, reveal, copyPath |
+| issues | listActive, get, create, applyChange (fields, description, and updates), move, reveal, copyPath |
 | lifecycle | archive, unarchive, trash, restoreFromTrash, deletePermanently, emptyTrash, listArchived, listTrashed, getTrashUsage |
-| history | listRevisions, getRevision, getDiff, restoreRevision |
+| history | listRevisions, getRevision, restoreRevision |
 | configHistory | list, get, restore |
 | tags | list, rename, merge |
-| attachments | import, importFromClipboard, list, delete, reveal |
+| attachments | list, choose (the file dialog), import (dropped and pasted files), delete, reveal |
 | recovery | listDrafts, saveDraft, discardDraft, getPendingRecovery, resolveRecovery |
 
 ### 13.3 Events
 
 The main process notifies the renderer about: issue added, changed, or removed from the active index;
-problems changed; configuration changed; recovery state changed; automatic archiving done; theme
-changed. Events name the affected resource and carry its current version. The renderer treats them as
+the attachments of an issue changed; problems changed; configuration changed; recovery state changed;
+automatic archiving done; theme changed. Events name the affected resource and carry its current version. The renderer treats them as
 prompts to update, not as the authoritative data. Two more events ask the window to do something that
 may need a question about unsaved content first: the user wants to close the window, and the menu asks
 for a recent workspace.
@@ -1597,6 +1643,11 @@ updater, remote configuration, remote fonts or scripts, remote Markdown assets, 
   attachment directory of one issue, rejects anything outside it and any symbolic link, and sends a
   correct content type with sniffing disabled. Only images are shown inline. Other attachment types are
   links that reveal the file in the file manager.
+- As built, the protocol is the app's own scheme with a host of its own:
+  `napkid://attachments/<workspace ID>/<issue ID>/<file name>`. It answers `GET` for a file that the
+  attachment list of that issue shows, in the open workspace, of a type that is shown inline (8.6).
+  Everything else is not found. The content policy of the page allows images from the app and from
+  this host only. Such an address is made when the preview is drawn and is never stored.
 - The renderer never receives absolute paths and has no `file://` access to the workspace.
 - Dropped files reach the main process as paths obtained through Electron's API for that purpose in the
   preload script; pasted data is sent as bytes.

@@ -14,6 +14,7 @@ import {
   workspaceCalls,
 } from "./calls"
 import { MoveTargetSchema } from "./issues"
+import { EMPTY_REGION_HASH } from "./recovery"
 import { defaultWorkspaceConfig } from "./workspace"
 
 const recent = {
@@ -114,6 +115,29 @@ describe("workspace and issue calls", () => {
       true,
     )
     expect(recoveryCalls.listDrafts.response.safeParse([draft]).success).toBe(false)
+  })
+
+  it("keeps a draft per region: the description, an update, or the update that is being written (spec 10.7)", () => {
+    const draft = { issueId: 4, type: "update", updateId: "u-1", baseHash: `sha256:${"a".repeat(64)}`, text: "unsaved" }
+    expect(recoveryCalls.saveDraft.request.safeParse(draft).success).toBe(true)
+    expect(recoveryCalls.saveDraft.request.safeParse({ ...draft, updateId: null }).success).toBe(true)
+    // Which update it is has to be said: leaving it out is not the same as the new one.
+    const { updateId: _updateId, ...unnamed } = draft
+    expect(recoveryCalls.saveDraft.request.safeParse(unnamed).success).toBe(false)
+    expect(recoveryCalls.saveDraft.request.safeParse({ ...draft, updateId: "" }).success).toBe(false)
+    expect(recoveryCalls.saveDraft.request.safeParse({ ...draft, type: "description" }).success).toBe(false)
+    expect(recoveryCalls.discardDraft.request.safeParse({ issueId: 4, type: "update", updateId: "u-1" }).success).toBe(
+      true,
+    )
+    expect(recoveryCalls.discardDraft.request.safeParse({ issueId: 4, type: "update", updateId: null }).success).toBe(
+      true,
+    )
+    expect(recoveryCalls.discardDraft.request.safeParse({ issueId: 4, type: "update" }).success).toBe(false)
+    expect(
+      recoveryCalls.listDrafts.response.safeParse([{ ...draft, updateId: null, savedAt: "2026-11-12T09:00:00Z" }])
+        .success,
+    ).toBe(true)
+    expect(EMPTY_REGION_HASH).toMatch(/^sha256:[0-9a-f]{64}$/)
   })
 
   it("keeps events small: what changed, not the data (spec 13.3)", () => {

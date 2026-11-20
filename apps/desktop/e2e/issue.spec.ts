@@ -2,29 +2,14 @@ import { readdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { Locator, Page } from "@playwright/test"
 import { endAbruptly, expect, type RunningApp } from "./app"
+import { draftFiles, issuePath, issueText, openPanel, pageErrors, panelOf, revisions } from "./issue-view"
 import { cards, createIssue, createWorkspace, test, titles } from "./workspace"
 
 // Editing and navigation against real workspaces on disk (spec 21, Phase 3).
 
 const APP_ORIGIN = "napkid://app/"
 
-const panelOf = (page: Page): Locator => page.getByRole("complementary", { name: "Issue panel" })
 const editorIn = (view: Locator): Locator => view.getByRole("textbox", { name: "Description" })
-const issuePath = (folder: string, id = 1): string => join(folder, `${String(id).padStart(6, "0")}.md`)
-const issueText = (folder: string, id = 1): Promise<string> => readFile(issuePath(folder, id), "utf8")
-const draftFiles = (folder: string): Promise<string[]> =>
-  readdir(join(folder, ".napkid", "recovery", "drafts")).catch(() => [])
-const revisions = async (folder: string, id = 1): Promise<number> =>
-  (await readdir(join(folder, ".napkid", "history", String(id).padStart(6, "0")))).filter((name) =>
-    name.endsWith(".md"),
-  ).length
-
-async function openPanel(page: Page, id = 1): Promise<Locator> {
-  await page.getByRole("button", { name: new RegExp(`^Issue ${id}:`) }).click()
-  const panel = panelOf(page)
-  await expect(panel.getByRole("article", { name: `Issue ${id}` })).toBeVisible()
-  return panel
-}
 
 /** Puts the description into Write mode and types at its end, as a user would. */
 async function typeInDescription(page: Page, view: Locator, text: string): Promise<void> {
@@ -32,18 +17,6 @@ async function typeInDescription(page: Page, view: Locator, text: string): Promi
   await editorIn(view).click()
   await page.keyboard.press("ControlOrMeta+End")
   await page.keyboard.type(text)
-}
-
-/** Collects what the page reports as errors, which is where a refusal by the content policy shows up. */
-function pageErrors(page: Page): string[] {
-  const errors: string[] = []
-  page.on("console", (message) => {
-    if (message.type() === "error") {
-      errors.push(message.text())
-    }
-  })
-  page.on("pageerror", (error) => errors.push(error.message))
-  return errors
 }
 
 /** Replaces the question and the browser hand-over of the main process, since a test can click neither. */

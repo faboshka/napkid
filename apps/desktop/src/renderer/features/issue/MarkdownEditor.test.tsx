@@ -1,7 +1,7 @@
-import { render } from "@testing-library/react"
+import { act, render } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { editorText, editorView, pressInEditor, typeInEditor } from "@/test/editor"
-import { MarkdownEditor } from "./MarkdownEditor"
+import { MarkdownEditor, minimalChange } from "./MarkdownEditor"
 
 function renderEditor(value = "# Title") {
   const onChange = vi.fn<(text: string) => void>()
@@ -63,6 +63,31 @@ describe("Markdown editor (spec 12.6)", () => {
     expect(editorText()).toBe("Text")
   })
 
+  it("says where the cursor is, and leaves it behind text that is put in at its place from outside", () => {
+    const onCursor = vi.fn<(position: number) => void>()
+    const editor = (value: string) => (
+      <MarkdownEditor
+        label="Description"
+        value={value}
+        onChange={() => undefined}
+        onSave={() => undefined}
+        onCursor={onCursor}
+      />
+    )
+    const view = render(editor("One two"))
+    act(() => editorView().dispatch({ selection: { anchor: 3 } }))
+    expect(onCursor).toHaveBeenLastCalledWith(3)
+
+    view.rerender(editor("One[a] two"))
+    expect(editorView().state.selection.main.head).toBe(6)
+
+    // Text that changes elsewhere leaves the cursor with the text around it.
+    view.rerender(editor("One[a] two, and more"))
+    expect(editorView().state.selection.main.head).toBe(6)
+    view.rerender(editor("Zero. One[a] two, and more"))
+    expect(editorView().state.selection.main.head).toBe(12)
+  })
+
   it("calls the handlers of the latest render", () => {
     const first = vi.fn<() => void>()
     const second = vi.fn<() => void>()
@@ -71,6 +96,18 @@ describe("Markdown editor (spec 12.6)", () => {
     pressInEditor("s", { ctrl: true })
     expect(first).not.toHaveBeenCalled()
     expect(second).toHaveBeenCalledTimes(1)
+  })
+
+  it("finds the smallest replacement between two texts", () => {
+    expect(minimalChange("One two", "One[a] two")).toEqual({ from: 3, to: 3, insert: "[a]" })
+    expect(minimalChange("One two", "One")).toEqual({ from: 3, to: 7, insert: "" })
+    expect(minimalChange("One two", "Zero two")).toEqual({ from: 0, to: 3, insert: "Zero" })
+    expect(minimalChange("", "All new")).toEqual({ from: 0, to: 0, insert: "All new" })
+    expect(minimalChange("Same", "Same")).toEqual({ from: 4, to: 4, insert: "" })
+    // A repeated character belongs to the start: the end is never counted twice.
+    expect(minimalChange("aa", "aaa")).toEqual({ from: 2, to: 2, insert: "a" })
+    expect(minimalChange("aaa", "aa")).toEqual({ from: 2, to: 3, insert: "" })
+    expect(minimalChange("abcabc", "abc")).toEqual({ from: 3, to: 6, insert: "" })
   })
 
   it("removes the editor when it is unmounted", () => {

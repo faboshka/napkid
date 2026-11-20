@@ -29,17 +29,23 @@ build first, then `pnpm --filter @napkid/desktop exec playwright test -g "<part 
   the Electron glue is thin enough to be covered by the end-to-end tests.
 - Component tests render the whole `<App>` against `createFakeApi()`
   (`apps/desktop/src/renderer/test/fake-api.ts`), which behaves like the main process: it stores the
-  preference and sends the theme event, holds a workspace with issues, descriptions, drafts, and
-  Problems, answers the calls, and can be told to fail or to hold back the next call of a name. It
-  applies a change the way the core does: against the value or the description the caller saw, with
-  `ISSUE_CONFLICT` and the current issue when that is out of date. A test changes, deletes, breaks,
+  preference and sends the theme event, holds a workspace with issues, descriptions, updates,
+  attachments, revisions, drafts, and Problems, answers the calls, and can be told to fail or to hold
+  back the next call of a name. It applies a change the way the core does: against the value, the
+  description, or the update the caller saw, with `ISSUE_CONFLICT` and the current issue when that is
+  out of date. Every change it stores adds a revision, and a restore asks for a replacement of a
+  status or a priority that the workspace does not have. A test changes, deletes, breaks,
   and repairs an issue "from outside" through it, and the window is told as the watcher would tell
   it. They find elements by role and name, like a user would.
 - The stores and the navigation layer are also tested without React, against the same fake API. The
   two-second delay of the emergency draft is tested there with a clock the test moves.
 - The Markdown editor lives in a shadow tree, where queries by role do not look.
   `test/editor.ts` finds it from its host element and reads, types, and presses keys through
-  CodeMirror itself. Typing with real keys is covered end to end.
+  CodeMirror itself. Typing with real keys is covered end to end. The difference view is read the
+  same way, from its host element.
+- A dropped or pasted file is an event with the files in it. In a component test the test hands them
+  over with the event; what the preload script and the main process make of real files is covered
+  end to end.
 - The test DOM has no layout and no modal dialogs. Dragging is therefore tested end to end, and the
   test setup gives the `dialog` element its open state. The setup also names Chromium's vendor, the
   only engine the app runs on, so the editor does not take a workaround for another browser.
@@ -47,7 +53,12 @@ build first, then `pnpm --filter @napkid/desktop exec playwright test -g "<part 
   was broken on purpose once and the test caught it: path confinement of the app protocol, the request
   filter, the Node.js type guard of the renderer, the promise and import lint rules, the rules for
   links, the close guard, conflict detection for drafts, the questions about unsaved text, and the
-  preview creating no image and no link address.
+  preview creating no image and no link address. For updates, attachments, and history: the conflict
+  rules of an update and of a restore, the tombstone, the check of a snapshot's hash, a damaged
+  revision not being restored, the name rules that keep an attachment from being replaced, the
+  confinement of the attachment protocol and of the calls that name a file, the content policy for
+  images, the question before a large file is copied, and the questions before an update, an
+  attachment, or the current state of an issue is given up.
 - A defect that was fixed has a regression test that names it.
 
 ## Tests of the storage core
@@ -86,6 +97,11 @@ complete new one, byte for byte, with nothing left in `recovery/`, the newest re
 issue file, and the next issue ID unused. The runs use the same seed for generated IDs, so the new
 state of a crashed run can be compared with that of the complete run.
 
+The sweep covers creating an issue, changing a field, saving a description, a change over an
+external edit, the first change of a hand-written file, a move that rebalances a column, adding,
+editing, deleting, and restoring an update, restoring a revision, and adding and deleting an
+attachment, where the issue file must stay as it is.
+
 The complete sweep runs in memory. `integration/real-directory.test.ts` repeats it for creating an
 issue on a real directory, with one state per call, because every flush waits for the drive.
 
@@ -102,6 +118,8 @@ Two tests in `integration/real-directory.test.ts` hold a file open from a second
 the retries of a blocked rename. They need the Windows sharing rules and run only there. A link to a
 file needs a privilege on Windows that not every account has; that test skips itself there when the
 link cannot be created, and the same rule is tested through a directory junction, which needs none.
+The test of links in an attachment folder is built the same way: the folder as a junction on every
+system, a linked file where the account may create one.
 
 ## End-to-end tests
 
@@ -132,6 +150,20 @@ Things to know when writing one:
   workspace tests share. `e2e/issue.spec.ts` does the same for the link question
   (`dialog.showMessageBox`), the hand-over to the browser (`shell.openExternal`), and the file
   manager (`shell.showItemInFolder`): none of them is ever really called in a test.
+  `e2e/attachments.spec.ts` makes the same dialog return files, and answers the question about a
+  large file.
+- `e2e/issue-view.ts` holds what the tests of the issue view share: where things are on screen and
+  on disk, and the collector of page errors.
+- A dropped file has to have a path, and a test cannot make one in the page. `dropFromDisk` in
+  `e2e/attachments.spec.ts` puts real files into a file input of its own with Playwright and drops
+  those. A pasted image is made in the page and has no path, as a screenshot in the clipboard has
+  none. The drag of the operating system and its clipboard are not driven by any test.
+- An event made by a test does not leave a shadow tree unless it says so (`composed: true`). A real
+  paste does.
+- The editor and the difference view draw only the lines that are on screen. Scroll to a line before
+  expecting its text.
+- A field of the issue view is best found by its role and name. `getByLabel("Title")` also matches
+  every revision in the Versions list whose summary has the word in it.
 - The editor is addressed by its role and name; Playwright looks into its shadow tree. An assertion
   on text "in the panel" also matches text in the editor, so wait for the mode to be Preview before
   reading a file that a save should have changed.

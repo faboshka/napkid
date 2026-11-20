@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto"
 import { basename, dirname, join } from "node:path"
 import {
+  ATTACHMENT_CONFIRM_BYTES,
   type ApplyChangeRequest,
+  type Attachment,
+  type AttachmentRequest,
   type ChooseStatusRequest,
   type CreateIssueInput,
   type CreateWorkspaceRequest,
@@ -10,6 +13,8 @@ import {
   err,
   type FolderChoice,
   formatTimestamp,
+  type GetRevisionRequest,
+  type ImportAttachmentsRequest,
   type IpcResult,
   type IssueDetail,
   type IssueSummary,
@@ -18,12 +23,16 @@ import {
   type OpenWorkspaceRequest,
   ok,
   type RecentWorkspace,
+  type RestoreRevisionRequest,
+  type Revision,
+  type RevisionInfo,
   type SaveDraftRequest,
   type WorkspaceProblem,
   type WorkspaceState,
   type WorkspaceStoppedEvent,
 } from "@napkid/contracts"
 import {
+  attachmentDirectory,
   CoreError,
   createWorkspace,
   type Environment,
@@ -31,8 +40,10 @@ import {
   inspectDirectory,
   issueFileName,
   openWorkspace,
+  pastedImageName,
   type WorkspaceSession,
 } from "@napkid/core"
+import type { AttachmentRequestTarget } from "./attachment-protocol"
 import type { PreferencesStore, RecentEntry } from "./preferences-store"
 
 export interface WorkspaceControllerOptions {
@@ -42,12 +53,23 @@ export interface WorkspaceControllerOptions {
   readonly openDirectory: (path: string) => Promise<FileSystem>
   /** Shows the system's folder dialog. `null` when the user cancelled. */
   readonly chooseFolder: () => Promise<string | null>
+  /** Shows the system's file dialog for one or more files. Empty when the user cancelled. */
+  readonly chooseFiles: () => Promise<string[]>
+  /**
+   * Looks at a file the user wants to attach, by its absolute path, and offers its content. It must
+   * be a regular file; anything else rejects.
+   */
+  readonly sourceFile: (path: string) => Promise<{ readonly size: number; read(): Promise<Uint8Array> }>
+  /** Asks whether a large file is really to be attached (spec 8.6). */
+  readonly confirmLargeFile: (name: string, bytes: number) => Promise<boolean>
   /** Shows a file in the system's file manager, by its absolute path. */
   readonly revealPath: (path: string) => void
   readonly copyText: (text: string) => void
   readonly onStateChanged: (state: WorkspaceState) => void
   readonly onIssuesChanged: (event: IssuesChangedEvent) => void
   readonly onProblemsChanged: () => void
+  /** A file was added to or removed from the attachments of an issue. */
+  readonly onAttachmentsChanged: (event: { id: number }) => void
   readonly onStopped: (event: WorkspaceStoppedEvent) => void
 }
 
@@ -72,6 +94,26 @@ export interface WorkspaceController {
   listDrafts(): Promise<IpcResult<EmergencyDraft[]>>
   saveDraft(request: SaveDraftRequest): Promise<IpcResult<null>>
   discardDraft(request: DiscardDraftRequest): Promise<IpcResult<null>>
+  listAttachments(id: number): Promise<IpcResult<Attachment[]>>
+  /** Lets the user pick files in the system's dialog and attaches them. */
+  chooseAttachments(id: number): Promise<IpcResult<Attachment[]>>
+  /** Attaches files by path, and pasted data that is not a file. Paths come from the preload script only. */
+  importAttachments(request: ImportAttachmentsRequest): Promise<IpcResult<Attachment[]>>
+  deleteAttachment(request: AttachmentRequest): Promise<IpcResult<null>>
+  revealAttachment(request: AttachmentRequest): Promise<IpcResult<null>>
+  /** For the attachment protocol: an image of the open workspace, or `null` for everything else. */
+  readAttachment(target: AttachmentRequestTarget): Promise<{ data: Uint8Array; contentType: string } | null>
+  listRevisions(id: number): Promise<IpcResult<RevisionInfo[]>>
+  getRevision(request: GetRevisionRequest): Promise<IpcResult<Revision>>
+  restoreRevision(request: RestoreRevisionRequest): Promise<IpcResult<IssueDetail>>
+}
+
+/** The file extension for pasted image data of a type the app shows inline. */
+const PASTED_IMAGE_EXTENSIONS: Readonly<Record<string, string>> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
 }
 
 const NO_WORKSPACE = "No workspace is open."
@@ -174,6 +216,8 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
     const unsubscribe = session.on((event) => {
       if (event.type === "problems-changed") {
         options.onProblemsChanged()
+      } else if (event.type === "attachments-changed") {
+        options.onAttachmentsChanged({ id: event.id })
       } else if (event.type === "closed") {
         options.onStopped({ code: event.code, message: STOPPED_MESSAGES[event.code] })
         closeOpen().then(changed, (error: unknown) => environment.log("error", String(error)))
@@ -204,6 +248,47 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
     }
     use(join(open.path, issueFileName(id)))
     return ok(null)
+  }
+
+  async function importInto(
+    session: WorkspaceSession,
+    request: ImportAttachmentsRequest,
+  ): Promise<IpcResult<Attachment[]>> {
+    const imported: Attachment[] = []
+    for (const path of request.paths) {
+      const name = basename(path)
+      let source: Awaited<ReturnType<WorkspaceControllerOptions["sourceFile"]>>
+      try {
+        source = await options.sourceFile(path)
+      } catch {
+        return err("VALIDATION_ERROR", `"${name}" cannot be attached: it is not a file that can be read.`)
+      }
+      if (source.size > ATTACHMENT_CONFIRM_BYTES && !(await options.confirmLargeFile(name, source.size))) {
+        continue
+      }
+      let data: Uint8Array
+      try {
+        data = await source.read()
+      } catch {
+        return err("VALIDATION_ERROR", `"${name}" cannot be attached: it could not be read.`)
+      }
+      const result = await session.importAttachment(request.id, { name, data })
+      if (!result.ok) {
+        return result
+      }
+      imported.push(result.data)
+    }
+    for (const pasted of request.data) {
+      // Pasted image data has no name worth keeping: it is named by the time (spec 8.6).
+      const extension = PASTED_IMAGE_EXTENSIONS[pasted.type]
+      const name = extension === undefined ? pasted.name || "pasted" : pastedImageName(environment.now(), extension)
+      const result = await session.importAttachment(request.id, { name, data: pasted.bytes })
+      if (!result.ok) {
+        return result
+      }
+      imported.push(result.data)
+    }
+    return ok(imported)
   }
 
   return {
@@ -279,5 +364,52 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
     listDrafts: async () => withSession((session) => session.listDrafts()),
     saveDraft: async (request) => withSession((session) => session.saveDraft(request)),
     discardDraft: async (request) => withSession((session) => session.discardDraft(request)),
+
+    listAttachments: async (id) => withSession((session) => session.listAttachments(id)),
+
+    async chooseAttachments(id) {
+      if (open === null) {
+        return err("WORKSPACE_NOT_FOUND", NO_WORKSPACE)
+      }
+      const { session } = open
+      try {
+        const paths = await options.chooseFiles()
+        return paths.length === 0 ? ok([]) : await importInto(session, { id, paths, data: [] })
+      } catch (error) {
+        return failed(error, environment)
+      }
+    },
+
+    importAttachments: async (request) => withSession((session) => importInto(session, request)),
+    deleteAttachment: async (request) => withSession((session) => session.deleteAttachment(request.id, request.name)),
+
+    async revealAttachment(request) {
+      if (open === null) {
+        return err("WORKSPACE_NOT_FOUND", NO_WORKSPACE)
+      }
+      const { path, session } = open
+      const listed = await session.listAttachments(request.id)
+      if (!listed.ok) {
+        return listed
+      }
+      // Only a file that the list shows is revealed: the name is never taken as a path.
+      if (!listed.data.some((attachment) => attachment.name === request.name)) {
+        return err("VALIDATION_ERROR", `Issue ${request.id} has no attachment "${request.name}".`)
+      }
+      options.revealPath(join(path, ...attachmentDirectory(request.id).split("/"), request.name))
+      return ok(null)
+    },
+
+    async readAttachment(target) {
+      if (open === null || open.session.workspaceId !== target.workspaceId) {
+        return null
+      }
+      const result = await open.session.readAttachment(target.issueId, target.name)
+      return result.ok ? result.data : null
+    },
+
+    listRevisions: async (id) => withSession((session) => session.listRevisions(id)),
+    getRevision: async (request) => withSession((session) => session.getRevision(request.id, request.revision)),
+    restoreRevision: async (request) => withSession((session) => session.restoreRevision(request)),
   }
 }

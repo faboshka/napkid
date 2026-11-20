@@ -12,7 +12,7 @@ the computer or the place it is stored in, so the directory can be copied as it 
 ```text
 workspace/
   000001.md                    active issue
-  attachments/000001/          its attachments (Phase 4)
+  attachments/000001/          its attachments
   .napkid/
     config.yaml                configuration
     state.json                 workspace ID and the next issue ID
@@ -164,7 +164,56 @@ indented at most three spaces, and closes with a run of the same character at le
 nothing after it. A backtick fence does not open on a line that has another backtick later on. A
 marker inside a fence is text. A fence that never closes swallows every marker after it.
 
-Text saved into a description must have balanced fences and no marker line outside a fence.
+Text saved into a description or an update must have balanced fences and no marker line outside a
+fence.
+
+### Updates
+
+Update blocks are in the order they were written, oldest first; napkid adds a new one at the end of
+the updates region.
+
+| Change | What napkid writes |
+|---|---|
+| A new update | A block with a new random UUID as `id` and the current time as `at`. |
+| An edit | The new text, `edited_at`, and ` (edited)` at the end of the heading line. `id` and `at` stay. |
+| A deletion | `deleted_at`, the text `*This update was deleted.*`, and ` (deleted)` on the heading line. `id`, `at`, and an `edited_at` stay. The text that was there is in the history and nowhere else. |
+| A restore | The text of the newest revision in which the update was not deleted. `deleted_at` goes. |
+
+Attributes that napkid does not know stay on the marker, in their place and with their value. An
+update with `deleted_at` is shown as deleted whatever its text says.
+
+## Attachments
+
+The attachments of an issue are the files directly in `attachments/<id>/`, with the ID padded like
+the name of the issue file. Folders and symbolic links in there are not attachments. A symbolic
+link in place of the folder, or of `attachments/` itself, is not followed and is listed as a Problem
+(`symlink`). The files are stored as they are: napkid never changes
+one, never replaces one, and keeps no history of them.
+
+The text of an issue refers to an attachment relative to the issue file, with forward slashes:
+
+```markdown
+![Screenshot](attachments/000042/screenshot.png)
+[Meeting notes (1).pdf](attachments/000042/Meeting%20notes%20%281%29.pdf)
+```
+
+- A reference is a link or an image whose destination is `attachments/<id>/<file name>` for the ID of
+  the issue itself, written inline or as a reference definition, in the description or in an update
+  that is not deleted. A leading `./`, a fragment, and a query are allowed. Code blocks do not count.
+- In the destination, spaces, parentheses, angle brackets, quotes, backticks, square brackets, the
+  backslash, `%`, `#`, and `?` are percent-encoded. napkid reads a destination with or without that.
+- The file name has to match exactly, in case too. A reference to a file that is not there is a
+  Warning (`attachment-missing`), not an error.
+- napkid shows PNG, JPEG, GIF, and WebP files inline (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`).
+  Every other file is a link.
+
+File names that napkid gives to files it adds: the name the file had, in Unicode NFC, with
+`< > : " / \ | ? *` and control characters replaced by `_`, without dots and spaces at its end, with
+`_` in front of a name that Windows reserves (`NUL`, `CON`, `COM1`, and the like), and cut to 100
+characters and 240 bytes with the extension kept. A name that is taken, in any case, gets `-2`,
+`-3`, and so on before the extension. Pasted image data is named `pasted-YYYYMMDD-HHMMSS.png` after
+the time in UTC, with the extension of its type. A file that another program puts into the folder can
+have any name the file system allows.
 
 ## config.yaml
 
@@ -211,11 +260,13 @@ copy of the issue file, and `<revision>.json`:
 | `revision` | Counts from 1 per issue. File names pad it to six digits. |
 | `timestamp` | When the change was committed. For source `external`: the modification time of the file. |
 | `source` | `application`, `external`, `automatic`, or `migration`. |
-| `events` | What changed. Written so far: `issue_created`, `external_change`, `description_changed`, `field_changed` with `field`, `from`, `to`, and `rank_changed` with `from` and `to`. The other types of spec 9.2 arrive with their features. |
+| `events` | What changed. Written so far: `issue_created`, `external_change`, `description_changed`, `field_changed` with `field`, `from`, `to`, `rank_changed` with `from` and `to`, `update_added`, `update_edited`, `update_deleted`, `update_restored`, each with `update_id`, and `revision_restored` with `revision`, the number of the revision that was restored. The lifecycle types of spec 9.2 arrive with their features. An event of a type napkid does not know is shown by its name. |
 | `content_hash` | `sha256:` and the SHA-256 of the snapshot bytes in lowercase hex. |
 
-Revisions are never changed. The newest snapshot is byte-identical to the issue file after every
-change napkid makes. When a file was edited by another program, napkid records the file as it found
+Revisions are never changed. A snapshot that no longer has its `content_hash`, and a revision whose
+metadata is missing or cannot be read, are shown as damaged and are never restored. Restoring a
+revision adds a new one and leaves the others as they are. The newest snapshot is byte-identical to
+the issue file after every change napkid makes. When a file was edited by another program, napkid records the file as it found
 it as a revision with source `external` before writing its own change; for a file without history
 that first revision carries `issue_created`.
 
@@ -238,9 +289,15 @@ things are worth knowing:
 - `set-aside/<id>/` holds an operation the user gave up on: `journal.json` lists what it was going to
   do, and `staged/` holds the file contents it was going to write. Nothing reads this directory again;
   it can be inspected and deleted by hand.
-- `drafts/` holds unsaved description text, one file per issue: `000042-description.json`. It is
-  JSON with `format` (1), `issue_id`, `type` (`description`), `base_hash` (the hash of the
-  description the text started from), `saved_at`, and `text`. A draft is not part of the issue: it
+- `drafts/` holds unsaved text, one file per issue and text: `000042-description.json` for the
+  description, `000042-update-<update id>.json` for an update, and `000042-update-new.json` for an
+  update that was being written. An update ID goes into the name as it is when it starts with a
+  letter or a digit, has only letters, digits, `.`, `_`, and `-` in it, is at most 100 characters
+  long, and is not `new`. Any other ID is replaced in the name by `h-` and the first 32 hex digits of
+  its SHA-256. Each file is JSON with `format` (1), `issue_id`, `type`
+  (`description` or `update`), for an update `update_id` (the ID, or `null` for the one that was
+  being written), `base_hash` (the hash of the text the draft started from; for a new update, that of
+  an empty text), `saved_at`, and `text`. A draft is not part of the issue: it
   is in no revision, and the issue file changes only when the user saves. napkid removes the file
   when the text is saved or discarded, and offers it again after a crash. A file in this directory
   that napkid cannot read is left alone. Deleting a draft by hand loses that unsaved text and

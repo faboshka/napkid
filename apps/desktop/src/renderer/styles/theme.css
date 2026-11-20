@@ -25,6 +25,10 @@
   --border: #d5d9e0;
   --input: #c2c8d1;
   --ring: #5b6472;
+  --diff-added: #dafbe1;
+  --diff-added-strong: #aceebb;
+  --diff-removed: #ffebe9;
+  --diff-removed-strong: #ffc1ba;
 
   --radius: 0.5rem;
 }
@@ -49,5 +53,9 @@
     --border: #2c313a;
     --input: #3a404b;
     --ring: #8b93a1;
+    --diff-added: #12361f;
+    --diff-added-strong: #1f6f3a;
+    --diff-removed: #4a1d1a;
+    --diff-removed-strong: #8e2f29;
   }
 }

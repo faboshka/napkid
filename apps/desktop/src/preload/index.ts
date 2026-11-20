@@ -1,6 +1,6 @@
 import type { NapkidApi } from "@napkid/contracts"
 import { IPC_CHANNELS, IPC_EVENTS } from "@napkid/contracts/channels"
-import { contextBridge, type IpcRendererEvent, ipcRenderer } from "electron"
+import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron"
 
 function call<Request, Response>(channel: string): (request: Request) => Promise<Response> {
   return (request) => ipcRenderer.invoke(channel, request)
@@ -57,6 +57,34 @@ const api: NapkidApi = {
     reveal: call(IPC_CHANNELS.issuesReveal),
     copyPath: call(IPC_CHANNELS.issuesCopyPath),
     onChanged: subscription(IPC_EVENTS.issuesChanged),
+  },
+  attachments: {
+    list: call(IPC_CHANNELS.attachmentsList),
+    choose: call(IPC_CHANNELS.attachmentsChoose),
+    // A file the user dropped or pasted has a path that only this script can ask for (spec 14.4). What
+    // has none, such as a pasted screenshot, is sent as bytes.
+    importFiles: async (id, files) => {
+      const paths: string[] = []
+      const data: Array<{ name: string; type: string; bytes: Uint8Array }> = []
+      for (const file of files) {
+        // The contract names a file by what it uses of one; what the page hands over is a File.
+        const path = webUtils.getPathForFile(file as File)
+        if (path !== "") {
+          paths.push(path)
+        } else {
+          data.push({ name: file.name, type: file.type, bytes: new Uint8Array(await file.arrayBuffer()) })
+        }
+      }
+      return ipcRenderer.invoke(IPC_CHANNELS.attachmentsImport, { id, paths, data })
+    },
+    delete: call(IPC_CHANNELS.attachmentsDelete),
+    reveal: call(IPC_CHANNELS.attachmentsReveal),
+    onChanged: subscription(IPC_EVENTS.attachmentsChanged),
+  },
+  history: {
+    listRevisions: call(IPC_CHANNELS.historyListRevisions),
+    getRevision: call(IPC_CHANNELS.historyGetRevision),
+    restoreRevision: call(IPC_CHANNELS.historyRestoreRevision),
   },
   recovery: {
     listDrafts: query(IPC_CHANNELS.recoveryListDrafts),

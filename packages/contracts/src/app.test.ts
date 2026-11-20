@@ -6,7 +6,7 @@ import {
   SetPreferenceRequestSchema,
   ThemePreferenceSchema,
 } from "./app"
-import { issueCalls, recoveryCalls, workspaceCalls } from "./calls"
+import { attachmentCalls, historyCalls, issueCalls, recoveryCalls, workspaceCalls } from "./calls"
 import { IPC_CHANNELS, IPC_EVENTS } from "./ipc/channels"
 
 describe("app.getInfo response", () => {
@@ -78,6 +78,8 @@ describe("channels", () => {
       ...Object.values(appCalls),
       ...Object.values(workspaceCalls),
       ...Object.values(issueCalls),
+      ...Object.values(attachmentCalls),
+      ...Object.values(historyCalls),
       ...Object.values(recoveryCalls),
     ]
     const channels = calls.map((call) => call.channel)

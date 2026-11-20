@@ -12,11 +12,15 @@ import {
   checkRegionContent,
   normalizeRegionContent,
   type ParsedBody,
+  type ParsedUpdate,
   parseBody,
   renderBody,
   renderRegionContent,
+  renderUpdateBlock,
+  TOMBSTONE_TEXT,
+  updateAttributes,
 } from "../markdown/body"
-import { detectEol, type Eol } from "../markdown/lines"
+import { detectEol, type Eol, normalizeEol } from "../markdown/lines"
 import { contentHash } from "../persistence/hash"
 import {
   applySplices,
@@ -261,7 +265,21 @@ export interface IssueEdit {
   readonly updatedAt?: string
   readonly completedAt?: string | null
   readonly description?: string
+  /** One change to the updates of the issue (spec 8.5). */
+  readonly update?: UpdateEdit
+  /**
+   * Replaces everything between the markers of the updates region with what another version of the
+   * same issue has there: used when a revision is restored (spec 9.6).
+   */
+  readonly updatesFrom?: IssueDocument
 }
+
+/** A change to one update. The times are given, so that the file and the revision agree on them. */
+export type UpdateEdit =
+  | { readonly kind: "add"; readonly id: string; readonly at: string; readonly text: string }
+  | { readonly kind: "edit"; readonly id: string; readonly text: string; readonly editedAt: string }
+  | { readonly kind: "delete"; readonly id: string; readonly deletedAt: string }
+  | { readonly kind: "restore"; readonly id: string; readonly text: string }
 
 export type EditResult =
   | { readonly ok: true; readonly changed: boolean; readonly document: IssueDocument }
@@ -334,11 +352,38 @@ function standardOutside(eol: Eol): readonly string[] {
  * - W4: a description with unbalanced fences or a marker line is refused.
  */
 export function editIssueFile(document: IssueDocument, edit: IssueEdit): EditResult {
+  const changesUpdates = edit.update !== undefined || edit.updatesFrom !== undefined
+  // Updates live between markers, so a body without markers gets the standard structure first.
+  const base = editFieldsAndDescription(document, edit, changesUpdates)
+  if (!base.ok || !changesUpdates) {
+    return base
+  }
+  const updated = editUpdates(base.document, edit)
+  return updated.ok ? { ...updated, changed: updated.changed || base.changed } : updated
+}
+
+/**
+ * What identifies an update and what it says, without where it is in the file. Always with its keys in
+ * the same order, so that two of them can be compared as text.
+ */
+function updateValues(update: Omit<ParsedUpdate, "block" | "hash">) {
+  return {
+    id: update.id,
+    at: update.at,
+    editedAt: update.editedAt,
+    deletedAt: update.deletedAt,
+    attributes: update.attributes.map((attribute) => ({ name: attribute.name, value: attribute.value })),
+    text: update.text,
+    hash: contentHash(normalizeEol(update.text)),
+  }
+}
+
+function editFieldsAndDescription(document: IssueDocument, edit: IssueEdit, wrap: boolean): EditResult {
   const { frontmatter, body, eol, text } = document
   const { writes, next } = fieldWrites(document.fields, edit)
   const description = edit.description === undefined ? body.description.text : normalizeRegionContent(edit.description)
   const descriptionChanged = description !== body.description.text
-  if (writes.length === 0 && !descriptionChanged) {
+  if (writes.length === 0 && !descriptionChanged && !(wrap && body.layout === "unmarked")) {
     return { ok: true, changed: false, document }
   }
 
@@ -367,7 +412,7 @@ export function editIssueFile(document: IssueDocument, edit: IssueEdit): EditRes
   const checks: [string, unknown, unknown][] = [
     ["the frontmatter values", after.fields, next],
     ["the description", after.body.description.text, description],
-    ["the updates", after.body.updates, body.updates],
+    ["the updates", after.body.updates.map(updateValues), body.updates.map(updateValues)],
     ["the text outside the regions", after.body.outside, expectedOutside],
     ["the other frontmatter entries", untouchedPairs(after.frontmatter, touched), untouchedPairs(frontmatter, touched)],
     ["the structure", after.body.layout, "marked"],
@@ -375,6 +420,104 @@ export function editIssueFile(document: IssueDocument, edit: IssueEdit): EditRes
   ]
   for (const [what, actual, expected] of checks) {
     if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+      return { ok: false, message: `The change cannot be applied safely: it would alter ${what}.` }
+    }
+  }
+  return { ok: true, changed: true, document: after }
+}
+
+type UpdateValues = ReturnType<typeof updateValues>
+
+/**
+ * Applies a change to the updates of a file that has its markers (spec 8.5, 6.6). Like every edit it
+ * replaces only the text it means to, reads the result again, and returns nothing unless that shows
+ * exactly the intended updates with everything else as it was (W2, W3). Text is checked as for a
+ * description (W4).
+ */
+function editUpdates(document: IssueDocument, edit: IssueEdit): EditResult {
+  const { body, eol, text } = document
+  const region = body.updatesRegion
+  if (region === null) {
+    return { ok: false, message: "The file has no updates region." }
+  }
+  const current = body.updates
+  let splice: Splice
+  let expected: UpdateValues[]
+  let expectedOutside = body.outside
+
+  if (edit.updatesFrom !== undefined) {
+    const source = edit.updatesFrom
+    const from = source.body.updatesRegion
+    // A version without markers has no updates: the region becomes an empty one.
+    const content = from === null ? eol : normalizeEol(source.text.slice(from.start, from.end)).split("\n").join(eol)
+    if (content === text.slice(region.start, region.end)) {
+      return { ok: true, changed: false, document }
+    }
+    splice = { start: region.start, end: region.end, text: content }
+    expected = source.body.updates.map(updateValues)
+    const between = from === null ? [eol] : source.body.outside.slice(2, -1)
+    expectedOutside = [
+      ...body.outside.slice(0, 2),
+      ...between.map((piece) => normalizeEol(piece).split("\n").join(eol)),
+      body.outside.at(-1) ?? "",
+    ]
+  } else {
+    const change = edit.update as UpdateEdit
+    const refusal = "text" in change ? checkRegionContent(normalizeRegionContent(change.text)) : null
+    if (refusal !== null) {
+      return { ok: false, message: `The update cannot be saved. ${refusal}` }
+    }
+    if (change.kind === "add") {
+      const added = {
+        id: change.id,
+        at: change.at,
+        editedAt: null,
+        deletedAt: null,
+        text: normalizeRegionContent(change.text),
+      }
+      const attributes = updateAttributes([], added)
+      // Before the marker that ends the region, followed by the blank line that separates it from that marker.
+      splice = { start: region.end, end: region.end, text: renderUpdateBlock({ ...added, attributes }, eol) + eol }
+      expected = [...current.map(updateValues), updateValues({ ...added, attributes })]
+      expectedOutside = [...body.outside.slice(0, -1), eol, body.outside.at(-1) ?? ""]
+    } else {
+      const found = current.find((update) => update.id === change.id)
+      if (found === undefined) {
+        return { ok: false, message: `The update "${change.id}" is not in the file.` }
+      }
+      const next =
+        change.kind === "edit"
+          ? { ...found, text: normalizeRegionContent(change.text), editedAt: change.editedAt }
+          : change.kind === "delete"
+            ? { ...found, text: TOMBSTONE_TEXT, deletedAt: change.deletedAt }
+            : { ...found, text: normalizeRegionContent(change.text), deletedAt: null }
+      const attributes = updateAttributes(found.attributes, next)
+      splice = { ...found.block, text: renderUpdateBlock({ ...next, attributes }, eol) }
+      expected = current.map((update) => updateValues(update.id === change.id ? { ...next, attributes } : update))
+    }
+  }
+
+  const bytes = encode(applySplices(text, [splice]), document.bom)
+  const result = parseIssueFile(bytes)
+  if (!result.ok) {
+    return { ok: false, message: `The change would damage the file. ${result.problem.message}` }
+  }
+  const after = result.document
+  const none = new Set<string>()
+  const checks: [string, unknown, unknown][] = [
+    ["the frontmatter values", after.fields, document.fields],
+    ["the description", after.body.description.text, body.description.text],
+    ["the updates", after.body.updates.map(updateValues), expected],
+    ["the text outside the regions", after.body.outside, expectedOutside],
+    [
+      "the other frontmatter entries",
+      untouchedPairs(after.frontmatter, none),
+      untouchedPairs(document.frontmatter, none),
+    ],
+    ["the byte-order mark", after.bom, document.bom],
+  ]
+  for (const [what, actual, wanted] of checks) {
+    if (JSON.stringify(actual) !== JSON.stringify(wanted)) {
       return { ok: false, message: `The change cannot be applied safely: it would alter ${what}.` }
     }
   }

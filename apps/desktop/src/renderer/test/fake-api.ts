@@ -2,6 +2,10 @@ import {
   type AppCommand,
   type AppInfo,
   type ApplyChangeRequest,
+  type Attachment,
+  type AttachmentRequest,
+  attachmentDirectory,
+  type AttachmentsChangedEvent,
   type CreateIssueInput,
   type DiscardDraftRequest,
   defaultWorkspaceConfig,
@@ -13,6 +17,8 @@ import {
   type IpcResult,
   type IssueDetail,
   type IssueSummary,
+  type IssueUpdate,
+  inlineImageType,
   type IssuesChangedEvent,
   type MoveIssueRequest,
   type NapkidApi,
@@ -21,6 +27,9 @@ import {
   ok,
   type Preferences,
   type RecentWorkspace,
+  type RestoreRevisionRequest,
+  type Revision,
+  type RevisionEvent,
   type SaveDraftRequest,
   type SetPreferenceRequest,
   type ThemeChangedEvent,
@@ -78,7 +87,20 @@ export interface FakeWorkspace {
   readonly descriptions?: Readonly<Record<number, string>>
   /** Emergency drafts that are on disk when the workspace opens. */
   readonly drafts?: readonly EmergencyDraft[]
+  /** The updates of each issue, by ID, oldest first. */
+  readonly updates?: Readonly<Record<number, readonly IssueUpdate[]>>
+  /** The names of the files in the attachment folder of each issue. */
+  readonly attachments?: Readonly<Record<number, readonly string[]>>
+  /** The history of each issue, oldest first. An issue without an entry has one revision: its creation. */
+  readonly revisions?: Readonly<Record<number, readonly Revision[]>>
 }
+
+/** An update for tests. */
+export function update(id: string, text: string, overrides: Partial<IssueUpdate> = {}): IssueUpdate {
+  return { id, at: "2026-11-02T10:00:00Z", editedAt: null, deletedAt: null, text, hash: fakeHash(text), ...overrides }
+}
+
+const TOMBSTONE = "*This update was deleted.*"
 
 export interface FakeApiOptions {
   readonly info?: IpcResult<AppInfo>
@@ -98,6 +120,11 @@ export interface FakeApi {
   readonly applyRequests: ApplyChangeRequest[]
   readonly saveDraftRequests: SaveDraftRequest[]
   readonly discardDraftRequests: DiscardDraftRequest[]
+  /** The names of the files handed to `importFiles`, per call. */
+  readonly importRequests: Array<{ id: number; names: string[] }>
+  readonly deleteAttachmentRequests: AttachmentRequest[]
+  readonly revealAttachmentRequests: AttachmentRequest[]
+  readonly restoreRequests: RestoreRevisionRequest[]
   /** The addresses handed to `openExternalLink`. */
   readonly linkRequests: string[]
   readonly revealRequests: number[]
@@ -113,6 +140,12 @@ export interface FakeApi {
   holdNext(call: string): () => void
   /** What the folder dialog returns next; `null` is a cancelled dialog. */
   chooseNext(choice: FolderChoice | null): void
+  /** The files the file dialog returns next, by name; none is a cancelled dialog. */
+  chooseFilesNext(names: readonly string[]): void
+  /** Puts a file into the attachment folder of an issue, or takes one out, the way another program would. */
+  changeAttachments(id: number, names: readonly string[]): void
+  attachments(id: number): string[]
+  updates(id: number): IssueUpdate[]
   /** What the link question of the main process answers next. */
   answerLinksWith(outcome: ExternalLinkResult["outcome"]): void
   /** Delivers the event the main process sends when the theme changes outside the page, for example from the menu. */
@@ -124,8 +157,11 @@ export interface FakeApi {
   emitOpenRecent(key: string): void
   /** Changes the issues the way another program would, and tells the window. */
   changeIssues(change: (issues: IssueSummary[]) => IssueSummary[]): void
-  /** Changes one issue the way another program would: its fields, its description, or both. */
-  changeIssue(id: number, change: { fields?: Partial<IssueSummary>; description?: string }): void
+  /** Changes one issue the way another program would: its fields, its description, its updates, or all of them. */
+  changeIssue(
+    id: number,
+    change: { fields?: Partial<IssueSummary>; description?: string; updates?: readonly IssueUpdate[] },
+  ): void
   /** Deletes an issue file the way another program would. */
   removeIssue(id: number): void
   /** Turns an issue file into one the app cannot manage, the way a bad edit in another program would. */
@@ -174,6 +210,11 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   const revealRequests: number[] = []
   const copyPathRequests: number[] = []
   const closeAnswers: boolean[] = []
+  const importRequests: Array<{ id: number; names: string[] }> = []
+  const deleteAttachmentRequests: AttachmentRequest[] = []
+  const revealAttachmentRequests: AttachmentRequest[] = []
+  const restoreRequests: RestoreRevisionRequest[] = []
+  const attachmentListeners = new Set<(event: AttachmentsChangedEvent) => void>()
   const calls: string[] = []
 
   let recent: RecentWorkspace[] = [...(options.recent ?? [])]
@@ -185,7 +226,16 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   let problems: WorkspaceProblem[] = []
   let versions = 0
   const descriptions = new Map<number, string>()
-  const drafts = new Map<number, EmergencyDraft>()
+  const drafts = new Map<string, EmergencyDraft>()
+  const updates = new Map<number, IssueUpdate[]>()
+  /** What a deleted update said, for a restore: in the real app the history holds it. */
+  const beforeDeletion = new Map<string, string>()
+  const attachmentNames = new Map<number, string[]>()
+  const revisions = new Map<number, Revision[]>()
+  let chosenFiles: string[] = []
+  let updateCount = 0
+  const draftKey = (region: { issueId: number; type: string; updateId?: string | null }): string =>
+    `${region.issueId}:${region.type}:${region.updateId ?? ""}`
   /** Issues whose file has become a Problem: the reason, and the issue as it was. */
   const broken = new Map<number, { message: string; issue: IssueSummary }>()
 
@@ -197,11 +247,23 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     descriptions.clear()
     drafts.clear()
     broken.clear()
+    updates.clear()
+    attachmentNames.clear()
+    revisions.clear()
     for (const [id, text] of Object.entries(workspace.descriptions ?? {})) {
       descriptions.set(Number(id), normalize(text))
     }
     for (const draft of workspace.drafts ?? []) {
-      drafts.set(draft.issueId, draft)
+      drafts.set(draftKey(draft), draft)
+    }
+    for (const [id, list] of Object.entries(workspace.updates ?? {})) {
+      updates.set(Number(id), [...list])
+    }
+    for (const [id, names] of Object.entries(workspace.attachments ?? {})) {
+      attachmentNames.set(Number(id), [...names])
+    }
+    for (const [id, list] of Object.entries(workspace.revisions ?? {})) {
+      revisions.set(Number(id), [...list])
     }
     const entry = {
       key: `key-${name}`,
@@ -231,7 +293,75 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   }
   const detail = (summary: IssueSummary): IssueDetail => {
     const text = descriptions.get(summary.id) ?? ""
-    return { ...summary, description: { text, hash: fakeHash(text) }, updates: [] }
+    return { ...summary, description: { text, hash: fakeHash(text) }, updates: [...(updates.get(summary.id) ?? [])] }
+  }
+  /** The files of an issue as the list call describes them. */
+  const listed = (id: number): Attachment[] => {
+    const texts = [descriptions.get(id) ?? "", ...(updates.get(id) ?? []).map((entry) => entry.text)]
+    return [...(attachmentNames.get(id) ?? [])].sort().map((name) => {
+      const path = `${attachmentDirectory(id)}/${name}`
+      const image = inlineImageType(name) !== null
+      return {
+        name,
+        size: name.length,
+        image,
+        referenced: texts.some((text) => text.includes(`(${path})`)),
+        reference: image ? `![${name.slice(0, name.lastIndexOf("."))}](${path})` : `[${name}](${path})`,
+      }
+    })
+  }
+  const tellAttachments = (id: number): void => {
+    for (const listener of attachmentListeners) {
+      listener({ id })
+    }
+  }
+  /** Adds files to an issue under names that are not taken, and tells the window. */
+  function attach(id: number, names: readonly string[]): Attachment[] {
+    const current = attachmentNames.get(id) ?? []
+    const added: string[] = []
+    for (const wanted of names) {
+      // Pasted image data is named by the time, as the main process does.
+      let name = wanted === "image.png" ? "pasted-20261112-100000.png" : wanted
+      const dot = name.lastIndexOf(".")
+      for (let suffix = 2; current.includes(name) || added.includes(name); suffix += 1) {
+        name = dot <= 0 ? `${wanted}-${suffix}` : `${wanted.slice(0, dot)}-${suffix}${wanted.slice(dot)}`
+      }
+      added.push(name)
+    }
+    attachmentNames.set(id, [...current, ...added])
+    tellAttachments(id)
+    return listed(id).filter((attachment) => added.includes(attachment.name))
+  }
+  /** The history of an issue; the first look gives it the revision of its creation. */
+  const historyOf = (id: number): Revision[] => {
+    const known = revisions.get(id)
+    if (known !== undefined) {
+      return known
+    }
+    const first: Revision[] = [snapshotOf(id, 1, [{ type: "issue_created" }], "2026-11-01T00:00:00Z")]
+    revisions.set(id, first)
+    return first
+  }
+  function snapshotOf(id: number, revision: number, events: RevisionEvent[], timestamp: string): Revision {
+    const summary = issues.find((entry) => entry.id === id) ?? issue(id)
+    const text = descriptions.get(id) ?? ""
+    return {
+      revision,
+      timestamp,
+      source: "application",
+      events,
+      damaged: false,
+      markdown: `---\nid: ${id}\ntitle: ${summary.title}\nstatus: ${summary.status}\n---\n\n${text}\n`,
+      issue: {
+        title: summary.title,
+        status: summary.status,
+        priority: summary.priority,
+        dueDate: summary.dueDate,
+        tags: [...summary.tags],
+        description: text,
+        updates: [...(updates.get(id) ?? [])],
+      },
+    }
   }
   const nextVersion = (): string => {
     versions += 1
@@ -242,10 +372,12 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       listener(event)
     }
   }
-  /** Stores a new state of an issue, as a write to its file would, and returns it. */
-  function write(updated: IssueSummary): IssueSummary {
+  /** Stores a new state of an issue, as a write to its file would, with its revision, and returns it. */
+  function write(updated: IssueSummary, events: RevisionEvent[] = [{ type: "external_change" }]): IssueSummary {
     const written = { ...updated, version: nextVersion(), updatedAt: "2026-11-12T10:00:00Z" }
+    const history = historyOf(written.id)
     issues = issues.map((entry) => (entry.id === written.id ? written : entry))
+    history.push(snapshotOf(written.id, history.length + 1, events, "2026-11-12T10:00:00Z"))
     tellIssues({ type: "changed", id: written.id, version: written.version })
     return written
   }
@@ -324,8 +456,67 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
         return conflict("The description")
       }
       descriptions.set(request.id, text)
-      drafts.delete(request.id)
-      return ok(detail(write(found.issue)))
+      drafts.delete(draftKey({ issueId: request.id, type: "description" }))
+      return ok(detail(write(found.issue, [{ type: "description_changed" }])))
+    }
+    if (change.type === "add-update") {
+      const text = normalize(change.text)
+      if (text === "") {
+        return err("VALIDATION_ERROR", "An update needs some text.")
+      }
+      updateCount += 1
+      const added = update(`u-${updateCount}`, text, { at: "2026-11-12T10:00:00Z" })
+      updates.set(request.id, [...(updates.get(request.id) ?? []), added])
+      drafts.delete(draftKey({ issueId: request.id, type: "update", updateId: null }))
+      return ok(detail(write(found.issue, [{ type: "update_added", updateId: added.id }])))
+    }
+    if (!("seen" in change)) {
+      const list = updates.get(request.id) ?? []
+      const current = list.find((entry) => entry.id === change.updateId)
+      if (current === undefined || current.hash !== change.seenHash) {
+        return conflict("An update")
+      }
+      const replace = (next: IssueUpdate, type: "update_edited" | "update_deleted" | "update_restored") => {
+        updates.set(
+          request.id,
+          list.map((entry) => (entry.id === next.id ? next : entry)),
+        )
+        drafts.delete(draftKey({ issueId: request.id, type: "update", updateId: next.id }))
+        return ok(detail(write(found.issue, [{ type, updateId: next.id }])))
+      }
+      if (change.type === "edit-update") {
+        const text = normalize(change.text)
+        if (current.deletedAt !== null) {
+          return err("VALIDATION_ERROR", "A deleted update cannot be edited. Restore it first.")
+        }
+        if (text === "") {
+          return err("VALIDATION_ERROR", "An update needs some text. To remove it, delete it.")
+        }
+        return text === current.text
+          ? ok(detail(found.issue))
+          : replace({ ...current, text, hash: fakeHash(text), editedAt: "2026-11-12T10:00:00Z" }, "update_edited")
+      }
+      if (change.type === "delete-update") {
+        if (current.deletedAt !== null) {
+          return ok(detail(found.issue))
+        }
+        beforeDeletion.set(`${request.id}:${current.id}`, current.text)
+        return replace(
+          { ...current, text: TOMBSTONE, hash: fakeHash(TOMBSTONE), deletedAt: "2026-11-12T10:00:00Z" },
+          "update_deleted",
+        )
+      }
+      const text = beforeDeletion.get(`${request.id}:${current.id}`)
+      if (current.deletedAt === null) {
+        return ok(detail(found.issue))
+      }
+      if (text === undefined) {
+        return err(
+          "VALIDATION_ERROR",
+          "The text of this update is not in the history of the issue, so it cannot be restored.",
+        )
+      }
+      return replace({ ...current, text, hash: fakeHash(text), deletedAt: null }, "update_restored")
     }
     const field = FIELD_OF[change.type]
     const before = found.issue[field]
@@ -340,7 +531,64 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     if (change.type === "set-title" && (value === "" || change.value.length > 200)) {
       return err("VALIDATION_ERROR", "A title is one line of 1 to 200 characters.")
     }
-    return ok(detail(write({ ...found.issue, [field]: value })))
+    const wireField = {
+      title: "title",
+      status: "status",
+      priority: "priority",
+      dueDate: "due_date",
+      tags: "tags",
+    } as const
+    return ok(
+      detail(
+        write({ ...found.issue, [field]: value }, [
+          { type: "field_changed", field: wireField[field], from: before, to: value },
+        ]),
+      ),
+    )
+  }
+
+  function restoreRevision(request: RestoreRevisionRequest): IpcResult<IssueDetail> {
+    const found = find(request.id)
+    if (!found.ok) {
+      return found.result
+    }
+    if (found.issue.version !== request.seenVersion) {
+      return err("ISSUE_CONFLICT", `The issue of issue ${request.id} was changed in the meantime. Nothing was saved.`, {
+        current: detail(found.issue),
+      })
+    }
+    const revision = historyOf(request.id).find((entry) => entry.revision === request.revision)
+    if (revision === undefined || revision.damaged || revision.issue === null) {
+      return err("VALIDATION_ERROR", `Revision ${request.revision} is damaged or missing. It is not restored.`)
+    }
+    const then = revision.issue
+    const status = request.status ?? then.status
+    if (config?.statuses.options.some((option) => option.id === status) !== true) {
+      return err(
+        "VALIDATION_ERROR",
+        `The status "${status}" of that revision is not a status of this workspace. Choose one to restore with.`,
+        { field: "status", value: status },
+      )
+    }
+    const priority = request.priority !== undefined ? request.priority : then.priority
+    if (priority !== null && config.priorities.options.some((option) => option.id === priority) !== true) {
+      return err(
+        "VALIDATION_ERROR",
+        `The priority "${priority}" of that revision is not a priority of this workspace. Choose one, or none.`,
+        { field: "priority", value: priority },
+      )
+    }
+    descriptions.set(request.id, then.description)
+    updates.set(request.id, [...then.updates])
+    const restored = {
+      ...found.issue,
+      title: then.title,
+      status,
+      priority,
+      dueDate: then.dueDate,
+      tags: [...then.tags],
+    }
+    return ok(detail(write(restored, [{ type: "revision_restored", revision: request.revision }])))
   }
 
   return {
@@ -351,6 +599,10 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     applyRequests,
     saveDraftRequests,
     discardDraftRequests,
+    importRequests,
+    deleteAttachmentRequests,
+    revealAttachmentRequests,
+    restoreRequests,
     linkRequests,
     revealRequests,
     copyPathRequests,
@@ -375,6 +627,14 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     chooseNext: (choice) => {
       nextFolder = choice
     },
+    chooseFilesNext: (names) => {
+      chosenFiles = [...names]
+    },
+    changeAttachments: (id, names) => {
+      attachmentNames.set(id, [...names])
+    },
+    attachments: (id) => [...(attachmentNames.get(id) ?? [])].sort(),
+    updates: (id) => [...(updates.get(id) ?? [])],
     answerLinksWith: (outcome) => {
       linkOutcome = outcome
     },
@@ -412,6 +672,9 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
       }
       if (change.description !== undefined) {
         descriptions.set(id, normalize(change.description))
+      }
+      if (change.updates !== undefined) {
+        updates.set(id, [...change.updates])
       }
       write({ ...found, ...change.fields })
     },
@@ -593,6 +856,70 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
         },
         onChanged: subscribe(issueListeners),
       },
+      attachments: {
+        list: (request) =>
+          answer("listAttachments", () => {
+            const found = find(request.id)
+            return found.ok ? ok(listed(request.id)) : found.result
+          }),
+        choose: (request) =>
+          answer("chooseAttachments", () => {
+            const names = chosenFiles
+            chosenFiles = []
+            return ok(names.length === 0 ? [] : attach(request.id, names))
+          }),
+        importFiles: (id, files) => {
+          importRequests.push({ id, names: files.map((file) => file.name) })
+          return answer("importFiles", () =>
+            ok(
+              attach(
+                id,
+                files.map((file) => file.name),
+              ),
+            ),
+          )
+        },
+        delete: (request) => {
+          deleteAttachmentRequests.push(request)
+          return answer("deleteAttachment", () => {
+            const names = attachmentNames.get(request.id) ?? []
+            if (!names.includes(request.name)) {
+              return err("VALIDATION_ERROR", `Issue ${request.id} has no attachment "${request.name}".`)
+            }
+            attachmentNames.set(
+              request.id,
+              names.filter((name) => name !== request.name),
+            )
+            tellAttachments(request.id)
+            return ok(null)
+          })
+        },
+        reveal: (request) => {
+          revealAttachmentRequests.push(request)
+          return answer("revealAttachment", () => ok(null))
+        },
+        onChanged: subscribe(attachmentListeners),
+      },
+      history: {
+        listRevisions: (request) =>
+          answer("listRevisions", () => {
+            const found = find(request.id)
+            return found.ok
+              ? ok(historyOf(request.id).map(({ markdown: _markdown, issue: _issue, ...info }) => info))
+              : found.result
+          }),
+        getRevision: (request) =>
+          answer("getRevision", () => {
+            const revision = historyOf(request.id).find((entry) => entry.revision === request.revision)
+            return revision === undefined
+              ? err("VALIDATION_ERROR", `Issue ${request.id} has no revision ${request.revision}.`)
+              : ok(revision)
+          }),
+        restoreRevision: (request) => {
+          restoreRequests.push(request)
+          return answer("restoreRevision", () => restoreRevision(request))
+        },
+      },
       recovery: {
         listDrafts: () =>
           answer("listDrafts", () =>
@@ -601,14 +928,14 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
         saveDraft: (request) => {
           saveDraftRequests.push(request)
           return answer("saveDraft", () => {
-            drafts.set(request.issueId, { ...request, savedAt: "2026-11-12T10:00:00Z" })
+            drafts.set(draftKey(request), { ...request, savedAt: "2026-11-12T10:00:00Z" })
             return ok(null)
           })
         },
         discardDraft: (request) => {
           discardDraftRequests.push(request)
           return answer("discardDraft", () => {
-            drafts.delete(request.issueId)
+            drafts.delete(draftKey(request))
             return ok(null)
           })
         },

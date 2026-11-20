@@ -135,6 +135,41 @@ describe("unsaved content (spec 12.9)", () => {
     expect(issues.getState().entries[1]).toBeUndefined()
   })
 
+  it("asks about the issue, not its description, when an update is unsaved, and saves every text of it", async () => {
+    const { fake, ui, issues, navigation, edit, answer } = await setup()
+    navigation.openInTab(1)
+    await edit(1, "One. Saved on closing.")
+    issues.getState().startEditing(1, { update: null })
+    issues.getState().setDraftText(1, "An update, saved on closing.", { update: null })
+
+    const closing = navigation.closeTab(1)
+    const asked = await answer("save")
+    await closing
+
+    expect(asked?.message).toBe("Issue #1 has text that is not saved.")
+    expect(fake.description(1)).toBe("One. Saved on closing.")
+    expect(fake.updates(1).map((update) => update.text)).toEqual(["An update, saved on closing."])
+    expect(ui.getState().issueTabs).toEqual([])
+  })
+
+  it("discards every unsaved text of an issue when the user says so", async () => {
+    const { fake, ui, issues, navigation, edit, answer } = await setup()
+    navigation.openInTab(1)
+    await edit(1, "One. Unsaved.")
+    issues.getState().startEditing(1, { update: null })
+    issues.getState().setDraftText(1, "An unsaved update.", { update: null })
+
+    const closing = navigation.closeTab(1)
+    await answer("discard")
+    await closing
+
+    expect(fake.description(1)).toBe("One.")
+    expect(fake.updates(1)).toEqual([])
+    expect(fake.applyRequests).toEqual([])
+    expect(ui.getState().issueTabs).toEqual([])
+    expect(issues.getState().entries[1]).toBeUndefined()
+  })
+
   it("INV-4: calls the action off when the save fails, keeps the text, and shows the issue", async () => {
     const { fake, ui, issues, navigation, edit, answer } = await setup()
     navigation.openInTab(1)

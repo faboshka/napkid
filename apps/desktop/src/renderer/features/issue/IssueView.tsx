@@ -1,12 +1,15 @@
 import { Ellipsis, Maximize2, X } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useApi, useIssues, useNavigation, useWorkspace } from "@/app/stores"
 import { Button } from "@/components/ui/button"
 import { Menu } from "@/components/ui/menu"
 import { cn } from "@/lib/utils"
 import { isDirty } from "@/stores/issue-store"
+import { Attachments, referencesTo } from "./Attachments"
 import { Description } from "./Description"
+import { History } from "./History"
 import { Metadata, StatusField, TitleField } from "./Metadata"
+import { Updates } from "./Updates"
 
 function Notice(props: { children: React.ReactNode; onDismiss?: () => void }) {
   return (
@@ -32,7 +35,21 @@ export function IssueView({ id, variant }: { id: number; variant: "panel" | "tab
   const dismissError = useIssues((state) => state.dismissError)
   const fail = useIssues((state) => state.fail)
   const config = useWorkspace((state) => state.workspace?.config)
+  const workspaceId = useWorkspace((state) => state.workspace?.id ?? "")
+  const loadAttachments = useIssues((state) => state.loadAttachments)
+  const importFiles = useIssues((state) => state.importFiles)
+  const insertText = useIssues((state) => state.insertText)
+  const revealAttachment = useIssues((state) => state.revealAttachment)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const loaded = entry?.detail != null
+  const listed = entry?.attachments ?? null
+  const names = useMemo(() => (listed === null ? null : new Set(listed.map((attachment) => attachment.name))), [listed])
+
+  useEffect(() => {
+    if (loaded) {
+      void loadAttachments(id)
+    }
+  }, [id, loaded, loadAttachments])
 
   if (entry === undefined || config === undefined || (entry.detail === null && entry.unavailable === null)) {
     return <p className="p-4 text-sm text-muted-foreground">Loading issue #{id}...</p>
@@ -50,6 +67,27 @@ export function IssueView({ id, variant }: { id: number; variant: "panel" | "tab
     unavailable !== null && isDirty(entry)
       ? " Your unsaved text is kept as a draft and is offered again when the workspace is opened."
       : ""
+
+  async function openLink(url: string) {
+    const result = await api.app.openExternalLink({ url }).catch(() => null)
+    if (result === null || !result.ok) {
+      fail(id, result?.error.message ?? "The link could not be opened.")
+    }
+  }
+
+  /** Attaches dropped or pasted files and puts their references where the cursor is (spec 8.6). */
+  async function attach(files: readonly File[]) {
+    const added = await importFiles(id, files)
+    if (added.length > 0) {
+      insertText(id, referencesTo(added))
+    }
+  }
+
+  const texts = {
+    attachments: { workspaceId, issueId: id, names },
+    onOpenLink: (url: string) => void openLink(url),
+    onOpenAttachment: (name: string) => void revealAttachment(id, name),
+  }
 
   async function act(action: "reveal" | "copyPath") {
     const result = await api.issues[action]({ id }).catch(() => null)
@@ -96,6 +134,28 @@ export function IssueView({ id, variant }: { id: number; variant: "panel" | "tab
     <article
       aria-label={`Issue ${id}`}
       className={cn("flex flex-col gap-4 p-4", variant === "tab" && "mx-auto max-w-6xl")}
+      // In the capture phase, before the editor sees the event: it would insert a dropped file as text.
+      onDragOverCapture={(event) => {
+        if (event.dataTransfer.types.includes("Files")) {
+          event.preventDefault()
+        }
+      }}
+      onDropCapture={(event) => {
+        const files = [...event.dataTransfer.files]
+        if (files.length > 0 && unavailable === null) {
+          event.preventDefault()
+          event.stopPropagation()
+          void attach(files)
+        }
+      }}
+      onPasteCapture={(event) => {
+        const files = [...event.clipboardData.files]
+        if (files.length > 0 && unavailable === null) {
+          event.preventDefault()
+          event.stopPropagation()
+          void attach(files)
+        }
+      }}
     >
       {unavailableText !== null && (
         <Notice>
@@ -124,7 +184,12 @@ export function IssueView({ id, variant }: { id: number; variant: "panel" | "tab
               <Metadata id={id} detail={detail} config={config} disabled={unavailable !== null} />
             </div>
             <div className={cn("min-w-0", variant === "tab" && "lg:col-start-1 lg:row-start-1")}>
-              <Description id={id} entry={entry} />
+              <div className="flex flex-col gap-6">
+                <Description id={id} entry={entry} {...texts} />
+                <Updates id={id} entry={entry} {...texts} />
+                <Attachments id={id} entry={entry} />
+                <History id={id} entry={entry} {...texts} />
+              </div>
             </div>
           </div>
         </>

@@ -125,6 +125,8 @@ export interface ParsedUpdate {
   readonly attributes: readonly MarkerAttribute[]
   readonly text: string
   readonly hash: string
+  /** The whole block in the file: from the line of its start marker to the end of the line of its end marker. */
+  readonly block: Region
 }
 
 export interface ParsedBody {
@@ -132,6 +134,8 @@ export interface ParsedBody {
   readonly layout: "marked" | "unmarked"
   readonly description: { readonly text: string; readonly hash: string; readonly region: Region }
   readonly updates: readonly ParsedUpdate[]
+  /** What lies between the markers of the updates region. `null` for a body without markers. */
+  readonly updatesRegion: Region | null
   /** The text outside the managed regions, in file order. The app keeps it and never shows it. */
   readonly outside: readonly string[]
 }
@@ -188,7 +192,12 @@ function hints(scan: BodyScan): string {
   return notes.join("")
 }
 
-function readUpdate(start: FoundMarker, text: string, scan: BodyScan, end: number): ParsedUpdate | BodyProblem {
+function readUpdate(
+  start: FoundMarker,
+  text: string,
+  scan: BodyScan,
+  end: number,
+): Omit<ParsedUpdate, "block"> | BodyProblem {
   const names = start.attributes.map((attribute) => attribute.name)
   if (new Set(names).size !== names.length) {
     return { message: "An update marker repeats an attribute.", line: start.line }
@@ -260,6 +269,7 @@ export function parseBody(
         layout: "unmarked",
         description: { text: description, hash: regionHash(description), region: { start: from, end: text.length } },
         updates: [],
+        updatesRegion: null,
         outside: [],
       },
     }
@@ -269,6 +279,8 @@ export function parseBody(
   let descriptionStart = -1
   let descriptionEnd = -1
   let updateStart: FoundMarker | null = null
+  let updatesStart = -1
+  let updatesEnd = -1
   let outsideFrom = from
   const outside: string[] = []
   const updates: ParsedUpdate[] = []
@@ -300,6 +312,7 @@ export function parseBody(
       case "updates:start":
         outside.push(text.slice(outsideFrom, lineStart(marker.line)))
         outsideFrom = lineNext(marker.line)
+        updatesStart = marker.line
         state = "in updates"
         break
       case "update:start":
@@ -318,7 +331,10 @@ export function parseBody(
             problem: { message: `Two updates have the ID "${update.id}".`, line: (updateStart as FoundMarker).line },
           }
         }
-        updates.push(update)
+        updates.push({
+          ...update,
+          block: { start: lineStart((updateStart as FoundMarker).line), end: lineNext(marker.line) },
+        })
         outsideFrom = lineNext(marker.line)
         state = "in updates"
         break
@@ -326,6 +342,7 @@ export function parseBody(
       case "updates:end":
         outside.push(text.slice(outsideFrom, lineStart(marker.line)))
         outsideFrom = lineNext(marker.line)
+        updatesEnd = marker.line
         state = "done"
         break
     }
@@ -347,6 +364,7 @@ export function parseBody(
         region: { start: lineNext(descriptionStart), end: lineStart(descriptionEnd) },
       },
       updates,
+      updatesRegion: { start: lineNext(updatesStart), end: lineStart(updatesEnd) },
       outside,
     },
   }
@@ -387,6 +405,77 @@ export function normalizeRegionContent(content: string): string {
  */
 export function renderRegionContent(content: string, eol: Eol): string {
   return content === "" ? eol : `${eol}${content.split("\n").join(eol)}${eol}${eol}`
+}
+
+/** What a deleted update holds in place of its text (spec 8.5). */
+export const TOMBSTONE_TEXT = "*This update was deleted.*"
+
+const KNOWN_UPDATE_ATTRIBUTES = ["id", "at", "edited_at", "deleted_at"]
+
+/**
+ * The attributes of an update marker after a change. Attributes the app does not know stay where they
+ * are, with their values (INV-2); a known one keeps its place, and a new one follows the known ones.
+ */
+export function updateAttributes(
+  current: readonly MarkerAttribute[],
+  values: {
+    readonly id: string
+    readonly at: string
+    readonly editedAt: string | null
+    readonly deletedAt: string | null
+  },
+): MarkerAttribute[] {
+  const wanted: Record<string, string | null> = {
+    id: values.id,
+    at: values.at,
+    edited_at: values.editedAt,
+    deleted_at: values.deletedAt,
+  }
+  const result: MarkerAttribute[] = []
+  for (const attribute of current) {
+    if (!KNOWN_UPDATE_ATTRIBUTES.includes(attribute.name)) {
+      result.push(attribute)
+    } else if (wanted[attribute.name] != null) {
+      result.push({ name: attribute.name, value: wanted[attribute.name] as string })
+    }
+  }
+  for (const name of KNOWN_UPDATE_ATTRIBUTES) {
+    const value = wanted[name]
+    if (value != null && !result.some((attribute) => attribute.name === name)) {
+      const lastKnown = result.findLastIndex((attribute) => KNOWN_UPDATE_ATTRIBUTES.includes(attribute.name))
+      result.splice(lastKnown + 1, 0, { name, value })
+    }
+  }
+  return result
+}
+
+/**
+ * An update as the app writes it (spec 6.1, 8.5): its markers, the heading that repeats the time, and
+ * the content. The result ends with a line break.
+ */
+export function renderUpdateBlock(
+  update: {
+    readonly attributes: readonly MarkerAttribute[]
+    readonly at: string
+    readonly editedAt: string | null
+    readonly deletedAt: string | null
+    readonly text: string
+  },
+  eol: Eol,
+): string {
+  const attributes = update.attributes.map((attribute) => `${attribute.name}="${attribute.value}"`).join(" ")
+  const state = update.deletedAt !== null ? " (deleted)" : update.editedAt !== null ? " (edited)" : ""
+  const heading = `### ${update.at.slice(0, 10)} ${update.at.slice(11, 16)} UTC${state}`
+  return [
+    `<!-- napkid:update:start ${attributes} -->`,
+    "",
+    heading,
+    "",
+    ...update.text.split("\n"),
+    "",
+    "<!-- napkid:update:end -->",
+    "",
+  ].join(eol)
 }
 
 /** The standard body of an issue file (spec 6.1), starting right after the frontmatter. */
