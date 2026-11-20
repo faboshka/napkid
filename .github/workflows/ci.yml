@@ -117,3 +117,21 @@ jobs:
           path: apps/desktop/test-results
           if-no-files-found: ignore
           retention-days: 7
+
+  # The one check that the branch rule on GitHub names (docs/ci.md). It passes only when every job in
+  # `needs` passed, on every system the job ran on. To require another job, add it to `needs`.
+  required:
+    name: required
+    needs: [static, test, e2e]
+    # Without this the job is skipped as soon as a needed job fails or the run is cancelled, and GitHub
+    # counts a skipped required check as passed.
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every needed job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "${NEEDS}" | jq --raw-output 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "${NEEDS}" | jq --exit-status 'length > 0 and all(.[]; .result == "success")' > /dev/null
