@@ -43,7 +43,7 @@ criteria are defined in [spec section 21](spec.md#21-development-phases).
 | An end-to-end smoke test proves the renderer cannot reach Node.js and IPC works only through the preload API | Verified on macOS (6 tests). Windows and Linux: not verified. |
 | The theme choice applies without flash and persists | Persistence, the scheme being set before the window exists, and the matching window background are tested. That nothing visibly flashes is a judgment by eye and has not been made. |
 | `pnpm check` passes | Yes: format, lint, docs check, 10 type-check projects, 131 tests. |
-| CI passes on a pull request, with test and end-to-end jobs green on three OS | Not seen from the development machine. Phase 0 was merged through a pull request; whether every job was green is for the owner to confirm. |
+| CI passes on a pull request, with test and end-to-end jobs green on three OS | Yes: every job of the Phase 0 pull request was green, as the owner confirmed. |
 
 ### Spikes settled
 
@@ -145,8 +145,8 @@ In the `ci` workflow:
 5. On Linux, the step "Tests with the coverage thresholds" ran and passed.
 6. `static`: the secret scan and the docs ASCII check pass with the new files.
 
-Still open from Phase 0, because run results cannot be seen from the development machine: that all
-jobs of the Phase 0 pull request were green, and the `package` workflow (item 6 of the Phase 0 list).
+Still open from Phase 0: the `package` workflow, started by hand (item 6 of the Phase 0 list). Run
+results cannot be read from the development machine, so the owner reports them.
 
 ### To try by hand on Windows
 
@@ -198,25 +198,21 @@ App shell, unchanged since Phase 0:
 
 For the owner. None blocks Phase 2.
 
-1. Three reading rules were decided without an answer and wait for confirmation
-   ([ADR 0010](adr/0010-reading-hand-written-files.md), points 1 to 3): timestamps with a fraction of
-   a second are valid; an unquoted title or tag that YAML types as a number or boolean is read as
-   text; `tags: feature` stays a Warning. The other rules of that record fill gaps of the spec and are
-   written into it; say so if one of them is not what you want.
-2. From the [reference project review](notes/2026-11-12-reference-project-review.md#not-covered-by-the-spec-questions-for-the-owner):
-   Q1 (a second record of used IDs) and Q13 (the extension of revision snapshots) were answered by
-   following the spec as written; both are cheap to change now and expensive after the first real
-   workspace. Q10, Q15, and Q16 belong to Phases 4, 6, and 2. Q17 to Q23 concern the interface.
-3. The Debian package needs a maintainer contact. `electron-builder.yml` carries a placeholder
-   address built from the GitHub user name. What should it be?
-4. The interface uses the system font stack; no font is bundled (review question Q24).
-5. `tslib` (0BSD) is a transitive production dependency and is noted in `dependencies.md` as
-   acceptable. Confirm.
-6. `skipLibCheck` is on, for the reason in `development.md`. Confirm.
-7. Markdown is not formatted by a tool ([ADR 0001](adr/0001-lint-and-format-with-biome.md)). Confirm.
-8. From spec Appendix B: repository visibility (it decides whether runner minutes cost anything);
-   signing certificates for macOS and Windows; the performance targets of section 15; the behavior
-   changes of A.2 item 13, A.4, and A.5 that were not discussed yet.
+1. From the [reference project review](notes/2026-11-12-reference-project-review.md#not-covered-by-the-spec-questions-for-the-owner):
+   Q10, Q15, and Q16 belong to Phases 4, 6, and 2. Q17 to Q23 concern the interface. The questions
+   about reading files are settled ([ADR 0010](adr/0010-reading-hand-written-files.md)).
+
+Set aside by the owner for now. Each stays as it is until the phase that needs an answer:
+
+- The maintainer contact of the Debian package: `electron-builder.yml` carries a placeholder address
+  built from the GitHub user name. Needed before a Linux package is published (Phase 7).
+- The interface font: the system font stack, no font bundled (review question Q24).
+- `tslib` (0BSD) as a transitive production dependency, `skipLibCheck`, and Markdown that no tool
+  formats: as described in `dependencies.md`, `development.md`, and
+  [ADR 0001](adr/0001-lint-and-format-with-biome.md).
+- Spec Appendix B: repository visibility, signing certificates for macOS and Windows, the performance
+  targets of section 15, and the behavior changes of A.2 item 13, A.4, and A.5. Signing and the
+  targets matter in Phase 7.
 
 ## Next: Phase 2 - Board
 

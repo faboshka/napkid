@@ -1,6 +1,7 @@
 # 0010. How strictly files are read
 
-Status: Accepted, with points 1 to 3 awaiting confirmation by the owner
+Status: Accepted. On 2026-11-20 the owner confirmed points 1 to 3, and that used IDs get no second
+record and revision snapshots keep the `.md` extension.
 
 Date: 2026-11-20
 
