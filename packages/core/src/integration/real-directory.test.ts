@@ -1,8 +1,8 @@
 import { spawn, spawnSync } from "node:child_process"
-import { cp, mkdir, readFile, stat, symlink, writeFile } from "node:fs/promises"
+import { cp, mkdir, readFile, rename, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { hostname } from "node:os"
 import { join } from "node:path"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { createFaultFileSystem } from "../persistence/fault-file-system"
 import { createNodeFileSystem } from "../persistence/node-file-system"
 import { loadCorpus } from "../test-support/corpus"
@@ -135,6 +135,31 @@ describe("a workspace on disk", () => {
       "WORKSPACE_NOT_FOUND",
     )
   })
+})
+
+describe("watching a real directory (spec 11.2, P4)", () => {
+  it("notices files that another program creates, saves by rename, and deletes while the workspace is open", async () => {
+    const { root, fs } = await realWorkspace()
+    const session = expectOk(await openWorkspace(fs, environment()))
+    const shows = (expected: string[]) =>
+      vi.waitFor(() => expect(session.listActive().map((issue) => issue.title)).toEqual(expected), {
+        timeout: 15_000,
+        interval: 50,
+      })
+
+    await writeFile(join(root, "000007.md"), issueText(7))
+    await shows(["Issue 7"])
+
+    // Many editors save by writing a second file and renaming it over the first.
+    await writeFile(join(root, "000007.md.tmp"), issueText(7).replace("Issue 7", "Saved by rename"))
+    await rename(join(root, "000007.md.tmp"), join(root, "000007.md"))
+    await shows(["Saved by rename"])
+
+    await writeFile(join(root, "notes.txt"), "not an issue")
+    await rm(join(root, "000007.md"))
+    await shows([])
+    await session.close()
+  }, 60_000)
 })
 
 describe("scenario I: symbolic links inside a workspace (INV-10)", () => {

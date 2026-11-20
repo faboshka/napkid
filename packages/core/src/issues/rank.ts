@@ -104,3 +104,24 @@ export function rankBetween(lower: string | null, upper: string | null): string 
     ? accept(midpoint("", strip(bound)), null, upper)
     : accept(midpoint(strip(bound), null), lower, null)
 }
+
+/**
+ * Ranks for a whole column, in order and evenly spread, for a rebalance (spec 8.4). They are as short as
+ * the number of issues allows and leave room between any two of them.
+ */
+export function spreadRanks(count: number): string[] {
+  let width = STEP_WIDTH
+  while (BASE ** width < (count + 1) * 2) {
+    width += 1
+  }
+  const gap = Math.floor(BASE ** width / (count + 1))
+  return Array.from({ length: count }, (_, index) => {
+    let value = (index + 1) * gap
+    let digits = ""
+    for (let place = 0; place < width; place += 1) {
+      digits = (DIGITS[value % BASE] as string) + digits
+      value = Math.floor(value / BASE)
+    }
+    return strip(digits)
+  })
+}

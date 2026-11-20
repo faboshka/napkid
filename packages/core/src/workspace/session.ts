@@ -8,14 +8,19 @@ import {
   IssueChangeSchema,
   type IssueDetail,
   type IssueSummary,
+  type MoveTarget,
+  MoveTargetSchema,
   ok,
   type WorkspaceConfig,
   type WorkspaceProblem,
 } from "@napkid/contracts"
 import { CoreError } from "../errors/core-error"
 import { type RevisionEvent, type RevisionSource, readHead, renderRevisionMetadata } from "../history/revisions"
+import { statusProblem } from "../issues/classify"
 import { editIssueFile, type IssueDocument, type IssueEdit, renderNewIssue } from "../issues/issue-file"
-import { INITIAL_RANK, rankBetween } from "../issues/rank"
+import { parseIssueFileName } from "../issues/issue-id"
+import { type Placement, placeInColumn } from "../issues/placement"
+import { rankBetween } from "../issues/rank"
 import { type FileSystem, FileSystemError, isFileSystemError, toCoreError } from "../persistence/file-system"
 import { contentHash } from "../persistence/hash"
 import {
@@ -35,11 +40,13 @@ import {
   describeIssue,
   duplicateProblem,
   findDuplicate,
+  type IndexedIssue,
   readIssueFile,
+  scanActiveIssues,
   summarize,
   withDuplicateRanks,
 } from "./scan"
-import { readState, renderState, type WorkspaceState } from "./state"
+import { highestSeenId, readState, renderState, type WorkspaceState } from "./state"
 
 export type WorkspaceEvent =
   | { readonly type: "issue-added" | "issue-changed"; readonly id: number; readonly version: string }
@@ -63,6 +70,12 @@ export interface WorkspaceSession {
   getIssue(id: number): Promise<IpcResult<IssueDetail>>
   createIssue(input: CreateIssueInput): Promise<IpcResult<IssueDetail>>
   applyChange(id: number, change: IssueChange): Promise<IpcResult<IssueDetail>>
+  /** Puts an issue between two others in a column, changing its status if the column is another one (spec 8.4). */
+  moveIssue(id: number, target: MoveTarget): Promise<IpcResult<IssueSummary>>
+  /** Gives a status to a file whose only fault is a status the configuration does not have (spec 6.8). */
+  chooseStatus(id: number, status: string): Promise<IpcResult<IssueDetail>>
+  /** Compares the root with the index and brings the index up to date (spec 11.3). Changes no file. */
+  refresh(): Promise<IpcResult<null>>
   /** The committed operation that is waiting for a blocked file, if there is one (spec 10.4). */
   pendingOperation(): PendingTransaction | null
   retryPendingOperation(): Promise<IpcResult<null>>
@@ -77,9 +90,12 @@ export interface SessionParts {
   readonly lock: WorkspaceLock
   readonly config: WorkspaceConfig
   readonly state: WorkspaceState
-  readonly issues: readonly IssueSummary[]
+  readonly issues: readonly IndexedIssue[]
   readonly problems: readonly WorkspaceProblem[]
 }
+
+/** Hints from the watcher are collected for this long before the root is looked at (spec 11.2). */
+export const WATCH_DEBOUNCE_MS = 200
 
 const FIELD_NAMES = {
   "set-title": "title",
@@ -88,6 +104,17 @@ const FIELD_NAMES = {
   "set-due-date": "due_date",
   "set-tags": "tags",
 } as const
+
+type StopCode = "WORKSPACE_LOCK_LOST" | "WORKSPACE_RECOVERY_REQUIRED"
+type Draft = { -readonly [K in keyof IssueEdit]: IssueEdit[K] }
+
+/** One issue file on its way from what is on disk to what the operation wants there. */
+interface Rewrite {
+  readonly id: number
+  readonly current: { readonly document: IssueDocument; readonly mtimeMs: number }
+  readonly next: IssueDocument
+  readonly events: readonly RevisionEvent[]
+}
 
 function sameValue(a: string | readonly string[] | null, b: string | readonly string[] | null): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
@@ -105,13 +132,14 @@ export function failure(error: unknown, log: Environment["log"]): IpcResult<neve
 
 export function createSession(parts: SessionParts): WorkspaceSession {
   const { fs, environment, lock, config } = parts
-  const index = new Map<number, IssueSummary>(parts.issues.map((issue) => [issue.id, issue]))
+  const index = new Map<number, IndexedIssue>(parts.issues.map((issue) => [issue.summary.id, issue]))
   let problems = [...parts.problems]
   let nextId = parts.state.nextId
   let pending: { transaction: PendingTransaction; journal: Journal; ids: readonly number[] } | null = null
   let stopped: CoreError | null = null
   let closed = false
   let tail: Promise<unknown> = Promise.resolve()
+  let cancelReconcile: (() => void) | null = null
   const listeners = new Set<(event: WorkspaceEvent) => void>()
 
   function emit(event: WorkspaceEvent): void {
@@ -136,10 +164,15 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     return run
   }
 
-  function stop(error: CoreError & { code: "WORKSPACE_LOCK_LOST" | "WORKSPACE_RECOVERY_REQUIRED" }): never {
+  function halt(error: CoreError, code: StopCode): void {
     stopped = error
     stopRefreshing()
-    emit({ type: "closed", code: error.code })
+    stopWatching()
+    emit({ type: "closed", code })
+  }
+
+  function stop(error: CoreError, code: StopCode): never {
+    halt(error, code)
     throw error
   }
 
@@ -159,28 +192,42 @@ export function createSession(parts: SessionParts): WorkspaceSession {
   const stopRefreshing = environment.repeat(LOCK_REFRESH_INTERVAL_MS, () => {
     lock.refresh().catch((error: unknown) => {
       if (error instanceof CoreError && error.code === "WORKSPACE_LOCK_LOST" && stopped === null) {
-        stopped = error
-        stopRefreshing()
-        emit({ type: "closed", code: "WORKSPACE_LOCK_LOST" })
+        halt(error, "WORKSPACE_LOCK_LOST")
       } else if (stopped === null) {
         environment.log("warn", `The workspace lock could not be refreshed: ${String(error)}`)
       }
     })
   })
 
+  function summaries(): IssueSummary[] {
+    return [...index.values()].map((entry) => entry.summary)
+  }
+
+  function columnOf(status: string, except: number | null): IssueSummary[] {
+    return summaries()
+      .filter((issue) => issue.status === status && issue.id !== except)
+      .sort(compareIssues)
+  }
+
+  /** The summary with the Warning that only its neighbors can cause: a rank shared within the column. */
   function decorated(summary: IssueSummary): IssueSummary {
-    const sharesRank =
-      summary.rank !== null &&
-      [...index.values()].some(
-        (other) => other.id !== summary.id && other.status === summary.status && other.rank === summary.rank,
-      )
-    return sharesRank ? (withDuplicateRanks([summary, summary])[0] as IssueSummary) : summary
+    return withDuplicateRanks([...columnOf(summary.status, summary.id), summary]).at(-1) as IssueSummary
+  }
+
+  function forgetProblems(path: string): void {
+    if (problems.some((entry) => entry.path === path)) {
+      problems = problems.filter((entry) => entry.path !== path)
+      emit({ type: "problems-changed" })
+    }
   }
 
   /** Reads an issue file again and brings the index and the problem list in line with it. */
-  async function load(id: number): Promise<{ document: IssueDocument; mtimeMs: number }> {
+  async function load(
+    id: number,
+    options: { allowUnknownStatus?: boolean } = {},
+  ): Promise<{ document: IssueDocument; mtimeMs: number }> {
     const path = issuePath(id)
-    let reading = await readIssueFile(fs, path, id, config)
+    let reading = await readIssueFile(fs, path, id, config, options)
     if (reading.kind === "issue") {
       // A second file for the same ID makes both unmanageable, however sound this one is (spec 6.8).
       const other = await findDuplicate(fs, id, path)
@@ -188,11 +235,10 @@ export function createSession(parts: SessionParts): WorkspaceSession {
         reading = { kind: "problem", problem: duplicateProblem(path, id, other) }
       }
     }
-    const hadProblem = problems.some((entry) => entry.path === path)
     if (reading.kind === "issue") {
-      if (hadProblem) {
-        problems = problems.filter((entry) => entry.path !== path)
-        emit({ type: "problems-changed" })
+      // With an unknown status the file stays a Problem until the new status is committed.
+      if (statusProblem(reading.document.fields, config) === null) {
+        forgetProblems(path)
       }
       return reading
     }
@@ -202,37 +248,28 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     if (reading.kind === "missing") {
       throw new CoreError("ISSUE_NOT_FOUND", `Issue ${id} does not exist among the active issues.`)
     }
-    const known = problems.some((entry) => entry.path === path && entry.code === reading.problem.code)
-    if (!known) {
-      problems = [...problems.filter((entry) => entry.path !== path), reading.problem]
+    const found = reading.problem
+    if (!problems.some((entry) => entry.path === path && entry.code === found.code)) {
+      problems = [...problems.filter((entry) => entry.path !== path), found]
       emit({ type: "problems-changed" })
     }
-    throw new CoreError("ISSUE_READ_ONLY", `Issue ${id} cannot be changed in napkid. ${reading.problem.message}`, {
-      details: reading.problem,
+    throw new CoreError("ISSUE_READ_ONLY", `Issue ${id} cannot be changed in napkid. ${found.message}`, {
+      details: found,
     })
   }
 
-  function remember(document: IssueDocument, mtimeMs: number, added: boolean): IssueDetail {
+  function remember(document: IssueDocument, mtimeMs: number): IssueDetail {
     const summary = summarize(document, mtimeMs, config)
-    const changed = index.get(summary.id)?.version !== summary.version
-    index.set(summary.id, summary)
-    if (added || changed) {
-      emit({ type: added ? "issue-added" : "issue-changed", id: summary.id, version: summary.version })
+    const before = index.get(summary.id)
+    // The time on disk is not known here, so the next reconciliation reads the file once more and
+    // finds the content it already has (spec 11.4).
+    index.set(summary.id, { summary, size: document.bytes.byteLength, mtimeMs: Number.NaN, checkedAt: 0 })
+    if (before === undefined) {
+      emit({ type: "issue-added", id: summary.id, version: summary.version })
+    } else if (before.summary.version !== summary.version) {
+      emit({ type: "issue-changed", id: summary.id, version: summary.version })
     }
     return describeIssue(document, decorated(summary))
-  }
-
-  /** A rank that puts an issue in front of every ranked issue of a column. */
-  function topRank(status: string, except: number | null): string {
-    const first = [...index.values()]
-      .filter((issue) => issue.status === status && issue.id !== except && issue.rank !== null)
-      .sort(compareIssues)[0]
-    if (first?.rank === undefined || first.rank === null) {
-      return INITIAL_RANK
-    }
-    // Without room in front of the first rank the two share it and are ordered by ID, with a Warning on
-    // both, until the column is rebalanced (docs/progress.md).
-    return rankBetween(null, first.rank) ?? first.rank
   }
 
   function categoryOf(status: string): "active" | "completed" | undefined {
@@ -272,7 +309,7 @@ export function createSession(parts: SessionParts): WorkspaceSession {
               await lock.verify()
             } catch (error) {
               if (error instanceof CoreError && error.code === "WORKSPACE_LOCK_LOST") {
-                stop(error as CoreError & { code: "WORKSPACE_LOCK_LOST" })
+                stop(error, "WORKSPACE_LOCK_LOST")
               }
               throw error
             }
@@ -285,9 +322,7 @@ export function createSession(parts: SessionParts): WorkspaceSession {
         throw new CoreError(
           "ISSUE_CONFLICT",
           `"${error.path}" was changed by another program just now. Nothing was saved.`,
-          {
-            details: { path: error.path },
-          },
+          { details: { path: error.path } },
         )
       }
       throw error
@@ -317,7 +352,8 @@ export function createSession(parts: SessionParts): WorkspaceSession {
         "WORKSPACE_RECOVERY_REQUIRED",
         `"${outcome.path}" changed while a change was being written. Open the workspace again to resolve it.`,
         { details: transaction },
-      ) as CoreError & { code: "WORKSPACE_RECOVERY_REQUIRED" },
+      ),
+      "WORKSPACE_RECOVERY_REQUIRED",
     )
   }
 
@@ -358,17 +394,106 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     })
   }
 
-  async function change(id: number, input: IssueChange): Promise<IssueDetail> {
+  function isMissing(document: IssueDocument, key: "rank" | "created_at" | "updated_at"): boolean {
+    const value = {
+      rank: document.fields.rank,
+      created_at: document.fields.createdAt,
+      updated_at: document.fields.updatedAt,
+    }
+    // A value that is present but not valid is the user's to fix (spec 6.8); only an absent one is written.
+    return (
+      value[key] === null &&
+      !document.warnings.some((warning) => warning.field === key && !warning.code.endsWith("missing"))
+    )
+  }
+
+  /**
+   * What a hand-written file lacks and gets with the first change (spec 6.7). A change that only moves
+   * the issue within its column does not count as an update, so it leaves `updated_at` at the time the
+   * file already stood for.
+   */
+  function completed(document: IssueDocument, mtimeMs: number, edit: Draft, touch: boolean): Draft {
+    const result: Draft = { ...edit }
+    if (isMissing(document, "created_at")) {
+      result.createdAt = formatTimestamp(mtimeMs)
+    }
+    if (touch) {
+      result.updatedAt = formatTimestamp(environment.now())
+    } else if (isMissing(document, "updated_at")) {
+      result.updatedAt = formatTimestamp(mtimeMs)
+    }
+    return result
+  }
+
+  function edited(document: IssueDocument, edit: IssueEdit): IssueDocument {
+    const result = editIssueFile(document, edit)
+    if (!result.ok) {
+      throw new CoreError("INVALID_MARKDOWN", result.message)
+    }
+    return result.document
+  }
+
+  /** The other issues of a column that a rebalance gives new ranks (spec 8.4). */
+  async function rankRewrites(others: ReadonlyMap<number, string>): Promise<Rewrite[]> {
+    const rewrites: Rewrite[] = []
+    for (const [id, rank] of others) {
+      const current = await load(id)
+      const from = current.document.fields.rank
+      const next = edited(current.document, completed(current.document, current.mtimeMs, { rank }, false))
+      rewrites.push({ id, current, next, events: [{ type: "rank_changed", from, to: rank }] })
+    }
+    return rewrites
+  }
+
+  async function commitRewrites(operation: string, rewrites: readonly Rewrite[]): Promise<void> {
+    const steps: PlannedStep[] = []
+    for (const rewrite of rewrites) {
+      const { document, mtimeMs } = rewrite.current
+      const current = { bytes: document.bytes, version: document.version, mtimeMs }
+      steps.push(...(await issueSteps(rewrite.id, current, rewrite.next.bytes, rewrite.events, "application")))
+    }
+    await commit(
+      operation,
+      steps,
+      rewrites.map((rewrite) => rewrite.id),
+    )
+    for (const rewrite of rewrites) {
+      forgetProblems(issuePath(rewrite.id))
+      remember(rewrite.next, environment.now())
+    }
+  }
+
+  /** The completion time that goes with a status (spec 8.9), as an edit: a time, `null` to remove, or nothing. */
+  function completionFor(document: IssueDocument, status: string): Pick<Draft, "completedAt"> {
+    const { fields } = document
+    const from = categoryOf(fields.status)
+    const to = categoryOf(status)
+    if (to === "active") {
+      return fields.completedAt === null ? {} : { completedAt: null }
+    }
+    if (from === "completed" || (from === undefined && fields.completedAt !== null)) {
+      return {}
+    }
+    return { completedAt: formatTimestamp(environment.now()) }
+  }
+
+  async function change(
+    id: number,
+    input: IssueChange,
+    options: { allowUnknownStatus?: boolean } = {},
+  ): Promise<IssueDetail> {
     const parsedChange = IssueChangeSchema.safeParse(input)
     if (!parsedChange.success) {
       invalid(parsedChange.error.issues[0]?.message ?? "The change is not valid.")
     }
     const request = parsedChange.data
     assertWritable()
-    const { document, mtimeMs } = await load(id)
+    const current = await load(id, options)
+    const { document, mtimeMs } = current
     const { fields } = document
     const detail = (): IssueDetail => describeIssue(document, decorated(summarize(document, mtimeMs, config)))
-    const edit: { -readonly [K in keyof IssueEdit]: IssueEdit[K] } = {}
+    let edit: Draft = {}
+    let placement: Placement | null = null
     const events: RevisionEvent[] = []
 
     if (request.type === "set-description") {
@@ -382,14 +507,14 @@ export function createSession(parts: SessionParts): WorkspaceSession {
       edit.description = request.text
       events.push({ type: "description_changed" })
     } else {
-      const current: Record<Exclude<IssueChange["type"], "set-description">, string | readonly string[] | null> = {
+      const values: Record<Exclude<IssueChange["type"], "set-description">, string | readonly string[] | null> = {
         "set-title": fields.title,
         "set-status": fields.status,
         "set-priority": fields.priority,
         "set-due-date": fields.dueDate,
         "set-tags": fields.tags,
       }
-      const before = current[request.type]
+      const before = values[request.type]
       if (sameValue(before, request.value)) {
         return detail()
       }
@@ -400,20 +525,14 @@ export function createSession(parts: SessionParts): WorkspaceSession {
         case "set-title":
           edit.title = request.value
           break
-        case "set-status": {
-          const category = categoryOf(request.value)
-          if (category === undefined) {
+        case "set-status":
+          if (categoryOf(request.value) === undefined) {
             invalid(`"${request.value}" is not a status of this workspace.`)
           }
-          edit.status = request.value
-          edit.rank = topRank(request.value, id)
-          if (category === "active" && fields.completedAt !== null) {
-            edit.completedAt = null
-          } else if (category === "completed" && categoryOf(fields.status) !== "completed") {
-            edit.completedAt = formatTimestamp(environment.now())
-          }
+          // A status chosen in the issue view has no neighbors to go between: top of the column.
+          placement = placeInColumn(columnOf(request.value, id), 0)
+          edit = { status: request.value, rank: placement.rank, ...completionFor(document, request.value) }
           break
-        }
         case "set-priority":
           checkFieldValue("priority", request.value === null, false)
           checkPriority(request.value)
@@ -431,33 +550,22 @@ export function createSession(parts: SessionParts): WorkspaceSession {
       events.push({ type: "field_changed", field: FIELD_NAMES[request.type], from: before, to: request.value })
     }
 
-    // What a hand-written file lacks is written with the first change (spec 6.7).
-    const missing = (code: string, field: string): boolean =>
-      document.warnings.some((warning) => warning.code === code && warning.field === field)
-    if (edit.rank === undefined && missing("rank-missing", "rank")) {
-      edit.rank = topRank(edit.status ?? fields.status, id)
+    if (edit.rank === undefined && isMissing(document, "rank")) {
+      // In front of the ranked issues of its column. Only when no rank fits there is the column rebalanced.
+      const column = columnOf(fields.status, id)
+      const firstRanked = column.find((issue) => issue.rank !== null)
+      const rank = rankBetween(null, firstRanked?.rank ?? null)
+      placement = rank === null ? placeInColumn(column, 0) : { rank, others: new Map() }
+      edit.rank = placement.rank
     }
-    if (fields.createdAt === null && !missing("timestamp-invalid", "created_at")) {
-      edit.createdAt = formatTimestamp(mtimeMs)
-    }
-    edit.updatedAt = formatTimestamp(environment.now())
 
-    const result = editIssueFile(document, edit)
-    if (!result.ok) {
-      throw new CoreError("INVALID_MARKDOWN", result.message)
-    }
-    const steps = await issueSteps(
-      id,
-      { bytes: document.bytes, version: document.version, mtimeMs },
-      result.document.bytes,
-      events,
-      "application",
-    )
+    const next = edited(document, completed(document, mtimeMs, edit, true))
+    const rewrites = [{ id, current, next, events }, ...(await rankRewrites(placement?.others ?? new Map()))]
     try {
-      await commit(`Change issue ${id}`, steps, [id])
+      await commitRewrites(`Change issue ${id}`, rewrites)
     } catch (error) {
       if (error instanceof CoreError && error.code === "ISSUE_CONFLICT") {
-        const fresh = await load(id)
+        const fresh = await load(id, options)
         conflict(
           id,
           describeIssue(fresh.document, decorated(summarize(fresh.document, fresh.mtimeMs, config))),
@@ -466,7 +574,63 @@ export function createSession(parts: SessionParts): WorkspaceSession {
       }
       throw error
     }
-    return remember(result.document, environment.now(), false)
+    return describeIssue(next, decorated(summarize(next, environment.now(), config)))
+  }
+
+  async function move(id: number, input: MoveTarget): Promise<IssueSummary> {
+    const parsedTarget = MoveTargetSchema.safeParse(input)
+    if (!parsedTarget.success) {
+      invalid(parsedTarget.error.issues[0]?.message ?? "The move is not valid.")
+    }
+    const target = parsedTarget.data
+    assertWritable()
+    const current = await load(id)
+    const { document, mtimeMs } = current
+    const { fields } = document
+    const here = (): IssueSummary => decorated(summarize(document, mtimeMs, config))
+    if (fields.status !== target.seen.status || fields.rank !== target.seen.rank) {
+      conflict(id, describeIssue(document, here()), "The position")
+    }
+    if (categoryOf(target.status) === undefined) {
+      invalid(`"${target.status}" is not a status of this workspace.`)
+    }
+
+    const column = columnOf(target.status, id)
+    const at = (neighbor: number | null): number => {
+      const position = neighbor === null ? -1 : column.findIndex((issue) => issue.id === neighbor)
+      if (neighbor !== null && position === -1) {
+        conflict(id, describeIssue(document, here()), `The column around issue ${neighbor}, a neighbor`)
+      }
+      return position
+    }
+    const previous = at(target.previousId)
+    const next = at(target.nextId)
+    if (previous !== -1 && next !== -1 && next < previous) {
+      conflict(id, describeIssue(document, here()), "The order of the column")
+    }
+    const position = previous !== -1 ? previous + 1 : Math.max(next, 0)
+
+    if (target.status === fields.status) {
+      // Dropped where it already is: nothing to write (spec 8.1).
+      const own = [...column, summarize(document, mtimeMs, config)].sort(compareIssues)
+      if (own.findIndex((issue) => issue.id === id) === position) {
+        return here()
+      }
+    }
+
+    const placement = placeInColumn(column, position)
+    const sameColumn = target.status === fields.status
+    const edit: Draft = sameColumn
+      ? { rank: placement.rank }
+      : { status: target.status, rank: placement.rank, ...completionFor(document, target.status) }
+    const events: RevisionEvent[] = sameColumn
+      ? [{ type: "rank_changed", from: fields.rank, to: placement.rank }]
+      : [{ type: "field_changed", field: "status", from: fields.status, to: target.status }]
+    // A reorder within a column is not an update of the issue (spec 8.4).
+    const moved = edited(document, completed(document, mtimeMs, edit, !sameColumn))
+    const rewrites = [{ id, current, next: moved, events }, ...(await rankRewrites(placement.others))]
+    await commitRewrites(`Move issue ${id}`, rewrites)
+    return decorated(summarize(moved, environment.now(), config))
   }
 
   async function create(input: CreateIssueInput): Promise<IssueDetail> {
@@ -492,17 +656,18 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     checkPriority(priority)
 
     // The stored state is read again on purpose: the transaction is based on the bytes that are on disk.
+    // So are the names in the workspace: a file that another program put anywhere in it, also in the
+    // archive or the trash, takes its ID out of circulation (INV-8).
     const stored = await readState(fs)
-    let id = Math.max(nextId, stored?.state.nextId ?? 1)
-    while ((await fs.stat(issuePath(id))) !== null) {
-      id += 1
-    }
+    const id = Math.max(nextId, stored?.state.nextId ?? 1, (await highestSeenId(fs)) + 1)
     const now = environment.now()
+    // A new issue goes to the top of its column (spec 8.2).
+    const placement = placeInColumn(columnOf(status, null), 0)
     const rendered = renderNewIssue({
       id,
       title: request.title,
       status,
-      rank: topRank(status, null),
+      rank: placement.rank,
       priority,
       dueDate,
       tags,
@@ -519,6 +684,7 @@ export function createSession(parts: SessionParts): WorkspaceSession {
       }
       throw error
     })
+    const others = await rankRewrites(placement.others)
     // The ID is consumed first: after a crash the counter can be ahead of the files, never behind (INV-8).
     const steps: PlannedStep[] = [
       {
@@ -529,9 +695,46 @@ export function createSession(parts: SessionParts): WorkspaceSession {
       },
       ...(await issueSteps(id, null, rendered.document.bytes, [{ type: "issue_created" }], "application")),
     ]
-    await commit(`Create issue ${id}`, steps, [id])
+    for (const other of others) {
+      const { document, mtimeMs } = other.current
+      const current = { bytes: document.bytes, version: document.version, mtimeMs }
+      steps.push(...(await issueSteps(other.id, current, other.next.bytes, other.events, "application")))
+    }
+    await commit(`Create issue ${id}`, steps, [id, ...others.map((other) => other.id)])
     nextId = id + 1
-    return remember(rendered.document, now, true)
+    for (const other of others) {
+      remember(other.next, now)
+    }
+    return remember(rendered.document, now)
+  }
+
+  async function reconcile(): Promise<null> {
+    const scan = await scanActiveIssues(fs, config, environment.now(), index)
+    const seen = new Set<number>()
+    for (const entry of scan.issues) {
+      const { id, version } = entry.summary
+      const before = index.get(id)
+      seen.add(id)
+      index.set(id, entry)
+      if (before === undefined) {
+        emit({ type: "issue-added", id, version })
+      } else if (before.summary.version !== version) {
+        emit({ type: "issue-changed", id, version })
+      }
+    }
+    for (const id of [...index.keys()]) {
+      if (!seen.has(id)) {
+        index.delete(id)
+        emit({ type: "issue-removed", id })
+      }
+    }
+    if (JSON.stringify(scan.problems) !== JSON.stringify(problems)) {
+      problems = [...scan.problems]
+      emit({ type: "problems-changed" })
+    }
+    // A file that another program created takes its ID out of circulation (spec 6.7).
+    nextId = Math.max(nextId, scan.highestId + 1)
+    return null
   }
 
   async function retry(): Promise<null> {
@@ -560,7 +763,8 @@ export function createSession(parts: SessionParts): WorkspaceSession {
               message: outcome.reason,
             },
           },
-        ) as CoreError & { code: "WORKSPACE_RECOVERY_REQUIRED" },
+        ),
+        "WORKSPACE_RECOVERY_REQUIRED",
       )
     }
     await finishTransaction(fs, pending.journal.id)
@@ -570,10 +774,29 @@ export function createSession(parts: SessionParts): WorkspaceSession {
       const loaded = await load(id).catch(() => null)
       if (loaded !== null) {
         nextId = Math.max(nextId, id + 1)
-        remember(loaded.document, loaded.mtimeMs, !index.has(id))
+        remember(loaded.document, loaded.mtimeMs)
       }
     }
     return null
+  }
+
+  // Our own writes are reported here too. The look that follows finds the content the index already
+  // has and says nothing (spec 11.4). Changes below `.napkid/` and to unrelated files are not followed.
+  const unwatch = fs.watchRoot?.((name) => {
+    if (closed || stopped !== null || (name !== null && parseIssueFileName(name).kind === "not-a-candidate")) {
+      return
+    }
+    cancelReconcile?.()
+    cancelReconcile = environment.after(WATCH_DEBOUNCE_MS, () => {
+      cancelReconcile = null
+      void enqueue(reconcile)
+    })
+  })
+
+  function stopWatching(): void {
+    unwatch?.()
+    cancelReconcile?.()
+    cancelReconcile = null
   }
 
   return {
@@ -581,7 +804,7 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     config: () => config,
     listActive() {
       const order = new Map(config.statuses.options.map((option, position) => [option.id, position]))
-      return withDuplicateRanks([...index.values()]).sort(
+      return withDuplicateRanks(summaries()).sort(
         (a, b) => (order.get(a.status) ?? 0) - (order.get(b.status) ?? 0) || compareIssues(a, b),
       )
     },
@@ -589,10 +812,19 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     getIssue: (id) =>
       enqueue(async () => {
         const { document, mtimeMs } = await load(id)
-        return remember(document, mtimeMs, !index.has(id))
+        return remember(document, mtimeMs)
       }),
     createIssue: (input) => enqueue(() => create(input)),
     applyChange: (id, input) => enqueue(() => change(id, input)),
+    moveIssue: (id, target) => enqueue(() => move(id, target)),
+    chooseStatus: (id, status) =>
+      enqueue(async () => {
+        assertWritable()
+        const { document } = await load(id, { allowUnknownStatus: true })
+        const request: IssueChange = { type: "set-status", value: status, seen: document.fields.status }
+        return change(id, request, { allowUnknownStatus: true })
+      }),
+    refresh: () => enqueue(reconcile),
     pendingOperation: () => pending?.transaction ?? null,
     retryPendingOperation: () => enqueue(retry),
     on(listener) {
@@ -608,6 +840,7 @@ export function createSession(parts: SessionParts): WorkspaceSession {
       await tail
       closed = true
       stopRefreshing()
+      stopWatching()
       await lock.release().catch((error: unknown) => {
         environment.log("warn", `The workspace lock could not be released: ${String(error)}`)
       })

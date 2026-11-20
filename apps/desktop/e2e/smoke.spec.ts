@@ -42,14 +42,36 @@ test("INV-11: the page has no Node.js access and sees only the intended API", as
     electron: false,
   })
 
+  // The whole surface, by name: anything that appears here without being added on purpose is a leak.
   const api = await page.evaluate(() => ({
-    groups: Object.keys(window.napkid),
-    app: Object.keys(window.napkid.app).sort(),
-    frozen: Object.isFrozen(window.napkid) && Object.isFrozen(window.napkid.app),
+    groups: Object.fromEntries(
+      Object.entries(window.napkid).map(([group, members]) => [group, Object.keys(members).sort()]),
+    ),
+    functionsOnly: Object.values(window.napkid).every((members) =>
+      Object.values(members).every((member) => typeof member === "function"),
+    ),
+    frozen: Object.isFrozen(window.napkid) && Object.values(window.napkid).every((members) => Object.isFrozen(members)),
   }))
   expect(api).toEqual({
-    groups: ["app"],
-    app: ["getInfo", "getPreferences", "onThemeChanged", "setPreference"],
+    groups: {
+      app: ["getInfo", "getPreferences", "onCommand", "onThemeChanged", "setPreference"],
+      workspace: [
+        "chooseFolder",
+        "chooseStatus",
+        "close",
+        "create",
+        "forgetRecent",
+        "getProblems",
+        "getState",
+        "onChanged",
+        "onProblemsChanged",
+        "onStopped",
+        "open",
+        "refresh",
+      ],
+      issues: ["applyChange", "create", "get", "listActive", "move", "onChanged"],
+    },
+    functionsOnly: true,
     frozen: true,
   })
 })

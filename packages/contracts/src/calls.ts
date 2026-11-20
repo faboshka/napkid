@@ -1,0 +1,156 @@
+import { z } from "zod"
+import { IssueIdSchema, TimestampSchema } from "./fields"
+import type { IpcCall } from "./ipc/call"
+import { IPC_CHANNELS } from "./ipc/channels"
+import {
+  CreateIssueInputSchema,
+  IssueChangeSchema,
+  IssueDetailSchema,
+  IssueSummarySchema,
+  MoveTargetSchema,
+  WorkspaceProblemSchema,
+} from "./issues"
+import { WorkspaceConfigSchema } from "./workspace"
+
+// The operations of the workspace and issue groups (spec 13.2), with the shapes that cross the process
+// boundary. No absolute path is in any of them (spec 14.4): a folder is named by a token that the main
+// process hands out, and shown by its own name and the name of the folder it is in.
+
+/** The open workspace. */
+export const WorkspaceInfoSchema = z.strictObject({
+  id: z.string(),
+  config: WorkspaceConfigSchema,
+})
+export type WorkspaceInfo = z.infer<typeof WorkspaceInfoSchema>
+
+export const RecentWorkspaceSchema = z.strictObject({
+  /** Names the entry in later calls. */
+  key: z.string(),
+  name: z.string(),
+  folder: z.string(),
+  /** The folder that `folder` is in; empty at the top of a drive. */
+  parent: z.string(),
+  lastOpenedAt: TimestampSchema,
+})
+export type RecentWorkspace = z.infer<typeof RecentWorkspaceSchema>
+
+export const WorkspaceStateSchema = z.strictObject({
+  workspace: WorkspaceInfoSchema.nullable(),
+  recent: z.array(RecentWorkspaceSchema),
+})
+export type WorkspaceState = z.infer<typeof WorkspaceStateSchema>
+
+/** A folder the user picked in the system dialog, and what is in it (spec 5.7). */
+export const FolderChoiceSchema = z.strictObject({
+  token: z.string(),
+  folder: z.string(),
+  /** It already is a workspace: creating there opens it instead. */
+  workspace: z.boolean(),
+  empty: z.boolean(),
+  /** Files that would be treated as issues. */
+  issueCandidates: z.number().int().min(0),
+})
+export type FolderChoice = z.infer<typeof FolderChoiceSchema>
+
+export const OpenWorkspaceRequestSchema = z.strictObject({
+  /** Exactly one of these names the folder: a token from `chooseFolder`, or the key of a recent entry. */
+  token: z.string().exactOptional(),
+  recentKey: z.string().exactOptional(),
+  /** Confirms the takeover of a lock nobody can vouch for; from a `WORKSPACE_LOCKED` error (spec 10.8). */
+  confirmTakeover: z.string().exactOptional(),
+  /** Gives up on an interrupted operation; from a `WORKSPACE_RECOVERY_REQUIRED` error (spec 10.5). */
+  setAside: z.string().exactOptional(),
+})
+export type OpenWorkspaceRequest = z.infer<typeof OpenWorkspaceRequestSchema>
+
+export const CreateWorkspaceRequestSchema = z.strictObject({ token: z.string(), name: z.string() })
+export type CreateWorkspaceRequest = z.infer<typeof CreateWorkspaceRequestSchema>
+
+export const ChooseStatusRequestSchema = z.strictObject({ id: IssueIdSchema, status: z.string() })
+export type ChooseStatusRequest = z.infer<typeof ChooseStatusRequestSchema>
+
+export const ApplyChangeRequestSchema = z.strictObject({ id: IssueIdSchema, change: IssueChangeSchema })
+export type ApplyChangeRequest = z.input<typeof ApplyChangeRequestSchema>
+
+export const MoveIssueRequestSchema = z.strictObject({ id: IssueIdSchema, target: MoveTargetSchema })
+export type MoveIssueRequest = z.infer<typeof MoveIssueRequestSchema>
+
+const Nothing = z.null()
+
+export const workspaceCalls = {
+  getState: { channel: IPC_CHANNELS.workspaceGetState, request: z.undefined(), response: WorkspaceStateSchema },
+  chooseFolder: {
+    channel: IPC_CHANNELS.workspaceChooseFolder,
+    request: z.undefined(),
+    response: FolderChoiceSchema.nullable(),
+  },
+  create: {
+    channel: IPC_CHANNELS.workspaceCreate,
+    request: CreateWorkspaceRequestSchema,
+    response: WorkspaceStateSchema,
+  },
+  open: { channel: IPC_CHANNELS.workspaceOpen, request: OpenWorkspaceRequestSchema, response: WorkspaceStateSchema },
+  close: { channel: IPC_CHANNELS.workspaceClose, request: z.undefined(), response: WorkspaceStateSchema },
+  refresh: { channel: IPC_CHANNELS.workspaceRefresh, request: z.undefined(), response: Nothing },
+  getProblems: {
+    channel: IPC_CHANNELS.workspaceGetProblems,
+    request: z.undefined(),
+    response: z.array(WorkspaceProblemSchema),
+  },
+  chooseStatus: {
+    channel: IPC_CHANNELS.workspaceChooseStatus,
+    request: ChooseStatusRequestSchema,
+    response: IssueDetailSchema,
+  },
+  forgetRecent: {
+    channel: IPC_CHANNELS.workspaceForgetRecent,
+    request: z.strictObject({ key: z.string() }),
+    response: WorkspaceStateSchema,
+  },
+} as const satisfies Record<string, IpcCall<unknown, unknown>>
+
+export const issueCalls = {
+  listActive: {
+    channel: IPC_CHANNELS.issuesListActive,
+    request: z.undefined(),
+    response: z.array(IssueSummarySchema),
+  },
+  get: {
+    channel: IPC_CHANNELS.issuesGet,
+    request: z.strictObject({ id: IssueIdSchema }),
+    response: IssueDetailSchema,
+  },
+  create: { channel: IPC_CHANNELS.issuesCreate, request: CreateIssueInputSchema, response: IssueDetailSchema },
+  applyChange: {
+    channel: IPC_CHANNELS.issuesApplyChange,
+    request: ApplyChangeRequestSchema,
+    response: IssueDetailSchema,
+  },
+  move: { channel: IPC_CHANNELS.issuesMove, request: MoveIssueRequestSchema, response: IssueSummarySchema },
+} as const satisfies Record<string, IpcCall<unknown, unknown>>
+
+/** Something in the index of active issues changed. A prompt to ask again, not the data itself (spec 13.3). */
+export const IssuesChangedEventSchema = z.strictObject({
+  type: z.enum(["added", "changed", "removed"]),
+  id: IssueIdSchema,
+})
+export type IssuesChangedEvent = z.infer<typeof IssuesChangedEventSchema>
+
+/** The open workspace stopped accepting changes and was closed (spec 10.4, 10.8). */
+export const WorkspaceStoppedEventSchema = z.strictObject({
+  code: z.enum(["WORKSPACE_LOCK_LOST", "WORKSPACE_RECOVERY_REQUIRED"]),
+  message: z.string(),
+})
+export type WorkspaceStoppedEvent = z.infer<typeof WorkspaceStoppedEventSchema>
+
+/** What a menu item or a shortcut asks the window to do (spec 12.10, 12.13). */
+export const APP_COMMANDS = [
+  "new-workspace",
+  "open-workspace",
+  "close-workspace",
+  "refresh",
+  "new-issue",
+  "find",
+] as const
+export const AppCommandSchema = z.enum(APP_COMMANDS)
+export type AppCommand = z.infer<typeof AppCommandSchema>

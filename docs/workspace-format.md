@@ -211,7 +211,7 @@ copy of the issue file, and `<revision>.json`:
 | `revision` | Counts from 1 per issue. File names pad it to six digits. |
 | `timestamp` | When the change was committed. For source `external`: the modification time of the file. |
 | `source` | `application`, `external`, `automatic`, or `migration`. |
-| `events` | What changed. Written so far: `issue_created`, `external_change`, `description_changed`, `field_changed` with `field`, `from`, `to`. The other types of spec 9.2 arrive with their features. |
+| `events` | What changed. Written so far: `issue_created`, `external_change`, `description_changed`, `field_changed` with `field`, `from`, `to`, and `rank_changed` with `from` and `to`. The other types of spec 9.2 arrive with their features. |
 | `content_hash` | `sha256:` and the SHA-256 of the snapshot bytes in lowercase hex. |
 
 Revisions are never changed. The newest snapshot is byte-identical to the issue file after every

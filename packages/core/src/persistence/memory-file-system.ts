@@ -35,6 +35,13 @@ export function createMemoryFileSystem(options: MemoryFileSystemOptions = {}): M
 
 function build(nodes: Map<string, Node>, options: MemoryFileSystemOptions): MemoryFileSystem {
   let ticks = 0
+  const watchers = new Set<(name: string | null) => void>()
+  /** Tells the watchers about a path, the way a real directory reports the entry in the root. */
+  const changed = (path: string): void => {
+    for (const watcher of watchers) {
+      watcher(path.split("/")[0] ?? null)
+    }
+  }
   const now = options.now ?? (() => 1_800_000_000_000 + 1000 * ticks++)
 
   function lookup(path: string): Node | undefined {
@@ -132,6 +139,7 @@ function build(nodes: Map<string, Node>, options: MemoryFileSystemOptions): Memo
         const node = unlinked(current)
         if (node === undefined) {
           nodes.set(current, { kind: "directory", mtimeMs: now() })
+          changed(current)
         } else if (node.kind !== "directory") {
           throw new FileSystemError("not-a-directory", current)
         }
@@ -144,6 +152,7 @@ function build(nodes: Map<string, Node>, options: MemoryFileSystemOptions): Memo
       }
       requireParent(path)
       nodes.set(path, { kind: "file", data: data.slice(), mtimeMs: now() })
+      changed(path)
     },
 
     async rename(from, to) {
@@ -168,6 +177,8 @@ function build(nodes: Map<string, Node>, options: MemoryFileSystemOptions): Memo
         nodes.delete(key)
         nodes.set(joinPath(to, key.slice(from.length + 1)), node)
       }
+      changed(from)
+      changed(to)
     },
 
     async remove(path) {
@@ -179,6 +190,14 @@ function build(nodes: Map<string, Node>, options: MemoryFileSystemOptions): Memo
       }
       for (const key of [path, ...childrenOf(path)]) {
         nodes.delete(key)
+      }
+      changed(path)
+    },
+
+    watchRoot(listener) {
+      watchers.add(listener)
+      return () => {
+        watchers.delete(listener)
       }
     },
 

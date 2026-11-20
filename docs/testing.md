@@ -29,7 +29,11 @@ build first, then `pnpm --filter @napkid/desktop exec playwright test -g "<part 
   the Electron glue is thin enough to be covered by the end-to-end tests.
 - Component tests render the whole `<App>` against `createFakeApi()`
   (`apps/desktop/src/renderer/test/fake-api.ts`), which behaves like the main process: it stores the
-  preference and sends the theme event. They find elements by role and name, like a user would.
+  preference and sends the theme event, holds a workspace with issues and Problems, answers the
+  workspace and issue calls, and can be told to fail the next call of a name. They find elements by
+  role and name, like a user would.
+- The test DOM has no layout and no modal dialogs. Dragging is therefore tested end to end, and the
+  test setup gives the `dialog` element its open state.
 - A safety check has been seen failing before it was trusted. For each of these the implementation
   was broken on purpose once and the test caught it: path confinement of the app protocol, the request
   filter, the Node.js type guard of the renderer, the promise and import lint rules.
@@ -106,6 +110,14 @@ Things to know when writing one:
 - Closing the page through Playwright does not close the window. Close the window from the main
   process.
 - Linux needs a display: `xvfb-run --auto-servernum pnpm test:e2e`.
+- The system's folder dialog cannot be clicked. `e2e/board.spec.ts` replaces `dialog.showOpenDialog` in
+  the main process with a function that returns the folder of the test.
+- Each board test gets a temporary folder as its workspace and changes files in it the way another
+  program would: with `writeFile` and `rm`, while the app is running. What the watcher makes of that
+  is awaited with assertions that retry, never with a pause.
+- The drag library starts listening for arrow keys in a timer it sets when a card is picked up. A key
+  sent before that timer has run is lost. After the pick-up the test waits for one timer of the
+  page's own, which runs after the library's.
 
 ## Packaged smoke test
 

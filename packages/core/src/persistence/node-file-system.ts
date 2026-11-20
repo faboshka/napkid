@@ -1,4 +1,4 @@
-import type { Dirent, Stats } from "node:fs"
+import { type Dirent, type FSWatcher, type Stats, watch } from "node:fs"
 import { lstat, mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises"
 import { join } from "node:path"
 import {
@@ -320,6 +320,18 @@ export function createNodeFileSystem(root: string, options: NodeFileSystemOption
       // A link is removed as a link: nothing is followed, whatever it points at stays.
       await retryWhileBusy(path, () => io.rm(absolute, { recursive: entry.isDirectory() }))
       await flushDirectory(parentPath(path))
+    },
+
+    watchRoot(listener) {
+      let watcher: FSWatcher | null = null
+      try {
+        watcher = watch(root, { persistent: false }, (_event, name) => listener(name))
+        // A watcher that breaks (the folder was moved, the system ran out of handles) says so once.
+        watcher.on("error", () => listener(null))
+      } catch {
+        listener(null)
+      }
+      return () => watcher?.close()
     },
   }
 }

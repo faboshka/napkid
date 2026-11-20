@@ -19,14 +19,15 @@ Everything the packaged app contains besides its own code. All of it is bundled 
 | `clsx` | renderer | Conditional class names (the `cn` helper). | MIT |
 | `tailwind-merge` | renderer | Resolves conflicting Tailwind classes (the `cn` helper). | MIT |
 | `lucide-react` | renderer | Icons. | ISC |
+| `@dnd-kit/core`, `@dnd-kit/sortable`, `@dnd-kit/utilities` | renderer | Dragging cards with the pointer and the keyboard ([ADR 0012](adr/0012-drag-and-drop.md)). | MIT |
 
 The four packages after `zustand` are the runtime side of shadcn/ui, which the spec names but which
 is copied source and not a package. The owner approved adding them as components need them.
 
 ### Transitive dependencies
 
-`pnpm deps:licenses` lists all of them. As of 2026-11-20: 84 packages; 80 MIT, 1 Apache-2.0, 2 ISC,
-1 0BSD.
+`pnpm deps:licenses` lists all of them. As of 2026-11-20, with the drag-and-drop packages: 88 packages;
+84 MIT, 1 Apache-2.0, 2 ISC, 1 0BSD.
 
 Licenses outside the list of spec section 17 need a note here:
 
@@ -38,7 +39,9 @@ Licenses outside the list of spec section 17 need a note here:
 On 2026-11-20 `pnpm deps:audit` reported no known vulnerabilities. All direct dependencies are
 maintained projects with a release in the past year, except `class-variance-authority` and `clsx`,
 which are small, finished utilities with no open security reports. `yaml` 2.9.1 was released on
-2026-09-11; the package is the YAML library most widely used from JavaScript and is maintained.
+2026-09-11; the package is the YAML library most widely used from JavaScript and is maintained. The
+dnd-kit packages had their last releases in 2023 and 2024: they are finished and widely used, and the
+project's newer work goes into a separate package that is still before 1.0.
 
 ## Build-time and development tools
 
