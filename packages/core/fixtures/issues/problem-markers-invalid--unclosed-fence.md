@@ -1,0 +1,14 @@
+---
+id: 42
+title: "Implement export functionality"
+status: in-progress
+rank: "a0V"
+created_at: "2026-11-12T09:00:00Z"
+updated_at: "2026-11-12T11:30:00Z"
+---
+<!-- napkid:description:start -->
+```
+code that never ends
+<!-- napkid:description:end -->
+<!-- napkid:updates:start -->
+<!-- napkid:updates:end -->

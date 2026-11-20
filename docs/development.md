@@ -78,6 +78,13 @@ Each area has its own project, so that it sees only the environment it runs in:
   ([ADR 0001](adr/0001-lint-and-format-with-biome.md)); wrap prose at about 100 columns.
 - Everything must work on Windows: `node:path` for paths, no assumption about case sensitivity, no
   shell syntax in scripts.
+- In the core, paths inside a workspace are relative strings with forward slashes, and only
+  `persistence/node-file-system.ts` and `workspace/node-workspace.ts` turn them into paths of the
+  machine. Nothing else in the core imports `node:fs` or `node:path`.
+- `packages/core/fixtures/` is test data and is excluded from formatting, linting, and line-ending
+  conversion ([testing.md](testing.md#fixture-corpus)).
+- Control and separator characters in source are written as escapes or built from code points, never
+  typed raw: a raw line separator inside a regular expression ends the line for the parser.
 
 ## Dependencies
 

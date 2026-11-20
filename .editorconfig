@@ -8,3 +8,11 @@ indent_size = 2
 insert_final_newline = true
 trim_trailing_whitespace = true
 max_line_length = 120
+
+# Test data whose exact bytes matter. Editors must not tidy it.
+[packages/core/fixtures/**]
+charset = unset
+end_of_line = unset
+insert_final_newline = false
+trim_trailing_whitespace = false
+max_line_length = unset

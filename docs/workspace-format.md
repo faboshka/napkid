@@ -1,0 +1,240 @@
+# Workspace format
+
+The on-disk format of a napkid workspace, for people and tools that read or write one. The rules come
+from [the specification](spec.md), sections 5 to 10; this page is the reference to look things up in.
+Where the two disagree, the specification is right and this page has a bug.
+
+A workspace is a directory. Everything in it is plain text except attachments. Nothing in it names
+the computer or the place it is stored in, so the directory can be copied as it is.
+
+## Layout
+
+```text
+workspace/
+  000001.md                    active issue
+  attachments/000001/          its attachments (Phase 4)
+  .napkid/
+    config.yaml                configuration
+    state.json                 workspace ID and the next issue ID
+    lock                       exists while the workspace is open in napkid
+    .gitignore                 "lock" and "recovery/"
+    history/000001/            revisions of issue 1
+      000001.md                  snapshot
+      000001.json                metadata
+    archive/                   archived issues (Phase 5)
+    trash/                     trashed issues (Phase 5)
+    recovery/
+      transactions/            journals and staged content of interrupted operations
+      staging/                 single files on their way into place
+      set-aside/               content of operations the user gave up on
+      drafts/                  unsaved editor text (Phase 3)
+```
+
+Directories exist only once something is in them. `recovery/` and `lock` describe one computer's
+session, not the workspace; `.gitignore` keeps them out of version control.
+
+## What counts as an issue file
+
+A file directly in the workspace root is an issue candidate when its name is digits followed by
+`.md`. Everything else in the root is ignored: other files, other directories, dotfiles.
+
+| Name | Meaning |
+|---|---|
+| `000042.md`, `1234567.md` | Canonical: the ID padded with zeros to at least six digits. |
+| `42.md`, `0000042.md`, `000042.MD` | A Problem (`name-not-canonical`). Never renamed by napkid. |
+| `0.md`, a number above 9007199254740991 | A Problem (`id-invalid`). |
+| a symbolic link with a candidate name | A Problem (`symlink`). Never followed. |
+| a directory with a candidate name | Ignored, but its number counts as used. |
+
+## Issue files
+
+UTF-8 text. A byte-order mark is accepted and kept. A file that is not valid UTF-8 is a Problem.
+Lines end with LF or CRLF; a file keeps the style it has, line by line.
+
+```markdown
+---
+id: 42
+title: "Implement export functionality"
+status: in-progress
+rank: "a0V"
+priority: high
+due_date: "2026-12-01"
+tags:
+  - backend
+  - export
+created_at: "2026-11-12T09:00:00Z"
+updated_at: "2026-11-12T11:30:00Z"
+---
+
+## Description
+
+<!-- napkid:description:start -->
+
+Implement Markdown workspace export.
+
+<!-- napkid:description:end -->
+
+## Updates
+
+<!-- napkid:updates:start -->
+
+<!-- napkid:update:start id="3f2b6c1e-8a57-4c1d-9b1e-0d6f5a2c7e41" at="2026-11-12T10:00:00Z" -->
+
+### 2026-11-12 10:00 UTC
+
+Initial implementation started.
+
+<!-- napkid:update:end -->
+
+<!-- napkid:updates:end -->
+```
+
+### Frontmatter
+
+The file starts with a `---` line; the next `---` line ends the frontmatter. Between them is YAML 1.2:
+a mapping, one key per line. Trailing spaces after `---` are accepted.
+
+| Key | Value | If it is missing | If it is not valid |
+|---|---|---|---|
+| `id` | Whole number of 1 or more, in plain decimal digits; equals the file name | Problem `id-invalid` | Problem `id-invalid`; a number that differs from the name is `id-mismatch` |
+| `title` | Text | Problem `title-invalid` | Empty or not text: Problem. Longer than 200 characters or more than one line: Warning `title-invalid` |
+| `status` | The ID of a status in `config.yaml` | Problem `status-invalid` | Not text: Problem `status-invalid`. Not in the configuration: Problem `status-unknown` |
+| `rank` | 1 to 48 characters out of `0-9A-Za-z` | Warning `rank-missing`; the issue sorts first | Warning `rank-invalid`; the issue sorts first |
+| `priority` | The ID of a priority in `config.yaml` | No priority | Warning `priority-invalid`, or `priority-unknown` when it is text that the configuration does not have |
+| `due_date` | `YYYY-MM-DD`, a real calendar date | No due date | Warning `due-date-invalid` |
+| `tags` | List of texts, each 1 to 50 characters, no comma, no line break | No tags | Warning `tags-invalid` |
+| `created_at`, `updated_at` | UTC time, `YYYY-MM-DDTHH:MM:SSZ` | The file's modification time is used | Warning `timestamp-invalid` |
+| `completed_at`, `archived_at`, `unarchived_at`, `trashed_at`, `restored_at` | UTC time | Not set | Warning `timestamp-invalid` |
+
+Reading rules:
+
+- A key without a value and an explicit `null` both mean "missing".
+- An unquoted value that YAML would type as a number or boolean (`title: 404`, a tag `true`) is read
+  as the text that was written. `id` is the exception: it must be plain digits, not quoted.
+- A time may carry a fraction of a second, which is ignored. Other forms, including time zone
+  offsets, are not valid.
+- Tags are trimmed and repeats are dropped, keeping the first.
+- Any other key is kept as it is and never shown. So are comments.
+- Duplicate keys, tab indentation, a second YAML document, an alias without an anchor, and a mapping
+  written in braces on one line are Problems (`frontmatter-invalid`).
+
+What napkid writes:
+
+- New files have the keys in the order of the example. A key added to an existing file goes behind
+  the nearest key that precedes it in that order.
+- Titles, ranks, dates, and times are double-quoted. Status, priority, and tags are plain when they
+  are ASCII words that YAML cannot misread, double-quoted otherwise.
+- A field without a value is left out, not written as `null`.
+- A change replaces only the source text of the value it changes. A comment after the value on the
+  same line stays. A comment inside a replaced value, or on a removed entry or list item, goes with
+  it. In a block-style list, items that stay keep their lines.
+
+### Body and markers
+
+A marker is a whole line starting in the first column, outside any fenced code block. Spaces and tabs
+inside the comment may vary; nothing else may.
+
+```text
+<!-- napkid:description:start -->
+<!-- napkid:description:end -->
+<!-- napkid:updates:start -->
+<!-- napkid:updates:end -->
+<!-- napkid:update:start id="ID" at="TIME" [edited_at="TIME"] [deleted_at="TIME"] [other="..."] -->
+<!-- napkid:update:end -->
+```
+
+- A body has exactly one description region, then exactly one updates region. Update blocks sit
+  directly in the updates region and do not nest. Anything else is a Problem (`markers-invalid`).
+- A body with no marker at all is valid: the whole body is the description. The first change napkid
+  makes to such a file wraps the body in the standard structure and writes the missing `rank`,
+  `created_at`, and `updated_at`.
+- An update needs an `id` (any text without a double quote, unique in the file) and an `at`. Unknown
+  attributes are kept. Attributes on other markers are not allowed.
+- A line that resembles a marker but is not one (a misspelled name, leading spaces, text after it) is
+  ordinary text. If that leaves the structure incomplete, the file is a Problem, and the message names
+  the lines that look like markers.
+- Headings are presentation. The `## Description` and `## Updates` headings and the
+  `### 2026-11-12 10:00 UTC` line at the top of an update are written by napkid and never interpreted;
+  the update heading is recognized by its pattern and is not part of the update text.
+- Text outside the regions and between update blocks is kept and never shown.
+- The content of a region is the text between its markers without the blank lines next to the markers.
+
+Fenced code blocks are tracked line by line: a fence opens with three or more backticks or tildes,
+indented at most three spaces, and closes with a run of the same character at least as long with
+nothing after it. A backtick fence does not open on a line that has another backtick later on. A
+marker inside a fence is text. A fence that never closes swallows every marker after it.
+
+Text saved into a description must have balanced fences and no marker line outside a fence.
+
+## config.yaml
+
+See [spec 7.1](spec.md#71-configyaml) for the full example and [7.2](spec.md#72-validation) for the
+rules. `schema_version` is 1. A workspace with a higher number is not opened by this version, and
+nothing in it is changed. Unknown keys are kept in the file.
+
+## state.json
+
+```json
+{
+  "format": 1,
+  "workspace_id": "4c1f0c9e-5a0b-4d39-9c53-2f0d8b7e61aa",
+  "next_id": 154
+}
+```
+
+`next_id` only grows. On opening, napkid uses the larger of `next_id` and one more than the highest ID
+it sees in any file name in the root, the archive, or the trash, or in any directory name in the
+history. A missing or unreadable file is rebuilt that way, with a new `workspace_id` if the old one is
+lost.
+
+## History
+
+Every change napkid commits to an issue adds a revision: `.napkid/history/<id>/<revision>.md`, a full
+copy of the issue file, and `<revision>.json`:
+
+```json
+{
+  "meta_version": 1,
+  "revision": 3,
+  "timestamp": "2026-11-12T12:00:00Z",
+  "source": "application",
+  "events": [
+    { "type": "field_changed", "field": "priority", "from": "medium", "to": "high" }
+  ],
+  "content_hash": "sha256:9f2c..."
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `meta_version` | Version of this metadata format: 1. |
+| `revision` | Counts from 1 per issue. File names pad it to six digits. |
+| `timestamp` | When the change was committed. For source `external`: the modification time of the file. |
+| `source` | `application`, `external`, `automatic`, or `migration`. |
+| `events` | What changed. Written so far: `issue_created`, `external_change`, `description_changed`, `field_changed` with `field`, `from`, `to`. The other types of spec 9.2 arrive with their features. |
+| `content_hash` | `sha256:` and the SHA-256 of the snapshot bytes in lowercase hex. |
+
+Revisions are never changed. The newest snapshot is byte-identical to the issue file after every
+change napkid makes. When a file was edited by another program, napkid records the file as it found
+it as a revision with source `external` before writing its own change; for a file without history
+that first revision carries `issue_created`.
+
+Hashes elsewhere use the same form. The hash of a description or an update is taken over its text
+with LF line endings.
+
+## Lock
+
+`.napkid/lock` is JSON: `format`, `instance_id`, `host`, `pid`, `app_version`, `acquired_at`,
+`refreshed_at`. It exists while napkid has the workspace open and is rewritten every ten seconds. It is
+safe to delete when no napkid instance has the workspace open. Other programs do not take it.
+
+## Recovery
+
+The content of `.napkid/recovery/` belongs to napkid and its format is not part of this contract. Two
+things are worth knowing:
+
+- `transactions/` is empty unless an operation was interrupted. napkid finishes or discards what it
+  finds there the next time it opens the workspace.
+- `set-aside/<id>/` holds an operation the user gave up on: `journal.json` lists what it was going to
+  do, and `staged/` holds the file contents it was going to write. Nothing reads this directory again;
+  it can be inspected and deleted by hand.

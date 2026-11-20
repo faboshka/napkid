@@ -1,6 +1,10 @@
 # LF in the working tree on every operating system (spec 19.1).
 * text=auto eol=lf
 
+# Fixtures are test data whose exact bytes matter: line endings, byte-order marks, and invalid text
+# included. Git must not convert them.
+packages/core/fixtures/** -text
+
 # Binary types: never converted, never diffed as text.
 *.png binary
 *.jpg binary

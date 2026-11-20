@@ -10,7 +10,8 @@ Everything the packaged app contains besides its own code. All of it is bundled 
 | Package | Used by | Purpose | License |
 |---|---|---|---|
 | `electron` | The app as a whole | Desktop runtime. A development dependency in the manifest, because the packaging tool supplies it, but it is what ships. | MIT |
-| `zod` | contracts, main | Runtime validation of IPC requests and responses and of the preferences file. | MIT |
+| `zod` | contracts, core, main | Runtime validation of IPC requests and responses, of the configuration, and of the files the app keeps for itself (preferences, `state.json`, lock, journal). | MIT |
+| `yaml` | core | Parses YAML 1.2 with source positions: the frontmatter of issue files and `config.yaml` ([ADR 0006](adr/0006-frontmatter-edits-by-source-range.md)). Pure JavaScript, no dependencies of its own. | ISC |
 | `react`, `react-dom` | renderer | User interface. | MIT |
 | `zustand` | renderer | Renderer state. | MIT |
 | `radix-ui` | renderer | Accessible primitives behind the shadcn/ui components (currently the toggle group). | MIT |
@@ -24,7 +25,7 @@ is copied source and not a package. The owner approved adding them as components
 
 ### Transitive dependencies
 
-`pnpm deps:licenses` lists all of them. As of 2026-11-12: 83 packages; 80 MIT, 1 Apache-2.0, 1 ISC,
+`pnpm deps:licenses` lists all of them. As of 2026-11-20: 84 packages; 80 MIT, 1 Apache-2.0, 2 ISC,
 1 0BSD.
 
 Licenses outside the list of spec section 17 need a note here:
@@ -34,9 +35,10 @@ Licenses outside the list of spec section 17 need a note here:
 
 ### Checks before adoption
 
-On 2026-11-12 `pnpm deps:audit` reported no known vulnerabilities. All direct dependencies are
+On 2026-11-20 `pnpm deps:audit` reported no known vulnerabilities. All direct dependencies are
 maintained projects with a release in the past year, except `class-variance-authority` and `clsx`,
-which are small, finished utilities with no open security reports.
+which are small, finished utilities with no open security reports. `yaml` 2.9.1 was released on
+2026-09-11; the package is the YAML library most widely used from JavaScript and is maintained.
 
 ## Build-time and development tools
 

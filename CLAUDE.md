@@ -8,6 +8,8 @@ Each issue is a Markdown file in a folder the user owns; never damaging or losin
 - `docs/spec.md` is the specification. Its invariants (section 3) win over everything else.
 - `docs/progress.md` says where the work stands: read it first, update it whenever you stop.
 - `docs/adr/` holds decisions; `docs/notes/` holds dated notes on problems and spike results.
+- `docs/workspace-format.md` is the reference for the on-disk format; keep it in step with the spec.
+- `packages/core/fixtures/` is test data whose exact bytes matter: never format or tidy it.
 - Never deviate from the spec silently. If it affects behavior or the on-disk format, stop and ask.
   Otherwise take the simplest option that keeps the invariants, record an ADR, and update the spec.
 - Spec 1.3 (non-goals) and section 23 (V2) are out of scope. Do not build toward them.

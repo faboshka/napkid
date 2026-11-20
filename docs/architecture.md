@@ -16,8 +16,8 @@ flowchart TD
 
 | Package | Holds today |
 |---|---|
-| `packages/contracts` | Error codes, the result envelope, channel names, the schemas of the `app` calls, the type of the preload API. Depends on Zod only. |
-| `packages/core` | Issue ID and file name rules (spec 5.2). The storage core arrives in Phase 1. Nothing imports it yet. |
+| `packages/contracts` | Error codes, the result envelope, channel names, the schemas of the `app` calls, the type of the preload API; the value rules of the issue fields, the schema of the configuration, and the shapes of issues, changes, Problems, and Warnings. Depends on Zod only. |
+| `packages/core` | The storage core: reading and editing issue files, configuration, transactions, lock, workspace session. See [below](#the-storage-core-packagescore). The app uses its durable write for the preferences file; the session is wired to IPC in Phase 2. |
 | `apps/desktop` | The Electron app: `src/main`, `src/preload`, `src/renderer`, end-to-end tests in `e2e`. |
 
 Workspace packages are consumed as TypeScript source; nothing is built before it is imported.
@@ -35,6 +35,78 @@ missed configuration cannot hide one:
 
 In addition, each area is type-checked against only the environment it runs in (see
 [development.md](development.md#typescript)), so the renderer cannot even name a Node.js global.
+
+## The storage core: `packages/core`
+
+Runs under plain Node.js. It has no module-level state: everything hangs off a `WorkspaceSession`, and
+everything it needs from outside is handed in (spec 4.4): a `FileSystem`, and an `Environment` with
+the clock, random IDs, host and process identity, a repeating timer, and a log function.
+
+```mermaid
+flowchart TD
+  api["workspace/workspace.ts: create, open"] --> session["workspace/session.ts: queue, create, change"]
+  api --> lock["workspace/lock.ts"]
+  api --> scan["workspace/scan.ts: index, Problems, Warnings"]
+  api --> recovery["persistence/transaction.ts: journal, recovery"]
+  session --> scan
+  session --> file["issues/issue-file.ts: parse, edit, self-check"]
+  session --> history["history/revisions.ts"]
+  session --> recovery
+  scan --> file
+  file --> frontmatter["issues/frontmatter.ts: YAML ranges"]
+  file --> body["markdown/body.ts: fences, markers, regions"]
+  recovery --> fs["persistence/file-system.ts: FileSystem"]
+  lock --> fs
+  fs --> node["node-file-system.ts"]
+  fs --> memory["memory-file-system.ts (tests)"]
+  fs --> fault["fault-file-system.ts (tests)"]
+```
+
+| Directory | Holds |
+|---|---|
+| `errors/` | `CoreError`: a stable code (spec 13.4) and a message that is safe to show. |
+| `persistence/` | The `FileSystem` interface with its path rules (INV-10) and three adapters; the durable single-file write; hashing; the redo journal with recovery. |
+| `markdown/` | Line splitting, code fences, markers, the regions of a body, the content check W4. |
+| `issues/` | File name and ID rules, frontmatter reading and editing, the issue file as a whole, classification against the configuration, rank generation. |
+| `history/` | Revision files and their metadata. |
+| `workspace/` | Paths, configuration loading, `state.json`, lock, scan, session, create and open. |
+| `testing/` | What other packages may import for their tests: the in-memory and the fault-plan filesystem. |
+| `test-support/` | Helpers of the core's own tests. Not exported. |
+
+The formats are described in [workspace-format.md](workspace-format.md).
+
+### How a change reaches the disk
+
+```mermaid
+sequenceDiagram
+  participant C as Caller
+  participant S as Session queue
+  participant F as Issue file
+  participant T as Transaction
+  participant D as Disk
+  C->>S: applyChange(id, intent)
+  S->>D: read the issue file as it is now
+  S->>S: compare the intent with what is there (conflict?)
+  S->>F: edit the text in place, parse it again (W2, W3, W4)
+  S->>T: plan: external revision if needed, issue file, new revision
+  T->>D: stage the new contents
+  T->>D: check every target, verify the lock
+  T->>D: journal appears (commit point)
+  T->>D: apply the steps, remove journal and staging
+  S->>C: result envelope with the issue as it is now
+```
+
+- Every public method that can fail returns the result envelope of `contracts`; nothing is thrown at
+  the caller. Operations run strictly one after the other.
+- The index of active issues holds summaries only. A change reads the file again, so it is applied
+  to what is on disk at that moment (spec 8.1).
+- A step that another program blocks leaves the session with a pending operation: later writes are
+  refused with `OPERATION_PENDING` until `retryPendingOperation()` succeeds. A lost lock or a target
+  that changed under a committed transaction ends the session.
+- Decisions: [0006](adr/0006-frontmatter-edits-by-source-range.md) (editing),
+  [0007](adr/0007-durable-writes.md) (durable writes), [0008](adr/0008-redo-journal.md) (journal),
+  [0009](adr/0009-workspace-lock.md) (lock), [0010](adr/0010-reading-hand-written-files.md) (reading
+  rules), [0011](adr/0011-rank-generation.md) (ranks).
 
 ## Processes
 

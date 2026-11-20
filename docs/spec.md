@@ -377,7 +377,9 @@ workspace/
         000051/
     recovery/
       drafts/
-      transactions/
+      transactions/            journals and staged content of interrupted operations (10.4)
+      staging/                 single files on their way into place (10.3)
+      set-aside/               content of operations the user gave up on (10.5)
 ```
 
 Directories are created when first needed. Empty attachment directories are not required.
@@ -388,9 +390,11 @@ whatever the lifecycle state of the issue.
 
 ### 5.2 What the app recognizes in the root
 
-- Issue candidate: a regular file directly in the root whose name matches `^[0-9]+\.md$`.
+- Issue candidate: a regular file directly in the root whose name matches `^[0-9]+\.md$`, with the
+  extension in any letter case.
 - Canonical name: the ID zero-padded to at least six digits (`000042.md`; `1234567.md` for larger IDs).
-- A digit-named file that is not canonical (`42.md`, `0000042.md`) is a Problem. It is not renamed.
+- A digit-named file that is not canonical (`42.md`, `0000042.md`, `000042.MD`) is a Problem. It is
+  not renamed.
 - `attachments/` and `.napkid/` are reserved.
 - Everything else in the root (other files, other directories, dotfiles) is ignored: not indexed, not
   modified, not reported. A workspace can therefore live inside a notes folder or a git repository.
@@ -422,7 +426,11 @@ whatever the lifecycle state of the issue.
 
 - Files are UTF-8. A byte-order mark is accepted and kept. Invalid UTF-8 is a Problem.
 - New files use LF. An existing file keeps its line-ending style when edited (a CRLF file stays CRLF).
-- Files end with exactly one newline when written by the app.
+- Files end with exactly one newline when written by the app. An existing file that ends differently
+  keeps its ending unless the edit itself is at the end of the file.
+- Mixed line endings are edited as they are: every existing line keeps its ending, and text the app
+  adds uses the ending that most lines of the file have (LF when there is no majority). A carriage
+  return that is not followed by a line feed is content, not a line ending.
 
 ### 5.6 Version control and sync folders
 
@@ -444,6 +452,8 @@ section 7), `state.json`, and `.gitignore`. No sample issues.
 - A directory that already contains `.napkid/` is opened, not re-created.
 - A non-empty directory needs confirmation. If it already contains digit-named `.md` files the dialog
   says they will be treated as issue candidates.
+- `config.yaml` is written last. A `.napkid/` without it is an unfinished creation, not a workspace:
+  creating a workspace in that directory completes it and keeps a valid `state.json` it finds.
 
 ### 5.8 Opening a workspace
 
@@ -527,7 +537,7 @@ Initial implementation started.
 | Field | Type | Presence | Set by | Notes |
 |---|---|---|---|---|
 | `id` | integer >= 1 | required | app, at creation | Immutable. Equals the filename. |
-| `title` | string | required | user | One line, 1 to 200 characters after trimming. |
+| `title` | string | required | user | One line, 1 to 200 characters after trimming, counted in Unicode code points. |
 | `status` | string | required | user | A status ID from the configuration. |
 | `rank` | string | required (see 6.7) | app | Manual ordering key (8.4). |
 | `created_at` | UTC timestamp | required (see 6.7) | app | Immutable. |
@@ -543,17 +553,24 @@ Initial implementation started.
 
 ### 6.3 Frontmatter rules
 
-- The frontmatter is the first block of the file, delimited by `---` lines, parsed as YAML 1.2.
+- The frontmatter is the first block of the file, delimited by `---` lines, parsed as YAML 1.2. It is
+  a mapping written one key per line.
 - Unknown keys are preserved through edits and are not shown in the UI. YAML comments and the existing
-  key order and formatting are preserved for everything the edit does not touch.
+  key order and formatting are preserved for everything the edit does not touch. A comment inside a
+  value that an edit replaces, or on an entry or list item that it removes, goes with it.
 - Optional fields with no value are omitted, not written as `null`. An absent optional field and an
   explicit `null` are read the same way.
 - The app writes strings that could be misread (titles, dates, timestamps, ranks) in double quotes.
 - Timestamps are UTC, ISO 8601, second precision, with a `Z` suffix. They are shown in local time.
+  On reading, a fraction of a second is accepted and ignored.
 - Due dates are date-only and are never given an implicit timezone. "Overdue" compares against the
   local current date.
-- `id` must be an integer no larger than the largest exactly representable integer. Other numeric forms
-  (floats, strings) are invalid.
+- `id` must be an integer no larger than the largest exactly representable integer, written in plain
+  decimal digits (leading zeros are accepted). Other numeric forms (floats, strings, signs, other
+  bases) are invalid.
+- For the text fields (`title`, `status`, `priority`, `rank`, `due_date`, the timestamps, and each
+  tag), an unquoted value that YAML types as a number or a boolean is read as the text that was
+  written.
 
 ### 6.4 Body structure and markers
 
@@ -569,8 +586,12 @@ with optional trailing whitespace, outside any fenced code block:
 <!-- napkid:update:end -->
 ```
 
+- Spaces and tabs inside a marker may vary. Its names, its attribute syntax, and the first column may
+  not: a line that resembles a marker but is not one is text.
 - A valid body has exactly one description region followed by exactly one updates region. Update blocks
-  appear only directly inside the updates region and do not nest.
+  appear only directly inside the updates region and do not nest. An update needs a non-empty `id`
+  that is unique within the file and a valid `at`; its other timestamps must be valid if present.
+- The blank lines directly inside a region, next to its markers, are layout and not content.
 - Attribute values are double-quoted. Unknown attributes on an update marker are preserved.
 - Markers are authoritative. The `## Description` and `## Updates` headings, and the `### <date> UTC`
   line the app writes at the top of each update, are presentation only. The parser does not depend on
@@ -585,7 +606,8 @@ with optional trailing whitespace, outside any fenced code block:
 
 - Fenced code blocks are tracked across the whole body: a fence opens with three or more backticks or
   tildes (indented at most three spaces) and closes with a fence of the same character at least as long.
-  Marker-like text inside a fence is content, not structure.
+  Marker-like text inside a fence is content, not structure. As in CommonMark, nothing but whitespace
+  follows a closing fence, and a backtick fence does not open on a line with another backtick later on.
 - Missing, duplicated, misordered, or unbalanced markers make the file a Problem (6.8). The app does not
   guess and does not rewrite such a file.
 - The parser never throws on arbitrary input; it returns either a parsed issue or a structured reason.
@@ -626,12 +648,15 @@ Creating an issue by writing a file is supported, so that scripts and other tool
 | Class | Effect | Cases |
 |---|---|---|
 | Problem | Not on the board, read-only in the app, listed in Workspace Problems, never repaired automatically | Unreadable file or invalid UTF-8; missing or invalid frontmatter; missing or invalid `id`, `title`, or `status` value type; filename and ID mismatch; non-canonical filename; duplicate ID (every file holding it); invalid marker structure; symbolic link; status ID not in the configuration |
-| Warning | On the board with a badge, fully editable | A field required by configuration is missing; unknown priority ID; invalid `due_date`; invalid `tags` value; missing, invalid, or duplicate `rank`; lifecycle fields inconsistent with the status; attachment reference to a missing file |
+| Warning | On the board with a badge, fully editable | A field required by configuration is missing; unknown priority ID; invalid `due_date`; invalid `tags` value; missing, invalid, or duplicate `rank`; lifecycle fields inconsistent with the status; attachment reference to a missing file; a title that is longer than 200 characters or not one line; an invalid timestamp; a priority that is not text |
 
 - A Problem caused only by an unknown status can be fixed in the app by choosing a status. All other
   Problems are fixed outside the app; the Problems view offers to open or reveal the file.
 - For a Warning on a field, the stored value is kept untouched until the user changes that field.
 - When a file is repaired externally it is revalidated and returns to its normal place automatically.
+- A duplicate ID is judged by file names: two files in the root that stand for the same ID, or a file
+  in the root whose ID also exists in the archive or in the trash.
+- A field that is switched `off` (7.3) raises no Warning.
 
 ---
 
@@ -1030,6 +1055,10 @@ they differ, the file was changed outside the app: the current file is first rec
 with source `external`. External edits are therefore never lost from history, and INV-6 holds again
 before the app writes. This check happens when the app is about to write, not on every read (INV-3).
 
+An external revision carries the modification time of the file as its timestamp. For a file that has no
+history yet (6.7), the first revision records it as found, with an `issue_created` event and source
+`external`.
+
 ### 9.4 Activity view
 
 Derived from revision metadata only, newest first, shown in local time. Example:
@@ -1102,7 +1131,9 @@ interface FileSystem {
 
 - Paths are workspace-relative. The adapter resolves them and enforces INV-10 in one place: no
   traversal, no absolute paths, no symbolic links on the way.
-- It stays small. It is not a copy of the Node.js `fs` API.
+- It stays small. It is not a copy of the Node.js `fs` API. As built, `writeFileDurable` is a function
+  on top of `createExclusive` and `rename`, so that a crash between the two is a state the fault plan
+  produces like any other; `copyFile` arrives with attachments (Phase 4).
 - Production adapter: Node.js. Transient failures of rename and remove caused by other programs holding
   a file (common on Windows) are retried with backoff for about two seconds before they count as errors.
 - Test adapter: supports a fault plan - fail or "crash" at the Nth operation, and simulate disk full,
@@ -1189,7 +1220,7 @@ Before a workspace becomes editable:
 - A journal that is unreadable, or a step that hits an unexpected state: the workspace does not open for
   editing. A recovery screen shows the operation, the affected paths, and what is preserved where, and
   offers: retry; or keep the current files and set the transaction's staged content aside in
-  `.napkid/recovery/` for manual use.
+  `.napkid/recovery/set-aside/` for manual use.
 
 A partially applied workspace is never presented as valid.
 
@@ -1228,6 +1259,8 @@ Lightweight protection for unsaved description and update text. It is not autosa
 | Same host, process running | Yes | Held: refuse with `WORKSPACE_LOCKED` |
 | Other host | Yes (within 60 seconds) | Held: refuse, offer Retry |
 | Other host | No | Ask the user to confirm a takeover, explaining the risk |
+| Same host, process running | No | Ask the user to confirm a takeover: the process ID was most likely given to another program |
+| Lock file unreadable | - | Ask the user to confirm a takeover |
 
 - Before each commit point the holder checks that the lock still carries its instance ID. If not, it
   stops writing and closes the workspace with `WORKSPACE_LOCK_LOST`.

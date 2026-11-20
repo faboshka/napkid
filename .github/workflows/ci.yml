@@ -71,8 +71,14 @@ jobs:
 
       - uses: ./.github/actions/setup
 
-      - name: Unit, component, and tooling tests
+      - name: Unit, integration, fault-injection, component, and tooling tests
+        if: runner.os != 'Linux'
         run: pnpm test
+
+      # The same tests; the coverage floors of spec 18.4 are checked once, on Linux (spec 19.3).
+      - name: Tests with the coverage thresholds
+        if: runner.os == 'Linux'
+        run: pnpm test:coverage
 
   e2e:
     name: e2e (${{ matrix.os }})

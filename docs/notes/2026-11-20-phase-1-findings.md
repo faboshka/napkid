@@ -1,0 +1,88 @@
+# Phase 1 findings (2026-11-20)
+
+What the four spikes of Phase 1 found, what went wrong on the way, and what is still unverified. The
+decisions themselves are in ADRs 0006 to 0011.
+
+## P2: the YAML library
+
+Probed `yaml` 2.9.1 with `keepSourceTokens`. What matters for editing in place:
+
+- A scalar has `range = [start, end of value, end of node]`. `source.slice(start, end of value)` is
+  exactly the value: quotes included, a comment behind it and the line ending excluded. Anchors and
+  tags sit in front of `start`, in the separator tokens of the pair.
+- A block scalar's range runs to the end of its last line, line ending included. A replacement has to
+  put a line ending back.
+- A block sequence starts at its first dash; the dash of each item is a token of its own, which gives
+  the line an item starts on. A comment line between two items belongs to the item after it.
+- `key:` with nothing behind it has a value node without a source token, positioned at the line
+  ending. The colon is found in the separator tokens.
+- An unquoted `404`, `true`, or `1.0` is a number or boolean with the text still in `source`.
+- The parser reports duplicate keys, tab indentation, and a second document as errors. It does not
+  report an alias without an anchor: that fails only when the value is used. The reader therefore
+  walks the document once and checks every alias.
+- `toJS()` refuses documents in which aliases multiply ("excessive alias count"). The configuration is
+  read through it; issue frontmatter is not.
+- Printing a string through the library leaves U+2028, U+0085, and a byte-order mark as raw
+  characters inside double quotes. The app writes its own double-quoted strings and escapes them.
+- Error messages end with a position and a source excerpt. The reader cuts those off and reports the
+  line separately.
+
+## P3: durable writes
+
+- All three systems are covered by the same code; what differs is the directory flush (none on
+  Windows) and which errors count as "busy" (also "access denied" on Windows, for rename and remove).
+- A flush on macOS waits for the drive. The first version of the crash sweep on a real directory took
+  14 seconds for one operation; it now takes one state per filesystem call, about 4 seconds, and the
+  complete sweep runs in memory in a fraction of a second.
+- Node.js opens files on Windows in a sharing mode that lets other processes rename and delete them.
+  A file held by Node.js itself therefore never blocks a rename, and a test of busy files needs a
+  second process that opens the file without sharing. The two tests start PowerShell for that.
+
+Not verified: every Windows and Linux result. The Windows-only tests have never run anywhere. If they
+fail on the first CI run, look first at how long the helper process takes to start and to open the
+file (the test waits up to 30 seconds for a marker file), then at the error code the rename reports.
+
+## P5: the lock
+
+- Crash-point enumeration over "open the workspace" found one state the protocol had not considered:
+  a crash while the lock file itself is being written leaves half a file. It names nobody, so it
+  cannot be judged as stale. It is treated like an unreadable lock: the user confirms the takeover.
+- A process ID that is "running" proves little after a restart. The table of spec 10.8 got a row for
+  a lock on the same host that nobody refreshed for a minute.
+- The lock is refreshed outside the operation queue. A long operation must not make the lock look
+  abandoned.
+
+## P9: the journal
+
+- The order of the steps matters only for transactions that are set aside. With the issue file
+  first, a transaction that stops at a changed issue file has added nothing to the history; with the
+  revisions first, the history would hold a revision for a change that never reached the file.
+- A test that changed a file "after the check" by intercepting the rename showed the limit of the
+  design: between the check inside a step and the rename there is no way to notice a change. The
+  test now changes the file before the commit rename, which the step does notice. The remaining gap
+  is described in ADR 0008.
+- Counting only mutating calls keeps the sweep small: 17 calls for the journal test with five steps,
+  and a session operation including the opening of the workspace stays in the same range. Each is
+  run three times per call, for the three ways a crash can cut a call short.
+
+## Mistakes worth not repeating
+
+- A regular expression with the characters U+2028 and U+2029 written as raw characters does not
+  parse: they end the line. They arrived raw because an escape was decoded on the way into the file.
+  Sources now build such characters from code points, and the linter rejects control characters in
+  regular expressions anyway.
+- Biome tried to read the fixture files and failed on the ones that are not UTF-8 on purpose. The
+  fixtures directory is excluded from Biome.
+- Two tests assumed a crash index by counting calls by hand and were off by three. The index now has
+  a name in the test and a comment saying which call it is.
+- A test for "the alias is damaged by the edit" was wrong about the intent: an alias that follows its
+  anchor is behaving as written. The real danger, an alias left without its anchor, got its own check
+  and test.
+
+## Still open
+
+- Rebalancing a column (spec 8.4) is Phase 2. Until then see ADR 0011 for what happens instead.
+- The session re-reads a file when it is read or changed, but nothing watches the root: a file that
+  changes on disk is noticed only at the next read of that issue or the next opening. Watching and
+  reconciliation are Phase 2.
+- `copyFile` is not part of the filesystem interface yet; attachments (Phase 4) bring it.
