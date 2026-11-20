@@ -59,6 +59,12 @@ describe("parseIssueFileName", () => {
     expect(parseIssueFileName("9007199254740991.md")).toEqual({ kind: "canonical", id: Number.MAX_SAFE_INTEGER })
   })
 
+  it("reports an upper-case extension as non-canonical, so the name is seen on every system (spec 16.1)", () => {
+    expect(parseIssueFileName("000042.MD")).toEqual({ kind: "non-canonical", id: 42 })
+    expect(parseIssueFileName("000042.Md")).toEqual({ kind: "non-canonical", id: 42 })
+    expect(parseIssueFileName("0.MD")).toEqual({ kind: "invalid-id" })
+  })
+
   it("reports digit-named files with the wrong padding as non-canonical", () => {
     expect(parseIssueFileName("42.md")).toEqual({ kind: "non-canonical", id: 42 })
     expect(parseIssueFileName("0000042.md")).toEqual({ kind: "non-canonical", id: 42 })
@@ -79,7 +85,6 @@ describe("parseIssueFileName", () => {
       ".md",
       "notes.md",
       "README.md",
-      "000042.MD",
       "000042.md.bak",
       "000042.markdown",
       "000042",

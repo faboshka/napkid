@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { Page } from "@playwright/test"
 import packageManifest from "../package.json" with { type: "json" }
-import { expect, type RunningApp, test } from "./app"
+import { contentShown, expect, type RunningApp, test } from "./app"
 
 const APP_ORIGIN = "napkid://app/"
 const LIGHT_BACKGROUND = "rgb(255, 255, 255)"
@@ -211,9 +211,10 @@ test("closing the window quits the app", async ({ launch }) => {
 })
 
 test("a reload while the page is still loading does not stop the app", async ({ launch }) => {
-  const { page } = await launch()
+  const { page } = await launch({ waitForContent: false })
   // Regression: the interrupted first load used to be treated as a failed start.
   await page.reload()
+  await contentShown(page)
   await expect(page.getByRole("heading", { name: "napkid" })).toBeVisible()
   expect(await page.evaluate(() => window.napkid.app.getInfo())).toMatchObject({ ok: true })
 })

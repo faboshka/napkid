@@ -1,7 +1,9 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { createNodeFileSystem } from "@napkid/core"
+import { createFaultFileSystem } from "@napkid/core/testing"
 import { DEFAULT_PREFERENCES, openPreferencesStore } from "./preferences-store"
 
 let directory: string
@@ -74,17 +76,33 @@ describe("preferences store", () => {
   })
 
   it("INV-4: reports a failed write, keeps the previous value, and accepts later writes", async () => {
-    const store = await openPreferencesStore(directory)
+    // Another program holds the file for longer than the retries last, once.
+    const files = createFaultFileSystem(createNodeFileSystem(directory), {
+      failures: [{ operation: "rename", path: "preferences.json", reason: "busy", times: 1 }],
+    })
+    const store = await openPreferencesStore(directory, files)
+    await store.write({ theme: "dark" }).catch(() => undefined)
     await store.write({ theme: "dark" })
 
-    // A directory where the temporary file should go makes the write fail on every operating system.
-    await mkdir(`${filePath()}.tmp`)
-    await expect(store.write({ theme: "light" })).rejects.toThrow()
-    expect(store.current()).toEqual({ theme: "dark" })
+    const blocked = createFaultFileSystem(createNodeFileSystem(directory), {
+      failures: [{ operation: "rename", path: "preferences.json", reason: "busy", times: 1 }],
+    })
+    const second = await openPreferencesStore(directory, blocked)
+    await expect(second.write({ theme: "light" })).rejects.toMatchObject({ reason: "busy" })
+    expect(second.current()).toEqual({ theme: "dark" })
     expect((await openPreferencesStore(directory)).current()).toEqual({ theme: "dark" })
+    expect(await readdir(directory)).toEqual(["preferences.json"])
 
-    await rm(`${filePath()}.tmp`, { recursive: true })
-    await store.write({ theme: "light" })
-    expect(store.current()).toEqual({ theme: "light" })
+    await second.write({ theme: "light" })
+    expect(second.current()).toEqual({ theme: "light" })
+    expect((await openPreferencesStore(directory)).current()).toEqual({ theme: "light" })
+  })
+
+  it("removes a staged file that a crash left behind, with the next write", async () => {
+    await writeFile(join(directory, "preferences.json.0000.tmp"), "half")
+    await writeFile(join(directory, "unrelated.tmp"), "not ours")
+    const store = await openPreferencesStore(directory)
+    await store.write({ theme: "dark" })
+    expect((await readdir(directory)).sort()).toEqual(["preferences.json", "unrelated.tmp"])
   })
 })

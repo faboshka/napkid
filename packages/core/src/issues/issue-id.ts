@@ -1,9 +1,14 @@
 const MIN_ID_DIGITS = 6
-const ISSUE_FILE_NAME = /^([0-9]+)\.md$/
+// The extension is matched without regard to case, so that `000042.MD` is seen on every system: on a
+// case-insensitive one it would collide with the canonical name (spec 16.1).
+const ISSUE_FILE_NAME = /^([0-9]+)\.md$/i
 
 export type IssueFileName =
   | { kind: "canonical"; id: number }
-  /** A digit-named file with the wrong padding, such as `42.md`: a Problem that is never renamed (spec 5.2). */
+  /**
+   * A digit-named file with the wrong padding or an upper-case extension, such as `42.md` or
+   * `000042.MD`: a Problem that is never renamed (spec 5.2).
+   */
   | { kind: "non-canonical"; id: number }
   /** A digit-named file whose number cannot be an ID: zero, or too large to be represented exactly. */
   | { kind: "invalid-id" }

@@ -6,7 +6,16 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/pnpm-lock.yaml", "!**/dist", "!**/out", "!**/release", "!**/coverage", "!**/*.gen.*"]
+    "includes": [
+      "**",
+      "!**/pnpm-lock.yaml",
+      "!**/dist",
+      "!**/out",
+      "!**/release",
+      "!**/coverage",
+      "!**/fixtures",
+      "!**/*.gen.*"
+    ]
   },
   "formatter": {
     "indentStyle": "space",

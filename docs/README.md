@@ -5,6 +5,7 @@
 | [spec.md](spec.md) | The specification: behavior, on-disk format, guarantees, phases. The source of truth. |
 | [progress.md](progress.md) | Phase checklist, current state, what is not built yet, open questions. |
 | [architecture.md](architecture.md) | How the code is organized and how the processes talk to each other. |
+| [workspace-format.md](workspace-format.md) | The on-disk format of a workspace, for people and tools. |
 | [development.md](development.md) | Setup, scripts, conventions. |
 | [testing.md](testing.md) | Test levels, how to run them, how the tests are written. |
 | [ci.md](ci.md) | Workflows, what gates what, runner costs. |
@@ -12,8 +13,7 @@
 | [adr/](adr/README.md) | Decision records. |
 | [notes/](notes/) | Dated notes: problems met, investigations, spike results. |
 
-Documents are created when they have content. `workspace-format.md` arrives with the storage core
-(Phase 1) and `user/` with the release (Phase 7).
+Documents are created when they have content. `user/` arrives with the release (Phase 7).
 
 Rules for everything in this directory are in [spec section 20](spec.md#20-documentation): ASCII
 characters only, mermaid for diagrams, the current state only, one fact in one place.

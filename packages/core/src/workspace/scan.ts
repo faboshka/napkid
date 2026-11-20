@@ -1,0 +1,252 @@
+import {
+  formatTimestamp,
+  type IssueDetail,
+  type IssueSummary,
+  type WorkspaceConfig,
+  type WorkspaceProblem,
+} from "@napkid/contracts"
+import { issueWarnings, statusProblem } from "../issues/classify"
+import { type IssueDocument, parseIssueFile } from "../issues/issue-file"
+import { parseIssueFileName } from "../issues/issue-id"
+import { compareRanks } from "../issues/rank"
+import { type FileSystem, FileSystemError, listIfPresent } from "../persistence/file-system"
+import { WORKSPACE_PATHS } from "./paths"
+
+export type FileReading =
+  | { readonly kind: "issue"; readonly document: IssueDocument; readonly mtimeMs: number }
+  | { readonly kind: "problem"; readonly problem: WorkspaceProblem }
+  | { readonly kind: "missing" }
+
+function problem(path: string, id: number | null, code: WorkspaceProblem["code"], message: string, line?: number) {
+  return {
+    path,
+    code,
+    message,
+    ...(id === null ? {} : { id }),
+    ...(line === undefined ? {} : { line }),
+  } satisfies WorkspaceProblem
+}
+
+/**
+ * Reads one active issue file and judges everything that the file and the configuration decide
+ * (spec 6.8). Duplicate IDs are judged by the scan, which sees the other files.
+ */
+export async function readIssueFile(
+  fs: FileSystem,
+  path: string,
+  id: number,
+  config: WorkspaceConfig,
+): Promise<FileReading> {
+  let bytes: Uint8Array
+  let mtimeMs: number
+  try {
+    const stat = await fs.stat(path)
+    if (stat === null) {
+      return { kind: "missing" }
+    }
+    if (stat.kind === "symlink") {
+      return {
+        kind: "problem",
+        problem: problem(path, id, "symlink", "This is a symbolic link. napkid does not follow links."),
+      }
+    }
+    if (stat.kind !== "file") {
+      return { kind: "missing" }
+    }
+    mtimeMs = stat.mtimeMs
+    bytes = await fs.readFile(path)
+  } catch (error) {
+    if (error instanceof FileSystemError && error.reason === "not-found") {
+      return { kind: "missing" }
+    }
+    if (error instanceof FileSystemError) {
+      return { kind: "problem", problem: problem(path, id, "unreadable", `The file cannot be read. ${error.message}.`) }
+    }
+    throw error
+  }
+  const parsed = parseIssueFile(bytes)
+  if (!parsed.ok) {
+    return {
+      kind: "problem",
+      problem: problem(path, id, parsed.problem.code, parsed.problem.message, parsed.problem.line),
+    }
+  }
+  const { document } = parsed
+  if (document.fields.id !== id) {
+    return {
+      kind: "problem",
+      problem: problem(
+        path,
+        id,
+        "id-mismatch",
+        `The file name stands for issue ${id}, but the "id" in the file is ${document.fields.id}.`,
+      ),
+    }
+  }
+  const unknownStatus = statusProblem(document.fields, config)
+  if (unknownStatus !== null) {
+    return { kind: "problem", problem: problem(path, id, unknownStatus.code, unknownStatus.message) }
+  }
+  return { kind: "issue", document, mtimeMs }
+}
+
+/**
+ * Where else an issue ID is in use: another file in the root that stands for it, or a file in the
+ * archive or the trash. `null` when the canonical file is the only one (spec 5.3).
+ */
+export async function findDuplicate(fs: FileSystem, id: number, ownName: string): Promise<string | null> {
+  for (const directory of ["", WORKSPACE_PATHS.archive, WORKSPACE_PATHS.trash]) {
+    for (const entry of await listIfPresent(fs, directory)) {
+      const name = parseIssueFileName(entry.name)
+      const isFile = entry.kind === "file" || entry.kind === "symlink"
+      const same = (name.kind === "canonical" || name.kind === "non-canonical") && name.id === id
+      if (same && isFile && !(directory === "" && entry.name === ownName)) {
+        return directory === "" ? entry.name : `${directory}/${entry.name}`
+      }
+    }
+  }
+  return null
+}
+
+export function duplicateProblem(path: string, id: number, other: string): WorkspaceProblem {
+  return problem(path, id, "duplicate-id", `Issue ${id} exists more than once: also as "${other}".`)
+}
+
+/** The board's view of an issue. Times the file does not hold come from its modification time (spec 6.7). */
+export function summarize(document: IssueDocument, mtimeMs: number, config: WorkspaceConfig): IssueSummary {
+  const { fields } = document
+  const fallback = formatTimestamp(mtimeMs)
+  return {
+    id: fields.id,
+    title: fields.title,
+    status: fields.status,
+    rank: fields.rank,
+    priority: fields.priority,
+    dueDate: fields.dueDate,
+    tags: [...fields.tags],
+    createdAt: fields.createdAt ?? fallback,
+    updatedAt: fields.updatedAt ?? fallback,
+    completedAt: fields.completedAt,
+    warnings: issueWarnings(document, config),
+    version: document.version,
+  }
+}
+
+export function describeIssue(document: IssueDocument, summary: IssueSummary): IssueDetail {
+  return {
+    ...summary,
+    description: { text: document.body.description.text, hash: document.body.description.hash },
+    updates: document.body.updates.map((update) => ({
+      id: update.id,
+      at: update.at,
+      editedAt: update.editedAt,
+      deletedAt: update.deletedAt,
+      text: update.text,
+      hash: update.hash,
+    })),
+  }
+}
+
+/** Board order within a column: by rank, issues without one first, ties by ID (spec 6.7, 8.4). */
+export function compareIssues(a: IssueSummary, b: IssueSummary): number {
+  if (a.rank === null || b.rank === null) {
+    return a.rank === b.rank ? a.id - b.id : a.rank === null ? -1 : 1
+  }
+  return compareRanks(a.rank, b.rank) || a.id - b.id
+}
+
+/** Marks issues that share a rank with another issue in their column (spec 6.8). */
+export function withDuplicateRanks(issues: readonly IssueSummary[]): IssueSummary[] {
+  const counts = new Map<string, number>()
+  const key = (issue: IssueSummary): string => `${issue.status}\n${issue.rank}`
+  for (const issue of issues) {
+    if (issue.rank !== null) {
+      counts.set(key(issue), (counts.get(key(issue)) ?? 0) + 1)
+    }
+  }
+  return issues.map((issue) => {
+    const warnings = issue.warnings.filter((warning) => warning.code !== "rank-duplicate")
+    if (issue.rank !== null && (counts.get(key(issue)) ?? 0) > 1) {
+      warnings.push({
+        code: "rank-duplicate",
+        field: "rank",
+        message: "Another issue in this column has the same rank; the two are ordered by ID.",
+      })
+    }
+    return { ...issue, warnings }
+  })
+}
+
+export interface ScanResult {
+  readonly issues: readonly IssueSummary[]
+  readonly problems: readonly WorkspaceProblem[]
+}
+
+/**
+ * Reads the workspace root and builds the index of active issues (spec 5.2, 5.8 step 7). Every file
+ * that looks like an issue ends up either in the index or in the problems; nothing is dropped quietly
+ * (INV-13). Archive and trash are not read, only their file names, to find IDs used twice.
+ */
+export async function scanActiveIssues(fs: FileSystem, config: WorkspaceConfig): Promise<ScanResult> {
+  const problems: WorkspaceProblem[] = []
+  const candidates: { name: string; id: number; canonical: boolean; link: boolean }[] = []
+  for (const entry of await fs.list("")) {
+    const name = parseIssueFileName(entry.name)
+    if (name.kind === "not-a-candidate" || (entry.kind !== "file" && entry.kind !== "symlink")) {
+      continue
+    }
+    if (name.kind === "invalid-id") {
+      problems.push(problem(entry.name, null, "id-invalid", "The number in the file name cannot be an issue ID."))
+      continue
+    }
+    candidates.push({
+      name: entry.name,
+      id: name.id,
+      canonical: name.kind === "canonical",
+      link: entry.kind === "symlink",
+    })
+  }
+
+  const elsewhere = new Map<number, string>()
+  for (const directory of [WORKSPACE_PATHS.archive, WORKSPACE_PATHS.trash]) {
+    for (const entry of await listIfPresent(fs, directory)) {
+      const name = parseIssueFileName(entry.name)
+      if (name.kind === "canonical" || name.kind === "non-canonical") {
+        elsewhere.set(name.id, `${directory}/${entry.name}`)
+      }
+    }
+  }
+
+  const issues: IssueSummary[] = []
+  for (const candidate of candidates.sort((a, b) => a.id - b.id || (a.name < b.name ? -1 : 1))) {
+    const found: WorkspaceProblem[] = []
+    const others = candidates.filter((other) => other.id === candidate.id && other.name !== candidate.name)
+    const other = others[0]?.name ?? elsewhere.get(candidate.id)
+    if (other !== undefined) {
+      found.push(duplicateProblem(candidate.name, candidate.id, other))
+    }
+    if (candidate.link) {
+      found.push(
+        problem(candidate.name, candidate.id, "symlink", "This is a symbolic link. napkid does not follow links."),
+      )
+    } else if (!candidate.canonical) {
+      found.push(
+        problem(
+          candidate.name,
+          candidate.id,
+          "name-not-canonical",
+          "The file name is not in the standard form: the ID with at least six digits, then .md in lower case.",
+        ),
+      )
+    } else {
+      const reading = await readIssueFile(fs, candidate.name, candidate.id, config)
+      if (reading.kind === "problem") {
+        found.push(reading.problem)
+      } else if (reading.kind === "issue" && found.length === 0) {
+        issues.push(summarize(reading.document, reading.mtimeMs, config))
+      }
+    }
+    problems.push(...found)
+  }
+  return { issues: withDuplicateRanks(issues), problems }
+}

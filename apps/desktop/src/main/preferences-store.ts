@@ -1,6 +1,8 @@
-import { mkdir, open, readFile, rename } from "node:fs/promises"
+import { randomUUID } from "node:crypto"
+import { mkdir, readdir, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { type Preferences, ThemePreferenceSchema } from "@napkid/contracts"
+import { createNodeFileSystem, type FileSystem, writeFileDurable } from "@napkid/core"
 import { z } from "zod"
 
 const FILE_NAME = "preferences.json"
@@ -37,40 +39,35 @@ async function load(filePath: string): Promise<Preferences> {
   return parsed.success ? parsed.data : DEFAULT_PREFERENCES
 }
 
-async function flushDirectory(directory: string): Promise<void> {
-  // Windows cannot open a directory for flushing; the rename itself is the best it offers.
-  if (process.platform === "win32") {
-    return
-  }
-  const handle = await open(directory, "r")
-  try {
-    await handle.sync()
-  } finally {
-    await handle.close()
-  }
-}
+const STAGED_FILE = /^preferences\.json\..+\.tmp$/
 
-/** Writes through a temporary file and a rename, so the file is never left half-written. */
-async function writeDurably(directory: string, preferences: Preferences): Promise<void> {
+/**
+ * Replaces the file through the core's durable write: staged beside the target, flushed, renamed over
+ * it, with retries while another program holds the file (spec 10.3). It is never left half-written.
+ */
+async function writeDurably(directory: string, files: FileSystem, preferences: Preferences): Promise<void> {
   await mkdir(directory, { recursive: true })
-  const filePath = join(directory, FILE_NAME)
-  const temporaryPath = `${filePath}.tmp`
-  const handle = await open(temporaryPath, "w")
-  try {
-    await handle.writeFile(`${JSON.stringify({ format: FORMAT, ...preferences }, null, 2)}\n`, "utf8")
-    await handle.sync()
-  } finally {
-    await handle.close()
+  // A staged file that a crash left behind would otherwise stay forever.
+  for (const name of await readdir(directory)) {
+    if (STAGED_FILE.test(name)) {
+      await rm(join(directory, name), { force: true })
+    }
   }
-  await rename(temporaryPath, filePath)
-  await flushDirectory(directory)
+  const data = new TextEncoder().encode(`${JSON.stringify({ format: FORMAT, ...preferences }, null, 2)}\n`)
+  await writeFileDurable(files, FILE_NAME, data, {
+    stagingDirectory: "",
+    token: `${FILE_NAME}.${randomUUID()}`,
+  })
 }
 
 /**
  * Opens the application preferences kept in the given directory (spec 12.13).
  * A missing or unreadable file yields the defaults; it is replaced by the next successful write.
  */
-export async function openPreferencesStore(directory: string): Promise<PreferencesStore> {
+export async function openPreferencesStore(
+  directory: string,
+  files: FileSystem = createNodeFileSystem(directory),
+): Promise<PreferencesStore> {
   let current = await load(join(directory, FILE_NAME))
   let lastWrite: Promise<void> = Promise.resolve()
 
@@ -79,7 +76,7 @@ export async function openPreferencesStore(directory: string): Promise<Preferenc
     write(next) {
       // Writes run one at a time; a failed write does not block the ones after it.
       const write = lastWrite.then(async () => {
-        await writeDurably(directory, next)
+        await writeDurably(directory, files, next)
         current = next
       })
       lastWrite = write.catch(() => undefined)

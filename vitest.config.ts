@@ -30,11 +30,22 @@ export default defineConfig({
         },
       },
     ],
-    // Measured from the start; the thresholds of spec 18.4 are switched on by the phases that own them.
     coverage: {
       provider: "v8",
       include: ["packages/*/src/**/*.{ts,tsx}", "apps/desktop/src/**/*.{ts,tsx}"],
-      exclude: ["**/*.test.{ts,tsx}", "**/*.d.ts", "**/*.check.ts", "apps/desktop/src/renderer/test/**"],
+      exclude: [
+        "**/*.test.{ts,tsx}",
+        "**/*.d.ts",
+        "**/*.check.ts",
+        "**/test-support/**",
+        "apps/desktop/src/renderer/test/**",
+      ],
+      // The floors of spec 18.4. The renderer joins in Phase 3. Raising a floor is fine; lowering one is
+      // a change to the spec.
+      thresholds: {
+        "packages/core/src/**": { lines: 90, branches: 90 },
+        "packages/contracts/src/**": { lines: 90, branches: 90 },
+      },
       reporter: ["text", "html"],
       reportsDirectory: "coverage",
     },

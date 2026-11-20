@@ -18,7 +18,7 @@ Every job calls the same `pnpm` scripts that run locally ([development.md](devel
 | Job | Runs on | Steps |
 |---|---|---|
 | `static` | Linux | Secret scan, frozen install, format check, lint, type-check, dependency rules, docs ASCII check |
-| `test` | Windows, macOS, Linux | Frozen install, `pnpm test` |
+| `test` | Windows, macOS, Linux | Frozen install, `pnpm test`: unit, integration, fault-injection, component, and tooling tests. On Linux the same tests run as `pnpm test:coverage`, which also enforces the coverage floors of spec 18.4. |
 | `e2e` | Windows, macOS, Linux | Frozen install, `pnpm test:e2e` (under a virtual display on Linux) |
 
 - A newer run on the same pull request cancels the older one. Runs on `main` are never cancelled.
@@ -74,5 +74,5 @@ and are never the ones to cut.
 
 ## State
 
-The workflows have not run yet: they run only after a push. What to confirm after the first push is
-listed in [progress.md](progress.md).
+Run results are not recorded here. What to confirm after the next push, including the checks that
+Phase 1 added and that have not run on Windows or Linux yet, is listed in [progress.md](progress.md).
