@@ -23,6 +23,7 @@ interface Fixtures {
 }
 
 const STARTUP_TIMEOUT_MS = 30_000
+const CLOSE_TIMEOUT_MS = 10_000
 
 /**
  * Waits until the app has put something on the page.
@@ -60,7 +61,20 @@ export const test = base.extend<Fixtures>({
       return { electron: app, page }
     })
     for (const app of started) {
-      await app.close().catch(() => undefined)
+      // An app with unsaved text asks before it closes, and a test may end right there. It gets a
+      // moment to close on request, and is ended if it does not.
+      let timer: NodeJS.Timeout | undefined
+      const closed = app.close().then(
+        () => true,
+        () => true,
+      )
+      const waited = new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), CLOSE_TIMEOUT_MS)
+      })
+      if (!(await Promise.race([closed, waited]))) {
+        app.process().kill()
+      }
+      clearTimeout(timer)
     }
   },
 })

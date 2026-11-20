@@ -54,7 +54,17 @@ test("INV-11: the page has no Node.js access and sees only the intended API", as
   }))
   expect(api).toEqual({
     groups: {
-      app: ["getInfo", "getPreferences", "onCommand", "onThemeChanged", "setPreference"],
+      app: [
+        "answerCloseRequest",
+        "getInfo",
+        "getPreferences",
+        "onCloseRequested",
+        "onCommand",
+        "onThemeChanged",
+        "openExternalLink",
+        "setCloseGuard",
+        "setPreference",
+      ],
       workspace: [
         "chooseFolder",
         "chooseStatus",
@@ -64,12 +74,14 @@ test("INV-11: the page has no Node.js access and sees only the intended API", as
         "getProblems",
         "getState",
         "onChanged",
+        "onOpenRecentRequested",
         "onProblemsChanged",
         "onStopped",
         "open",
         "refresh",
       ],
-      issues: ["applyChange", "create", "get", "listActive", "move", "onChanged"],
+      issues: ["applyChange", "copyPath", "create", "get", "listActive", "move", "onChanged", "reveal"],
+      recovery: ["discardDraft", "listDrafts", "saveDraft"],
     },
     functionsOnly: true,
     frozen: true,

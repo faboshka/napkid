@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest"
-import { AppInfoSchema, appCalls, SetPreferenceRequestSchema, ThemePreferenceSchema } from "./app"
-import { issueCalls, workspaceCalls } from "./calls"
+import {
+  AppInfoSchema,
+  appCalls,
+  EXTERNAL_LINK_MAX_LENGTH,
+  SetPreferenceRequestSchema,
+  ThemePreferenceSchema,
+} from "./app"
+import { issueCalls, recoveryCalls, workspaceCalls } from "./calls"
 import { IPC_CHANNELS, IPC_EVENTS } from "./ipc/channels"
 
 describe("app.getInfo response", () => {
@@ -36,6 +42,31 @@ describe("app.setPreference request", () => {
   })
 })
 
+describe("app.openExternalLink", () => {
+  it("takes one address of limited length and answers with what became of it (spec 14.6)", () => {
+    const { request, response } = appCalls.openExternalLink
+    expect(request.safeParse({ url: "https://example.com/" }).success).toBe(true)
+    expect(request.safeParse({ url: "" }).success).toBe(false)
+    expect(request.safeParse({ url: `https://example.com/${"a".repeat(EXTERNAL_LINK_MAX_LENGTH)}` }).success).toBe(
+      false,
+    )
+    expect(request.safeParse({ url: "https://example.com/", confirmed: true }).success).toBe(false)
+    for (const outcome of ["opened", "copied", "cancelled", "refused"]) {
+      expect(response.safeParse({ outcome }).success).toBe(true)
+    }
+    expect(response.safeParse({ outcome: "navigated" }).success).toBe(false)
+  })
+})
+
+describe("the close guard", () => {
+  it("is switched with a boolean and answered with a boolean (spec 12.9)", () => {
+    expect(appCalls.setCloseGuard.request.safeParse({ armed: true }).success).toBe(true)
+    expect(appCalls.setCloseGuard.request.safeParse({ armed: "yes" }).success).toBe(false)
+    expect(appCalls.answerCloseRequest.request.safeParse({ proceed: false }).success).toBe(true)
+    expect(appCalls.answerCloseRequest.request.safeParse({}).success).toBe(false)
+  })
+})
+
 describe("channels", () => {
   it("are unique across calls and events", () => {
     const names = [...Object.values(IPC_CHANNELS), ...Object.values(IPC_EVENTS)]
@@ -43,7 +74,12 @@ describe("channels", () => {
   })
 
   it("gives every call its own channel, and every channel a call with schemas", () => {
-    const calls = [...Object.values(appCalls), ...Object.values(workspaceCalls), ...Object.values(issueCalls)]
+    const calls = [
+      ...Object.values(appCalls),
+      ...Object.values(workspaceCalls),
+      ...Object.values(issueCalls),
+      ...Object.values(recoveryCalls),
+    ]
     const channels = calls.map((call) => call.channel)
     expect(channels.sort()).toEqual(Object.values(IPC_CHANNELS).sort())
   })

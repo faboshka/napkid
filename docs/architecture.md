@@ -17,7 +17,7 @@ flowchart TD
 | Package | Holds today |
 |---|---|
 | `packages/contracts` | Error codes, the result envelope, channel names, the schemas of the `app` calls, the type of the preload API; the value rules of the issue fields, the schema of the configuration, and the shapes of issues, changes, Problems, and Warnings. Depends on Zod only. |
-| `packages/core` | The storage core: reading and editing issue files, configuration, transactions, lock, workspace session. See [below](#the-storage-core-packagescore). The app uses its durable write for the preferences file; the session is wired to IPC in Phase 2. |
+| `packages/core` | The storage core: reading and editing issue files, configuration, transactions, lock, workspace session. See [below](#the-storage-core-packagescore). The app uses its durable write for the preferences file. |
 | `apps/desktop` | The Electron app: `src/main`, `src/preload`, `src/renderer`, end-to-end tests in `e2e`. |
 
 Workspace packages are consumed as TypeScript source; nothing is built before it is imported.
@@ -69,7 +69,7 @@ flowchart TD
 | `markdown/` | Line splitting, code fences, markers, the regions of a body, the content check W4. |
 | `issues/` | File name and ID rules, frontmatter reading and editing, the issue file as a whole, classification against the configuration, rank generation. |
 | `history/` | Revision files and their metadata. |
-| `workspace/` | Paths, configuration loading, `state.json`, lock, scan, session, create and open. |
+| `workspace/` | Paths, configuration loading, `state.json`, lock, scan, session, create and open, and the emergency drafts. |
 | `testing/` | What other packages may import for their tests: the in-memory and the fault-plan filesystem. |
 | `test-support/` | Helpers of the core's own tests. Not exported. |
 
@@ -103,6 +103,9 @@ sequenceDiagram
 - A step that another program blocks leaves the session with a pending operation: later writes are
   refused with `OPERATION_PENDING` until `retryPendingOperation()` succeeds. A lost lock or a target
   that changed under a committed transaction ends the session.
+- An emergency draft (spec 10.7) is a file of its own below `.napkid/recovery/drafts/`, replaced
+  with a durable write. It is no change to the workspace: no journal, no revision, and a waiting
+  operation does not stand in its way. Saving a description removes its draft.
 - Decisions: [0006](adr/0006-frontmatter-edits-by-source-range.md) (editing),
   [0007](adr/0007-durable-writes.md) (durable writes), [0008](adr/0008-redo-journal.md) (journal),
   [0009](adr/0009-workspace-lock.md) (lock), [0010](adr/0010-reading-hand-written-files.md) (reading
@@ -144,7 +147,9 @@ Electron lives in a module that does not import Electron:
 | `security/harden.ts` | Applies the above to the session and to every page (Electron glue). |
 | `ipc/ipc-handler.ts` | Wraps an operation for IPC: sender check, request validation, result envelope. |
 | `preferences-store.ts` | Application preferences in the user-data directory, written durably: the theme and the recent workspaces. |
-| `workspace-controller.ts` | The one open workspace: opens and closes sessions of the core, keeps the folders the user picked and the recent list, and turns session events into events for the window. |
+| `workspace-controller.ts` | The one open workspace: opens and closes sessions of the core, keeps the folders the user picked and the recent list, and turns session events into events for the window. It is also the only place that turns an issue ID into an absolute path, for Reveal in file manager and Copy file path. |
+| `external-links.ts` | The whole path of a link from a click to the browser: check, question, hand-over (spec 14.6). |
+| `close-guard.ts` | Holds a closing window back while the page has unsaved text, and lets go when the page cannot answer. |
 | `menu.ts` | The application menu as a template. |
 | `window.ts`, `theme.ts` | The one window and its background color. |
 | `smoke-test.ts` | The self-check mode used by the packaged smoke test. |
@@ -171,21 +176,30 @@ The groups so far (`packages/contracts/src/app.ts` and `calls.ts`):
 
 | Group | Calls | Events |
 |---|---|---|
-| `app` | `getInfo`, `getPreferences`, `setPreference` | theme changed; a command from the menu |
-| `workspace` | `getState`, `chooseFolder`, `create`, `open`, `close`, `refresh`, `getProblems`, `chooseStatus`, `forgetRecent` | state changed; stopped; problems changed |
-| `issues` | `listActive`, `get`, `create`, `applyChange`, `move` | an issue was added, changed, or removed |
+| `app` | `getInfo`, `getPreferences`, `setPreference`, `openExternalLink`, `setCloseGuard`, `answerCloseRequest` | theme changed; a command from the menu; the window is asked to close |
+| `workspace` | `getState`, `chooseFolder`, `create`, `open`, `close`, `refresh`, `getProblems`, `chooseStatus`, `forgetRecent` | state changed; stopped; problems changed; the menu asks for a recent workspace |
+| `issues` | `listActive`, `get`, `create`, `applyChange`, `move`, `reveal`, `copyPath` | an issue was added, changed, or removed, with the version of its file |
+| `recovery` | `listDrafts`, `saveDraft`, `discardDraft` | - |
 
 Two rules shape them:
 
 - No absolute path crosses to the window (spec 14.4). `chooseFolder` shows the system dialog in the
   main process and returns a token with the folder's own name; a recent workspace is named by a key.
-  The controller maps both back to paths.
+  The controller maps both back to paths. `reveal` and `copyPath` name an issue by its ID and are
+  carried out in the main process, which answers with nothing.
 - An event says that something changed, not what (spec 13.3). The window asks for the list again,
   once per burst of events.
 
-A menu item that needs a dialog of the window (New Workspace, Open Workspace, Close Workspace) is
-sent to the window as a command and runs the same flow as the button there. Refresh and Open Recent
-are handled in the main process.
+A menu item that needs a dialog of the window (New Workspace, Open Workspace, Close Workspace, Open
+Recent) is sent to the window and runs the same flow as the button there, because the window may have
+to ask about unsaved text first. Refresh is handled in the main process.
+
+Two things the window must not decide alone are decided in the main process:
+
+- A link from a description is checked, shown to the user in a message of the system, and only then
+  handed to the browser ([ADR 0016](adr/0016-external-links-are-confirmed-in-the-main-process.md)).
+- Closing the window waits for the window's answer while it has unsaved text, through a guard that a
+  page that reloads or hangs cannot keep shut ([ADR 0017](adr/0017-drafts-and-unsaved-text.md)).
 
 ### Security baseline
 
@@ -223,7 +237,13 @@ without touching globals.
 |---|---|
 | `stores/app-store.ts` | The app info and a projection of the theme preference. |
 | `stores/workspace-store.ts` | The open workspace as the window knows it: configuration, recent list, issue summaries, Problems, the last failure, and the order of the cards while a move is on its way to disk. A projection: the core is authoritative, and the store asks again when told that something changed. |
-| `stores/ui-store.ts` | What the window shows and how: active tab, quick find, filters, sort, collapsed columns. Session-only, and reset when another workspace opens. |
+| `stores/ui-store.ts` | What the window shows and how: the tabs and which one shows, the issue in the side panel and its width, quick find, filters, sort, collapsed columns. Session-only, and reset when another workspace opens. |
+| `stores/issue-store.ts` | The issues that a panel or a tab shows, by ID: the issue as last read, whether its file is still available, the draft of its description, and the last failure. It decides what a change on disk means for a draft (spec 11.5), writes and removes the emergency drafts, and holds the drafts found after a crash. |
+| `stores/prompt-store.ts` | The question that waits for an answer, with a queue behind it. Code outside React asks through it and gets a promise. |
+
+`app/navigation.ts` ties the stores together for everything that moves between views or could lose
+unsaved text: opening an issue in the panel or a tab, closing either, closing the workspace, and the
+question that comes first (spec 12.9). No store knows another.
 
 | Feature | Holds |
 |---|---|
@@ -231,5 +251,19 @@ without touching globals.
 | `features/board` | `model.ts`: the board as pure functions of the summaries (columns, quick find, filters, sorting, overdue). `Board.tsx`: the columns and drag and drop ([ADR 0012](adr/0012-drag-and-drop.md)). Cards, toolbar, and the dialog for a new issue. |
 | `features/problems` | The banner and the Problems tab, with Retry and Choose status. |
 | `features/theme` | The theme switcher. |
+| `features/issue` | The issue view, shown by the side panel and by a tab: title and status, the fields, and the description. `MarkdownEditor.tsx` is CodeMirror in a shadow tree ([ADR 0015](adr/0015-editor-in-a-shadow-tree.md)); `MarkdownPreview.tsx` renders Markdown under the safety rules of spec 14.4 and 14.6. |
+| `features/recovery` | The banner that offers drafts found after a crash. |
+| `features/prompts` | The dialog for the question that is waiting. |
 
-A click on a card does nothing yet: the side panel and the issue view are Phase 3.
+Text being edited takes this path:
+
+```mermaid
+flowchart LR
+  editor["Editor in the panel or the tab"] -->|every change| store["Issue store: one draft per issue"]
+  store -->|text from elsewhere| editor
+  store -->|"2 s after the last change"| draft["recovery.saveDraft: emergency draft on disk"]
+  store -->|"Save: text and the hash it started from"| change["issues.applyChange"]
+  change -->|saved| file["Issue file and a new revision"]
+  change -->|"ISSUE_CONFLICT with the current issue"| store
+  watcher["A change on disk"] -->|"issues changed"| store
+```

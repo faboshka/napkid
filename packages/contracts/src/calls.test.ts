@@ -5,8 +5,10 @@ import {
   IssuesChangedEventSchema,
   issueCalls,
   MoveIssueRequestSchema,
+  OpenRecentRequestedEventSchema,
   OpenWorkspaceRequestSchema,
   RecentWorkspaceSchema,
+  recoveryCalls,
   WorkspaceStateSchema,
   WorkspaceStoppedEventSchema,
   workspaceCalls,
@@ -89,13 +91,41 @@ describe("workspace and issue calls", () => {
     )
     expect(issueCalls.listActive.request.safeParse(undefined).success).toBe(true)
     expect(issueCalls.create.request.safeParse({ title: "x" }).success).toBe(true)
+    for (const call of [issueCalls.reveal, issueCalls.copyPath]) {
+      expect(call.request.safeParse({ id: 3 }).success).toBe(true)
+      // The file is named by its issue, never by a path (spec 14.4).
+      expect(call.request.safeParse({ id: 3, path: "000003.md" }).success).toBe(false)
+      expect(call.response.safeParse(null).success).toBe(true)
+    }
+  })
+
+  it("validates emergency drafts: the issue, the region, the base it started from, and the text (spec 10.7)", () => {
+    const draft = { issueId: 4, type: "description", baseHash: `sha256:${"a".repeat(64)}`, text: "unsaved" }
+    expect(recoveryCalls.saveDraft.request.safeParse(draft).success).toBe(true)
+    expect(recoveryCalls.saveDraft.request.safeParse({ ...draft, text: "" }).success).toBe(true)
+    expect(recoveryCalls.saveDraft.request.safeParse({ ...draft, type: "title" }).success).toBe(false)
+    expect(recoveryCalls.saveDraft.request.safeParse({ ...draft, baseHash: "abc" }).success).toBe(false)
+    // The time is the main process's to set.
+    expect(recoveryCalls.saveDraft.request.safeParse({ ...draft, savedAt: "2026-11-12T09:00:00Z" }).success).toBe(false)
+    expect(recoveryCalls.discardDraft.request.safeParse({ issueId: 4, type: "description" }).success).toBe(true)
+    expect(recoveryCalls.discardDraft.request.safeParse({ issueId: 4 }).success).toBe(false)
+    expect(recoveryCalls.listDrafts.request.safeParse(undefined).success).toBe(true)
+    expect(recoveryCalls.listDrafts.response.safeParse([{ ...draft, savedAt: "2026-11-12T09:00:00Z" }]).success).toBe(
+      true,
+    )
+    expect(recoveryCalls.listDrafts.response.safeParse([draft]).success).toBe(false)
   })
 
   it("keeps events small: what changed, not the data (spec 13.3)", () => {
     expect(IssuesChangedEventSchema.parse({ type: "removed", id: 4 })).toEqual({ type: "removed", id: 4 })
     expect(IssuesChangedEventSchema.safeParse({ type: "changed", id: 4, title: "x" }).success).toBe(false)
+    expect(
+      IssuesChangedEventSchema.safeParse({ type: "changed", id: 4, version: `sha256:${"b".repeat(64)}` }).success,
+    ).toBe(true)
     expect(WorkspaceStoppedEventSchema.safeParse({ code: "WORKSPACE_LOCK_LOST", message: "m" }).success).toBe(true)
     expect(WorkspaceStoppedEventSchema.safeParse({ code: "DISK_FULL", message: "m" }).success).toBe(false)
+    expect(OpenRecentRequestedEventSchema.safeParse({ key: "k-alpha" }).success).toBe(true)
+    expect(OpenRecentRequestedEventSchema.safeParse({ key: "k-alpha", path: "/somewhere" }).success).toBe(false)
     expect(APP_COMMANDS).toEqual(["new-workspace", "open-workspace", "close-workspace", "refresh", "new-issue", "find"])
   })
 })

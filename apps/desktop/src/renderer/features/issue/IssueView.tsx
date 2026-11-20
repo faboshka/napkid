@@ -1,0 +1,145 @@
+import { Ellipsis, Maximize2, X } from "lucide-react"
+import { useState } from "react"
+import { useApi, useIssues, useNavigation, useWorkspace } from "@/app/stores"
+import { Button } from "@/components/ui/button"
+import { Menu } from "@/components/ui/menu"
+import { cn } from "@/lib/utils"
+import { isDirty } from "@/stores/issue-store"
+import { Description } from "./Description"
+import { Metadata, StatusField, TitleField } from "./Metadata"
+
+function Notice(props: { children: React.ReactNode; onDismiss?: () => void }) {
+  return (
+    <p role="alert" className="flex items-start gap-2 rounded-md border border-destructive px-3 py-2 text-sm">
+      <span className="flex-1">{props.children}</span>
+      {props.onDismiss !== undefined && (
+        <Button variant="ghost" size="icon" aria-label="Dismiss message" onClick={props.onDismiss}>
+          <X aria-hidden="true" />
+        </Button>
+      )}
+    </p>
+  )
+}
+
+/**
+ * One issue (spec 12.5), in the side panel or in a tab. Both show the same functions and the same
+ * state: everything comes from the issue store, by ID.
+ */
+export function IssueView({ id, variant }: { id: number; variant: "panel" | "tab" }) {
+  const api = useApi()
+  const navigation = useNavigation()
+  const entry = useIssues((state) => state.entries[id])
+  const dismissError = useIssues((state) => state.dismissError)
+  const fail = useIssues((state) => state.fail)
+  const config = useWorkspace((state) => state.workspace?.config)
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+
+  if (entry === undefined || config === undefined || (entry.detail === null && entry.unavailable === null)) {
+    return <p className="p-4 text-sm text-muted-foreground">Loading issue #{id}...</p>
+  }
+  const { detail, unavailable } = entry
+  const unavailableText =
+    unavailable === null
+      ? null
+      : unavailable.kind === "gone"
+        ? `The file of issue #${id} is gone: another program deleted or moved it.`
+        : unavailable.kind === "read-only"
+          ? `${unavailable.message} It is listed under Problems, and this view is read-only until the file is fixed.`
+          : unavailable.message
+  const draftKept =
+    unavailable !== null && isDirty(entry)
+      ? " Your unsaved text is kept as a draft and is offered again when the workspace is opened."
+      : ""
+
+  async function act(action: "reveal" | "copyPath") {
+    const result = await api.issues[action]({ id }).catch(() => null)
+    if (result === null || !result.ok) {
+      fail(id, result?.error.message ?? "The application did not answer.")
+    }
+  }
+
+  const controls = (
+    <div className="flex shrink-0 items-center">
+      {detail !== null && (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="More actions"
+          aria-haspopup="menu"
+          onClick={(event) => {
+            const box = event.currentTarget.getBoundingClientRect()
+            setMenu({ x: box.left, y: box.bottom + 4 })
+          }}
+        >
+          <Ellipsis aria-hidden="true" />
+        </Button>
+      )}
+      {variant === "panel" && (
+        <>
+          <Button variant="ghost" size="icon" aria-label="Open in a tab" onClick={() => navigation.openInTab(id)}>
+            <Maximize2 aria-hidden="true" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Close the side panel"
+            onClick={() => void navigation.closePanel()}
+          >
+            <X aria-hidden="true" />
+          </Button>
+        </>
+      )}
+    </div>
+  )
+
+  return (
+    <article
+      aria-label={`Issue ${id}`}
+      className={cn("flex flex-col gap-4 p-4", variant === "tab" && "mx-auto max-w-6xl")}
+    >
+      {unavailableText !== null && (
+        <Notice>
+          {unavailableText}
+          {draftKept}
+        </Notice>
+      )}
+      {entry.error !== null && <Notice onDismiss={() => dismissError(id)}>{entry.error}</Notice>}
+      {detail === null ? (
+        <div className="flex justify-end">{controls}</div>
+      ) : (
+        <>
+          <header className="flex flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <span className="shrink-0 text-sm text-muted-foreground">#{id}</span>
+              <TitleField id={id} detail={detail} disabled={unavailable !== null} />
+              {controls}
+            </div>
+            <div>
+              <StatusField id={id} detail={detail} config={config} disabled={unavailable !== null} />
+            </div>
+          </header>
+          <div className={cn("flex flex-col gap-6", variant === "tab" && "lg:grid lg:grid-cols-[minmax(0,1fr)_18rem]")}>
+            {/* On a wide tab the fields form a sidebar beside the description (spec 12.4). */}
+            <div className={cn(variant === "tab" && "lg:col-start-2 lg:row-start-1")}>
+              <Metadata id={id} detail={detail} config={config} disabled={unavailable !== null} />
+            </div>
+            <div className={cn("min-w-0", variant === "tab" && "lg:col-start-1 lg:row-start-1")}>
+              <Description id={id} entry={entry} />
+            </div>
+          </div>
+        </>
+      )}
+      {menu !== null && (
+        <Menu
+          label={`Actions for issue ${id}`}
+          position={menu}
+          onClose={() => setMenu(null)}
+          items={[
+            { id: "reveal", label: "Reveal in file manager", onSelect: () => void act("reveal") },
+            { id: "copy-path", label: "Copy file path", onSelect: () => void act("copyPath") },
+          ]}
+        />
+      )}
+    </article>
+  )
+}

@@ -28,6 +28,10 @@ const api: NapkidApi = {
     setPreference: call(IPC_CHANNELS.appSetPreference),
     onThemeChanged: subscription(IPC_EVENTS.appThemeChanged),
     onCommand: subscription(IPC_EVENTS.appCommand),
+    openExternalLink: call(IPC_CHANNELS.appOpenExternalLink),
+    setCloseGuard: call(IPC_CHANNELS.appSetCloseGuard),
+    answerCloseRequest: call(IPC_CHANNELS.appAnswerCloseRequest),
+    onCloseRequested: (listener) => subscription<undefined>(IPC_EVENTS.appCloseRequested)(() => listener()),
   },
   workspace: {
     getState: query(IPC_CHANNELS.workspaceGetState),
@@ -42,6 +46,7 @@ const api: NapkidApi = {
     onChanged: subscription(IPC_EVENTS.workspaceChanged),
     onStopped: subscription(IPC_EVENTS.workspaceStopped),
     onProblemsChanged: (listener) => subscription<undefined>(IPC_EVENTS.workspaceProblemsChanged)(() => listener()),
+    onOpenRecentRequested: subscription(IPC_EVENTS.workspaceOpenRecentRequested),
   },
   issues: {
     listActive: query(IPC_CHANNELS.issuesListActive),
@@ -49,7 +54,14 @@ const api: NapkidApi = {
     create: call(IPC_CHANNELS.issuesCreate),
     applyChange: call(IPC_CHANNELS.issuesApplyChange),
     move: call(IPC_CHANNELS.issuesMove),
+    reveal: call(IPC_CHANNELS.issuesReveal),
+    copyPath: call(IPC_CHANNELS.issuesCopyPath),
     onChanged: subscription(IPC_EVENTS.issuesChanged),
+  },
+  recovery: {
+    listDrafts: query(IPC_CHANNELS.recoveryListDrafts),
+    saveDraft: call(IPC_CHANNELS.recoverySaveDraft),
+    discardDraft: call(IPC_CHANNELS.recoveryDiscardDraft),
   },
 }
 

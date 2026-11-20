@@ -27,7 +27,7 @@ workspace/
       transactions/            journals and staged content of interrupted operations
       staging/                 single files on their way into place
       set-aside/               content of operations the user gave up on
-      drafts/                  unsaved editor text (Phase 3)
+      drafts/                  unsaved editor text, kept against a crash
 ```
 
 Directories exist only once something is in them. `recovery/` and `lock` describe one computer's
@@ -238,3 +238,10 @@ things are worth knowing:
 - `set-aside/<id>/` holds an operation the user gave up on: `journal.json` lists what it was going to
   do, and `staged/` holds the file contents it was going to write. Nothing reads this directory again;
   it can be inspected and deleted by hand.
+- `drafts/` holds unsaved description text, one file per issue: `000042-description.json`. It is
+  JSON with `format` (1), `issue_id`, `type` (`description`), `base_hash` (the hash of the
+  description the text started from), `saved_at`, and `text`. A draft is not part of the issue: it
+  is in no revision, and the issue file changes only when the user saves. napkid removes the file
+  when the text is saved or discarded, and offers it again after a crash. A file in this directory
+  that napkid cannot read is left alone. Deleting a draft by hand loses that unsaved text and
+  nothing else.

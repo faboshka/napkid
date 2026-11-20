@@ -8,7 +8,7 @@ function passing() {
     completed: true,
     probe: {
       info: { ok: true, data: { name: "napkid", version: "1.2.3", platform: "win32" } },
-      apiKeys: ["app"],
+      apiKeys: ["app", "workspace", "issues", "recovery"],
       nodeGlobals: [] as string[],
       heading: "napkid" as string | null,
     },
@@ -50,8 +50,12 @@ describe("findSmokeProblems", () => {
   })
 
   it("rejects an API surface other than the intended one", () => {
-    const wider = { ...passing(), probe: { ...passing().probe, apiKeys: ["app", "fs"] } }
+    const wider = { ...passing(), probe: { ...passing().probe, apiKeys: [...passing().probe.apiKeys, "fs"] } }
     expect(findSmokeProblems(wider, expected)).toHaveLength(1)
+    const narrower = { ...passing(), probe: { ...passing().probe, apiKeys: ["app"] } }
+    expect(findSmokeProblems(narrower, expected)).toEqual([
+      'The preload API exposes ["app"], expected ["app","workspace","issues","recovery"].',
+    ])
   })
 
   it("rejects a page that did not render or that logged errors", () => {

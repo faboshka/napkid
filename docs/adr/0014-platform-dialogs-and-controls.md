@@ -1,6 +1,6 @@
 # 0014. Dialogs and list controls use the platform's own elements
 
-Status: Accepted
+Status: Accepted. The question it left open for the editor is settled by [ADR 0015](0015-editor-in-a-shadow-tree.md): the policy stays.
 
 Date: 2026-11-20
 

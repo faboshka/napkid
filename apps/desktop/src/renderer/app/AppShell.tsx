@@ -2,12 +2,13 @@ import type { NapkidApi } from "@napkid/contracts"
 import { X } from "lucide-react"
 import { useEffect } from "react"
 import { Button } from "@/components/ui/button"
+import { PromptHost } from "@/features/prompts/PromptHost"
 import { ThemeSwitcher } from "@/features/theme/ThemeSwitcher"
 import { useWorkspaceFlows } from "@/features/workspace/use-workspace-flows"
 import { WelcomeScreen } from "@/features/workspace/WelcomeScreen"
 import { WorkspaceDialogs } from "@/features/workspace/WorkspaceDialogs"
 import { useAppStore } from "./AppStoreContext"
-import { useUi, useWorkspace } from "./stores"
+import { useNavigation, useUi, useWorkspace } from "./stores"
 import { WorkspaceView } from "./WorkspaceView"
 
 function Notice(props: { message: string; onDismiss?: () => void }) {
@@ -31,12 +32,12 @@ export function AppShell({ api }: { api: NapkidApi }) {
   const notice = useWorkspace((state) => state.notice)
   const dismissError = useWorkspace((state) => state.dismissError)
   const dismissNotice = useWorkspace((state) => state.dismissNotice)
-  const closeWorkspace = useWorkspace((state) => state.closeWorkspace)
   const refresh = useWorkspace((state) => state.refresh)
+  const navigation = useNavigation()
   const startNewIssue = useUi((state) => state.startNewIssue)
   const focusQuickFind = useUi((state) => state.focusQuickFind)
-  const flows = useWorkspaceFlows()
-  const { startCreate, startOpen } = flows
+  const flows = useWorkspaceFlows(navigation.settleUnsaved)
+  const { startCreate, startOpen, open } = flows
   const defaultStatus = workspace?.config.statuses.default
 
   // What the application menu asks for (spec 12.13) runs through the same flows as the buttons.
@@ -48,7 +49,7 @@ export function AppShell({ api }: { api: NapkidApi }) {
         } else if (command === "open-workspace") {
           void startOpen()
         } else if (command === "close-workspace") {
-          void closeWorkspace()
+          void navigation.closeWorkspace()
         } else if (command === "refresh") {
           void refresh()
         } else if (command === "new-issue" && defaultStatus !== undefined) {
@@ -57,8 +58,9 @@ export function AppShell({ api }: { api: NapkidApi }) {
           focusQuickFind()
         }
       }),
-    [api, startCreate, startOpen, closeWorkspace, refresh, startNewIssue, focusQuickFind, defaultStatus],
+    [api, startCreate, startOpen, navigation, refresh, startNewIssue, focusQuickFind, defaultStatus],
   )
+  useEffect(() => api.workspace.onOpenRecentRequested((event) => void open({ recentKey: event.key })), [api, open])
 
   return (
     <div className="flex h-full flex-col">
@@ -76,10 +78,11 @@ export function AppShell({ api }: { api: NapkidApi }) {
         {!ready ? null : workspace === null ? (
           <WelcomeScreen flows={flows} />
         ) : (
-          <WorkspaceView onCloseWorkspace={() => void closeWorkspace()} />
+          <WorkspaceView onCloseWorkspace={() => void navigation.closeWorkspace()} />
         )}
       </div>
       <WorkspaceDialogs flows={flows} />
+      <PromptHost />
     </div>
   )
 }
