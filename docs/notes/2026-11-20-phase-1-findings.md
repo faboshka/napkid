@@ -65,7 +65,40 @@ file (the test waits up to 30 seconds for a marker file), then at the error code
   and a session operation including the opening of the workspace stays in the same range. Each is
   run three times per call, for the three ways a crash can cut a call short.
 
+## First CI run
+
+All jobs were green on Linux and macOS. On Windows one test of 1690 failed; the two tests that hold a
+file open from another process ran there for the first time and passed, with the helper process
+starting fast enough.
+
+The failure was in the contract tests of the Node.js adapter: creating `file/below`, where `file` is
+a file, was expected to fail as "not a directory" and failed as "not found". The adapter had passed
+on what the system said, and for a file where a folder belongs the systems disagree: Windows reports
+the path as not found, the others report that a part of it is not a directory.
+
+What changed:
+
+- The adapter already looks at every folder on the way to a path, to refuse symbolic links. It now
+  also reports a file it finds there, for every call, before the system is asked.
+- Where the adapter has already looked at an entry, it decides from that and not from a later error:
+  reading a folder, listing a file, creating over something that exists, and renaming a folder over a
+  file. The last one matters on Windows, where it is reported as "access denied", which the adapter
+  would have taken for a busy file and retried for two seconds.
+- The contract tests got one test that puts a file where a folder belongs and goes through every
+  call. It runs against both adapters on every system.
+
+How it was checked without a Windows machine: the adapter's table of error codes was changed for one
+run so that the local system's "not a directory" reads as "not found", which is what Windows
+answers. With that, the adapter as committed fails the contract tests and the fixed one passes.
+
+The deprecation warning in the Windows logs (`DEP0190`) comes from the installer of the pnpm setup
+action, not from this repository.
+
 ## Mistakes worth not repeating
+
+- The Node.js adapter mapped error codes of the system to its own reasons and the tests asserted the
+  reasons. That is a hidden dependence on one system's codes. Where the adapter can look first, it
+  should, and the tests of an adapter belong in the contract suite that runs on every system.
 
 - A regular expression with the characters U+2028 and U+2029 written as raw characters does not
   parse: they end the line. They arrived raw because an escape was decoded on the way into the file.

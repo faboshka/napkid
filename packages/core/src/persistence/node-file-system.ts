@@ -88,38 +88,49 @@ export function createNodeFileSystem(root: string, options: NodeFileSystemOption
   }
 
   /**
-   * The absolute path for a workspace path, after checking that no directory on the way to it is a
-   * symbolic link (INV-10). The last segment is the caller's to judge.
+   * The absolute path for a workspace path, after checking every directory on the way to it: none may
+   * be a symbolic link (INV-10), and a file in the way is reported as such. The last segment is the
+   * caller's to judge.
+   *
+   * What is in the way is decided here, by looking, and not from the error of a later call: for a file
+   * where a directory belongs, Windows answers "not found" and other systems "not a directory".
    */
-  async function locate(path: string): Promise<string> {
+  async function locate(path: string): Promise<{ absolute: string; parentExists: boolean }> {
     const segments = pathSegments(path)
     let absolute = root
+    let parentExists = true
     try {
       for (const segment of segments.slice(0, -1)) {
         absolute = join(absolute, segment)
         const entry = await entryAt(absolute)
         if (entry === null) {
+          parentExists = false
           break
         }
         if (entry.isSymbolicLink()) {
           throw new FileSystemError("symlink", path)
         }
+        if (!entry.isDirectory()) {
+          throw new FileSystemError("not-a-directory", path)
+        }
       }
     } catch (error) {
       fail(error, path)
     }
-    return join(root, ...segments)
+    return { absolute: join(root, ...segments), parentExists }
   }
 
   /** As `locate`, and the entry itself must not be a symbolic link either. */
-  async function locateUnlinked(path: string): Promise<{ absolute: string; entry: Stats | null }> {
-    const absolute = await locate(path)
+  async function locateUnlinked(
+    path: string,
+  ): Promise<{ absolute: string; entry: Stats | null; parentExists: boolean }> {
+    const { absolute, parentExists } = await locate(path)
     try {
-      const entry = await entryAt(absolute)
+      const entry = parentExists ? await entryAt(absolute) : null
       if (entry?.isSymbolicLink()) {
         throw new FileSystemError("symlink", path)
       }
-      return { absolute, entry }
+      return { absolute, entry, parentExists }
     } catch (error) {
       return fail(error, path)
     }
@@ -173,6 +184,9 @@ export function createNodeFileSystem(root: string, options: NodeFileSystemOption
       if (entry === null) {
         throw new FileSystemError("not-found", path)
       }
+      if (entry.isDirectory()) {
+        throw new FileSystemError("is-a-directory", path)
+      }
       try {
         return new Uint8Array(await readFile(absolute))
       } catch (error) {
@@ -181,11 +195,15 @@ export function createNodeFileSystem(root: string, options: NodeFileSystemOption
     },
 
     async stat(path): Promise<FileStat | null> {
-      const absolute = await locate(path)
       try {
-        const entry = await entryAt(absolute)
+        const { absolute, parentExists } = await locate(path)
+        const entry = parentExists ? await entryAt(absolute) : null
         return entry === null ? null : { kind: kindOf(entry), size: entry.size, mtimeMs: entry.mtimeMs }
       } catch (error) {
+        // Below a file there is nothing, which is an answer and not a failure.
+        if (error instanceof FileSystemError && error.reason === "not-a-directory") {
+          return null
+        }
         return fail(error, path)
       }
     },
@@ -194,6 +212,9 @@ export function createNodeFileSystem(root: string, options: NodeFileSystemOption
       const { absolute, entry } = await locateUnlinked(path)
       if (entry === null) {
         throw new FileSystemError("not-found", path)
+      }
+      if (!entry.isDirectory()) {
+        throw new FileSystemError("not-a-directory", path)
       }
       try {
         const entries = await readdir(absolute, { withFileTypes: true })
@@ -227,7 +248,14 @@ export function createNodeFileSystem(root: string, options: NodeFileSystemOption
     },
 
     async createExclusive(path, data) {
-      const { absolute } = await locateUnlinked(path)
+      const { absolute, entry, parentExists } = await locateUnlinked(path)
+      if (entry !== null) {
+        throw new FileSystemError("already-exists", path)
+      }
+      if (!parentExists) {
+        throw new FileSystemError("not-found", path)
+      }
+      // The exclusive flag still decides: something may appear between the look and the call.
       let created = false
       try {
         const handle = await open(absolute, "wx")
@@ -260,6 +288,14 @@ export function createNodeFileSystem(root: string, options: NodeFileSystemOption
       if (target.entry?.isDirectory()) {
         throw new FileSystemError("already-exists", to)
       }
+      if (!target.parentExists) {
+        throw new FileSystemError("not-found", to)
+      }
+      // Decided here for the same reason as in `locate`: Windows reports this case as "access denied",
+      // which would be taken for a busy file and retried.
+      if (source.entry.isDirectory() && target.entry !== null) {
+        throw new FileSystemError("not-a-directory", to)
+      }
       await retryWhileBusy(to, () => io.rename(source.absolute, target.absolute))
       await flushDirectory(parentPath(to))
       if (parentPath(from) !== parentPath(to)) {
@@ -271,10 +307,10 @@ export function createNodeFileSystem(root: string, options: NodeFileSystemOption
       if (pathSegments(path).length === 0) {
         throw new FileSystemError("invalid-path", path)
       }
-      const absolute = await locate(path)
+      const { absolute, parentExists } = await locate(path)
       let entry: Stats | null
       try {
-        entry = await entryAt(absolute)
+        entry = parentExists ? await entryAt(absolute) : null
       } catch (error) {
         return fail(error, path)
       }

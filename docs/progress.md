@@ -8,7 +8,7 @@ criteria are defined in [spec section 21](spec.md#21-development-phases).
 | Phase | Topic | State |
 |---|---|---|
 | 0 | Foundation | Built and verified on macOS; merged. |
-| 1 | Storage core (no UI) | Built and verified on macOS. Windows and Linux unverified until the workflows have run. |
+| 1 | Storage core (no UI) | Built. Green on macOS and Linux; one Windows failure fixed, to be confirmed by the next run. |
 | 2 | Board | Not started |
 | 3 | Editing and navigation | Not started |
 | 4 | Updates, attachments, history | Not started |
@@ -89,28 +89,28 @@ Everything in this phase lives in `packages/core`, with shared rules and shapes 
 | # | Milestone | State |
 |---|---|---|
 | 1.1 | Spec sections 3, 5 to 11, 13.4, 18 re-read; plan written | Done |
-| 1.2 | Filesystem abstraction (10.1): path rules for INV-10, Node.js adapter, in-memory adapter, fault-plan adapter, one contract test suite run against both; durable single-file write (10.3); spike P3 | Done on macOS; Windows and Linux not run |
+| 1.2 | Filesystem abstraction (10.1): path rules for INV-10, Node.js adapter, in-memory adapter, fault-plan adapter, one contract test suite run against both; durable single-file write (10.3); spike P3 | Done. Green on macOS and Linux; Windows after one fix, to be confirmed |
 | 1.3 | Issue format (section 6): encodings, fences, markers, frontmatter through the `yaml` Document API (spike P2), in-place edits, W1 to W4, fixture corpus of 126 files, property tests | Done |
 | 1.4 | Configuration (section 7): schema, loading, validation, default file | Done |
 | 1.5 | Transactions and recovery (10.4, 10.5): redo journal (spike P9), staging, checks, apply, recovery on open, setting a stuck transaction aside | Done |
 | 1.6 | Workspace: create (5.7), open (5.8), `state.json` and ID allocation (5.4), workspace lock (10.8, spike P5), scan with Problem and Warning classification (6.8) | Done |
 | 1.7 | Session: operation queue, list, read, create, field and description changes with conflict detection (8.1), revisions and capture of external changes (9.1 to 9.3), rank generation for "top of column" | Done |
-| 1.8 | Crash-point enumeration for creation and change; scenarios H, I, M, O, P, Q; named tests for the invariants this phase touches; integration tests on real directories; coverage gate for core and contracts | Done on macOS; Windows and Linux not run |
+| 1.8 | Crash-point enumeration for creation and change; scenarios H, I, M, O, P, Q; named tests for the invariants this phase touches; integration tests on real directories; coverage gate for core and contracts | Done. Green on macOS and Linux; on Windows everything of this row passed |
 | 1.9 | Docs: `workspace-format.md`, architecture, testing, ADRs 0006 to 0011, findings note; the preferences store uses the core's durable write | Done |
 
 ### Acceptance criteria
 
 | Criterion (spec section 21) | State |
 |---|---|
-| Create and reopen a workspace | Verified in memory and on a real directory (macOS). |
+| Create and reopen a workspace | Verified in memory and on real directories on Windows, macOS, and Linux. |
 | Create and change issues | Verified: title, status, priority, due date, tags, description. |
 | W1 to W4 hold over the corpus and under property tests | Verified: every readable fixture, sixteen kinds of edit each, plus property tests for descriptions, titles, and tags. |
 | Unknown YAML survives | Verified: unknown keys, comments, key order, quoting, anchors, indentation, CRLF, byte-order mark. |
 | Invalid and duplicate files are classified | Verified: every Problem and Warning code of this phase has at least one fixture or scan test. |
 | Crash-point enumeration passes for creation and change | Verified in memory for five kinds of operation with three crash variants per filesystem call, and for creation on a real directory. |
 | Lock cases pass | Verified: the table of spec 10.8 with the two added rows, takeover, lost lock, a real ended process. |
-| Scenarios H, I, M, O, P, Q pass | Verified on macOS. Scenarios A, B, and N also pass at core level. |
-| Integration tests run on three OS | Written to run in the `test` job on all three. Run on macOS only so far. |
+| Scenarios H, I, M, O, P, Q pass | Verified on Windows, macOS, and Linux. Scenarios A, B, and N also pass at core level. |
+| Integration tests run on three OS | Yes. They ran in the `test` job on Windows, macOS, and Linux and passed on all three. |
 | Coverage gate active | Yes: 90% of lines and of branches for core and contracts, checked by `pnpm test:coverage`. Measured: core 98% lines and 94% branches, contracts 100%. |
 
 ### Invariants with a named test after this phase
@@ -124,26 +124,34 @@ Phase 5.
 | ID | Outcome |
 |---|---|
 | P2 | [ADR 0006](adr/0006-frontmatter-edits-by-source-range.md). Accepted. |
-| P3 | [ADR 0007](adr/0007-durable-writes.md). Accepted for macOS; Windows and Linux pending. |
+| P3 | [ADR 0007](adr/0007-durable-writes.md). Accepted for macOS and Linux; Windows pending one green run. |
 | P5 | [ADR 0009](adr/0009-workspace-lock.md). Accepted. |
 | P9 | [ADR 0008](adr/0008-redo-journal.md). Accepted. |
 | P10, first part | [ADR 0011](adr/0011-rank-generation.md). Proposed; creating an issue needed a rank before Phase 2. |
 
 Findings of the spikes: [notes/2026-11-20-phase-1-findings.md](notes/2026-11-20-phase-1-findings.md).
 
+### What the first CI run showed
+
+The owner supplied the logs of the first run of the Phase 1 pull request.
+
+| Job | Result |
+|---|---|
+| `static` | Green: secret scan, format, lint, type-check, dependency rules, docs ASCII check. |
+| `test` on Linux | Green, with the coverage thresholds. |
+| `test` on macOS | Green. |
+| `test` on Windows | One failure out of 1690 tests, fixed since (below). The two "busy files on Windows" tests ran for the first time and passed, as did the tests with links and junctions and the check of the fixture bytes. |
+| `e2e` on all three | Green. |
+
+The failure: with a file where a folder belongs (`file/below`), Windows answers "not found" and other
+systems "not a directory". The Node.js adapter passed that answer on. It now looks at what is in the
+way itself, for every call, and the contract tests assert the same result on every system
+([findings](notes/2026-11-20-phase-1-findings.md#first-ci-run)).
+
 ### To confirm after the next push
 
-In the `ci` workflow:
-
-1. `test` is green on `windows-2025`, `macos-15`, and `ubuntu-24.04`. The core's integration tests
-   create real directories, links, and processes there for the first time.
-2. On Windows, the two tests named "busy files on Windows" ran and passed. They start PowerShell to
-   hold a file open; they have never run anywhere.
-3. On Windows, the fixture files arrived with their bytes intact: the test "holds the exact bytes it
-   was written with" passes. It fails if the checkout converted line endings.
-4. On Windows, the test of a linked issue file either ran or skipped itself; the junction test ran.
-5. On Linux, the step "Tests with the coverage thresholds" ran and passed.
-6. `static`: the secret scan and the docs ASCII check pass with the new files.
+1. `test` on `windows-2025` is green.
+2. The other jobs are still green.
 
 Still open from Phase 0: the `package` workflow, started by hand (item 6 of the Phase 0 list). Run
 results cannot be read from the development machine, so the owner reports them.

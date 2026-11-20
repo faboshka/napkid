@@ -74,6 +74,30 @@ export function describeFileSystemContract(name: string, create: () => Promise<C
       expect(await failure(fs.list("file"))).toBe("not-a-directory")
     })
 
+    it("reports a file that sits where a folder belongs, the same way in every call and on every system", async () => {
+      const { fs } = await create()
+      await fs.makeDir("dir")
+      await fs.createExclusive("file", bytes("x"))
+      await fs.createExclusive("other", bytes("y"))
+
+      expect(await fs.stat("file/below")).toBeNull()
+      expect(await fs.stat("file/below/deeper")).toBeNull()
+      expect(await failure(fs.readFile("file/below"))).toBe("not-a-directory")
+      expect(await failure(fs.list("file/below"))).toBe("not-a-directory")
+      expect(await failure(fs.makeDir("file/below"))).toBe("not-a-directory")
+      expect(await failure(fs.createExclusive("file/below", bytes("x")))).toBe("not-a-directory")
+      expect(await failure(fs.createExclusive("file/below/deeper", bytes("x")))).toBe("not-a-directory")
+      expect(await failure(fs.rename("other", "file/below"))).toBe("not-a-directory")
+      expect(await failure(fs.rename("file/below", "elsewhere"))).toBe("not-a-directory")
+      expect(await failure(fs.remove("file/below"))).toBe("not-a-directory")
+      // A folder cannot take the place of a file.
+      expect(await failure(fs.rename("dir", "file"))).toBe("not-a-directory")
+
+      expect(text(await fs.readFile("file"))).toBe("x")
+      expect(text(await fs.readFile("other"))).toBe("y")
+      expect((await fs.list("")).map((entry) => entry.name).sort()).toEqual(["dir", "file", "other"])
+    })
+
     it("renames a file over another file in one step and moves folders with their content", async () => {
       const { fs } = await create()
       await fs.makeDir("from/inner")

@@ -13,7 +13,7 @@ for its status; a later record supersedes it. Start a new one from
 | [0004](0004-app-protocol-and-content-policy.md) | The app is served from its own protocol with a strict policy | Accepted |
 | [0005](0005-themes-through-the-native-color-scheme.md) | Themes through the native color scheme | Accepted |
 | [0006](0006-frontmatter-edits-by-source-range.md) | Frontmatter is edited by replacing source ranges (P2) | Accepted |
-| [0007](0007-durable-writes.md) | Durable writes through a small in-house adapter (P3) | Accepted for macOS; Windows and Linux pending |
+| [0007](0007-durable-writes.md) | Durable writes through a small in-house adapter (P3) | Accepted for macOS and Linux; Windows pending one green run |
 | [0008](0008-redo-journal.md) | Transactions through a redo journal (P9) | Accepted |
 | [0009](0009-workspace-lock.md) | The workspace lock (P5) | Accepted |
 | [0010](0010-reading-hand-written-files.md) | How strictly files are read | Accepted |
