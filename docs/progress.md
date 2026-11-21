@@ -11,8 +11,8 @@ criteria are defined in [spec section 21](spec.md#21-development-phases).
 | 1 | Storage core (no UI) | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 2 | Board | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 3 | Editing and navigation | Done. Merged; every job green on Windows, macOS, and Linux. |
-| 4 | Updates, attachments, history | Built and verified on macOS. Committed and pushed; what CI showed is not recorded yet. |
-| 5 | Archive and trash | Not started |
+| 4 | Updates, attachments, history | Done. Merged; every job green on Windows, macOS, and Linux. |
+| 5 | Archive and trash | Built and verified on macOS. Committed on its branch, not pushed; CI has not run. |
 | 6 | Configuration | Not started |
 | 7 | Hardening and release | Not started |
 
@@ -353,20 +353,9 @@ for restoring a revision. It was built without an answer from the owner, who con
 
 ### CI
 
-The phase is committed and pushed. What the run showed is not known here yet.
-
-### To confirm after the push
-
-1. `static`: the secret scan passes over the new tests and fixtures.
-2. `test` on Windows: the tests of attachments on a real directory. They make files with names that
-   Windows does not allow or reserves, put a junction in place of an attachment folder, and skip the
-   part with a link to a file when the account may not create one.
-3. `test` on Linux: the coverage floors, and the same tests on a file system that tells `Shot.png`
-   and `shot.png` apart.
-4. `e2e` on Windows and Linux: `attachments.spec.ts` (files handed to the page through a file input
-   of the test, a file of 100 MB that takes no room, paths compared with the separators of the
-   system), `updates.spec.ts` (a restart right after a kill), and `history.spec.ts`.
-5. `required` is green.
+Every job was green on Windows, macOS, and Linux, `required` included, as the owner confirmed.
+That covers the attachment tests on a real directory on Windows, the coverage floors on Linux, and
+the three new end-to-end files on all three systems.
 
 ### To try by hand on Windows
 
@@ -392,12 +381,105 @@ The phase is committed and pushed. What the run showed is not known here yet.
 8. Change the text of a snapshot in `.napkid\history\000001\` by hand and pick that revision: it is
    marked as damaged and cannot be restored.
 
+## Phase 5 - Archive and trash
+
+From spec sections 5.1, 6.2, 8.7 to 8.11, 9.2, 9.7, 10.4, 12.5, 12.8, 12.9, 13.2, and 21.
+
+### Milestones
+
+| No. | Milestone | State |
+|---|---|---|
+| 5.1 | Core: the lifecycle fields as edits of an issue file; the events `archived`, `unarchived`, `trashed`, `restored_from_trash` | Done |
+| 5.2 | Core: archive and move to trash, from the board and from the archive, with the attachment folder | Done |
+| 5.3 | Core: unarchive and restore from trash, validated first (spec 8.8, 8.10): replacements for a status or priority that is gone, the rank rule, refusals with the reason | Done |
+| 5.4 | Core: the lists of archived and trashed issues, an issue of either on demand, storage use of the trash | Done |
+| 5.5 | Core: permanent deletion and Empty Trash, each one transaction (spec 8.11) | Done |
+| 5.6 | Core: automatic archiving (spec 8.9): the rule as a pure function, and the run that archives what is due | Done |
+| 5.7 | Core: crash-point enumeration for every lifecycle transaction; scenarios C, D, E, F, K; tests on a real directory | Done on macOS; one test there runs on Windows only |
+| 5.8 | Contracts, IPC, main process, preload: the `lifecycle` group and its event | Done |
+| 5.9 | Interface: Archive and Move to trash in the issue view, with the question about unsaved text; the read-only view of an archived or trashed issue | Done |
+| 5.10 | Interface: the Archive tab and the Trash tab with storage use, the restore dialog, the confirmations, the notice after automatic archiving | Done |
+| 5.11 | Component and end-to-end tests; deliberate defects | Done on macOS; Windows and Linux not run |
+| 5.12 | Docs, ADRs 0021 and 0022, findings note | Done |
+
+### Acceptance criteria
+
+| Criterion (spec section 21) | State |
+|---|---|
+| Scenario C passes | Verified in memory and on a real directory on macOS: the issue is read from `.napkid/archive/` with plain file calls, its reference leads to the attached file byte for byte, and after unarchiving the status is kept, the issue is on the board, and every earlier revision is unchanged. Also end to end, with the image shown from the archive. |
+| Scenario E passes | Verified as unit tests of the rule and in the core with a clock: archived to the second after 30 days, on the board again after unarchiving, not archived for another 30 days, `completed_at` unchanged throughout. |
+| Scenario F passes | Verified by fault injection: a crash at every filesystem call of archiving an issue with two attachments leaves everything on the board or everything in the archive. A crash right after the commit point is finished when the workspace is next opened. When it cannot be finished, the workspace does not open for editing, and the issue and both attachments are still there. |
+| Scenario K passes | Verified in memory and on a real directory on macOS: file, attachment folder, history, and drafts are gone, nothing else is, and the next two issues get new IDs, also after reopening. End to end as well. |
+| Scenario D passes at core level | Verified in the core: the status of a trashed issue is taken out of `config.yaml` while the workspace is closed; the trash is byte for byte what it was; restore answers with the missing status and moves nothing; with a replacement the issue is restored. End to end is Phase 6. |
+| Crash-point enumeration passes for every lifecycle transaction | Yes, in memory: archive, archive over an external edit, unarchive, unarchive into a column that is re-ranked, trash from the board and from the archive, restore, permanent deletion, Empty Trash, automatic archive. Old or new state byte for byte, each issue in one place, no debris, INV-6 and INV-8. Not repeated on a real directory. |
+| Nothing is ever deleted automatically | Verified: after an automatic archive every file that was there is there with its content, the moved ones in the archive, and the trash is untouched (INV-9, in the core and end to end). Only Delete permanently and Empty Trash remove issue data, each after a confirmation, and neither removes a link or what a link points at. |
+
+### Decisions
+
+- [ADR 0021](adr/0021-lifecycle-transactions.md): the steps of a transition and of a deletion, and
+  their order. Accepted.
+- [ADR 0022](adr/0022-archive-and-trash-open-points.md): what the spec left open. It was built
+  without an answer from the owner, who confirmed it on 2026-11-21 but for one point, which is
+  under [Open questions](#open-questions).
+- Findings: [notes/2026-11-21-phase-5-findings.md](notes/2026-11-21-phase-5-findings.md).
+
+### What was run, on macOS, on 2026-11-21
+
+| Check | Result |
+|---|---|
+| `pnpm check` | Passed: format, lint, docs check, 10 type-check projects, 2270 tests. The 3 tests that need the Windows sharing rules skip themselves here. |
+| `pnpm test:coverage` | Passed its floors. Measured, in lines: contracts 100%; the directories of the core between 96% and 100%; the new views 96%, the stores 97%. |
+| `pnpm test:e2e` | 39 tests, 4 of them new. Five complete runs passed, the last two on the final code, and the new file passed five times in a row on it. One run before that failed in the new test of automatic archiving, which compared with a text that held the time of a second later; it was corrected. |
+| `pnpm package`, `pnpm smoke:packaged` | Passed for the Apple silicon build. The Intel build is made and was not started. |
+| gitleaks over the history and over a copy of the working tree | Nothing found. |
+| `pnpm deps:audit` | No known vulnerabilities. |
+| Deliberate defects | 71 put into the new code, one at a time. 70 were caught at once; the test that missed the last one was sharpened, and all 71 are caught now. |
+
+No dependency was added.
+
+### CI
+
+Not run: the phase is committed on the branch `add-archive-and-trash`, which is not pushed.
+
+### To confirm after the push
+
+1. `static`: the secret scan passes over the new tests.
+2. `test` on Windows: the lifecycle tests on a real directory. They move a folder that holds a
+   junction, delete it, and check that what the junction points at is still there; and one test that
+   runs only there holds an attached file open while its issue is archived, expects the move to wait,
+   and finishes it with Retry.
+3. `test` on Linux: the coverage floors.
+4. `e2e` on Windows and Linux: `lifecycle.spec.ts`. It reads and compares files below `.napkid/` with
+   the separators of the system, and it puts issue files into a closed workspace and opens it again.
+5. `required` is green.
+
+### To try by hand on Windows
+
+1. Archive an issue with an attached image from the menu of its view. The card goes, and the panel
+   shows the issue as archived, with the image. In Explorer: the file is in `.napkid\archive\` and
+   its folder in `.napkid\archive\attachments\`.
+2. Open the Archive tab from the toolbar, click the title, read the issue, press Unarchive. The
+   issue is on the board where it was, and its attachments are back in `attachments\`.
+3. Open an attached file of an issue in another program and keep it open, then archive the issue.
+   napkid should say that the change is recorded and waits. Close the other program and choose Try
+   again. Tell me what the message looks like.
+4. Type in a description without saving and choose Archive: it asks first. Try Cancel, then Save.
+5. Move three issues to the trash. In the Trash tab: read the storage use, restore one, delete one
+   for good (read what the question names), and empty the trash. Look into `.napkid\trash\` and
+   `.napkid\history\` afterwards.
+6. Create an issue after that: its ID is higher than every ID before, the deleted ones included.
+7. Automatic archiving: close the workspace, change `completed_at` of a completed issue in its file
+   to a date two months ago, and open the workspace again. A notice says one issue was archived;
+   View archive shows it. Nothing else may have moved.
+8. In `.napkid\config.yaml`, with the workspace closed, remove the status of an archived issue. Open
+   the workspace and unarchive it: napkid asks for a status first.
+
 ## Outside the phases
 
 | Change | State |
 |---|---|
 | One required check for the `ci` workflow ([ci.md](ci.md#the-required-check)) | Merged. Its script was run locally against sample results: it passes only when every needed job passed. |
-| The packaged smoke test knows the groups of the preload API | Fixed in Phase 3. It still expected the single group of Phase 0 and had been failing since Phase 2 without being run. It passes on macOS, with the two groups of Phase 4 added. |
+| The packaged smoke test knows the groups of the preload API | Fixed in Phase 3. It still expected the single group of Phase 0 and had been failing since Phase 2 without being run. It passes on macOS, with the groups of Phases 4 and 5 added. |
 
 Still to do on GitHub, unless it is done: in the branch rule for `main`, require the status check
 `required` and take the single jobs off the list.
@@ -411,7 +493,11 @@ Nothing is stubbed: what exists is complete for what it claims to do.
 
 Board and workspaces:
 
-- Archive and Move to trash in the menu of the issue view are Phase 5.
+- A card has no Archive or Move to trash in its context menu. Both are in the menu of the issue view.
+- The history of an archived or trashed issue cannot be looked at, and Reveal in file manager and
+  Copy file path are not offered for one. The read-only view says how many revisions there are.
+- The Archive and Trash lists are read in full each time their tab is shown. They have no search,
+  no filter, and no paging, and nothing was measured with a large archive (Phase 7).
 - A relative link that is not an attachment of the issue, such as a link to another issue file, is
   not opened (spec 8.6).
 - The compare view of a conflict shows the two versions side by side as text. It does not use the
@@ -431,11 +517,11 @@ Board and workspaces:
 
 Storage core:
 
-- Lifecycle and configuration changes: Phases 5 and 6. The journal already has the `move` and
-  `remove` steps they need, tested at its own level. The attachment folder does not move with an
-  issue yet, because nothing moves an issue yet.
-- The events `archived`, `unarchived`, `trashed`, and `restored_from_trash` of spec 9.2 are not
-  written yet. A revision that carries one is shown with the name of the event.
+- Configuration changes: Phase 6. Until then a status or a priority goes missing only when
+  `config.yaml` is edited by another program while the workspace is closed, which is how the tests
+  of scenario D produce it. Scenario D end to end belongs to Phase 6.
+- Automatic archiving is evaluated when the window asks for it (spec 8.9). The settings for it are
+  read from `config.yaml`; changing them in the app is Phase 6.
 
 App shell:
 
@@ -446,7 +532,13 @@ App shell:
 
 ## Open questions
 
-For the owner: none at the moment. The questions named Q10, Q15, and Q16 below are those of the
+For the owner. It does not block Phase 6:
+
+1. Move to trash asks nothing ([ADR 0022](adr/0022-archive-and-trash-open-points.md), point 8, and
+   spec 12.5). The owner asked why, on 2026-11-21, and has not decided whether it should ask first.
+   The reasons and what speaks against them are in the ADR, under the alternatives.
+
+The questions named Q10, Q15, and Q16 below are those of the
 [reference project review](notes/2026-11-12-reference-project-review.md#not-covered-by-the-spec-questions-for-the-owner).
 Q15 belongs to Phase 6.
 
@@ -479,6 +571,20 @@ Settled:
   - Restore is offered only while no text of the issue is unsaved.
   - A reference to an attachment has to match the file name in case too, on every system
     (spec 8.6).
+- Confirmed by the owner after Phase 5, as built
+  ([ADR 0022](adr/0022-archive-and-trash-open-points.md)):
+  - An archived issue whose status or priority is gone is asked about when it is unarchived, in
+    the dialog of a restore, and stays archived until it has a replacement (spec 8.8).
+  - Automatic archiving is asked for by the window, after opening and every hour, and has no
+    event of its own. An issue is left on the board while a text of it is in Write mode, changed
+    or not (spec 8.9).
+  - After Archive or Move to trash from the issue view, the panel or the tab stays and shows the
+    issue read-only with Unarchive or Restore (spec 12.5).
+  - Empty Trash is refused as a whole when one trashed issue cannot be deleted safely (spec 8.11).
+  - A file in the trash that cannot be read can be deleted permanently when its name is the
+    canonical one, and cannot be restored (spec 8.10).
+  - The board's toolbar stays on screen on the Archive and Trash tabs, as on the Problems tab,
+    and its Refresh reads their lists again (spec 12.8).
 
 Set aside by the owner for now. Each stays as it is until the phase that needs an answer:
 

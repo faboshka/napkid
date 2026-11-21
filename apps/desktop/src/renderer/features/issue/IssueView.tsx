@@ -1,8 +1,9 @@
 import { Ellipsis, Maximize2, X } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
-import { useApi, useIssues, useNavigation, useWorkspace } from "@/app/stores"
+import { useApi, useIssues, useLifecycle, useNavigation, useWorkspace } from "@/app/stores"
 import { Button } from "@/components/ui/button"
 import { Menu } from "@/components/ui/menu"
+import { StoredIssueView } from "@/features/lifecycle/StoredIssue"
 import { cn } from "@/lib/utils"
 import { isDirty } from "@/stores/issue-store"
 import { Attachments, referencesTo } from "./Attachments"
@@ -41,7 +42,10 @@ export function IssueView({ id, variant }: { id: number; variant: "panel" | "tab
   const insertText = useIssues((state) => state.insertText)
   const revealAttachment = useIssues((state) => state.revealAttachment)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const locate = useLifecycle((state) => state.locate)
+  const stored = useLifecycle((state) => state.details[id])
   const loaded = entry?.detail != null
+  const gone = entry?.unavailable?.kind === "gone"
   const listed = entry?.attachments ?? null
   const names = useMemo(() => (listed === null ? null : new Set(listed.map((attachment) => attachment.name))), [listed])
 
@@ -51,10 +55,47 @@ export function IssueView({ id, variant }: { id: number; variant: "panel" | "tab
     }
   }, [id, loaded, loadAttachments])
 
+  // An issue that left the board may have gone to the archive or to the trash, by this window or by
+  // automatic archiving. Then its place says so and offers the way back (spec 12.5).
+  const unlocated = stored === undefined
+  useEffect(() => {
+    if (gone && unlocated) {
+      void locate(id)
+    }
+  }, [id, gone, unlocated, locate])
+
   if (entry === undefined || config === undefined || (entry.detail === null && entry.unavailable === null)) {
     return <p className="p-4 text-sm text-muted-foreground">Loading issue #{id}...</p>
   }
   const { detail, unavailable } = entry
+  const panelControls = variant === "panel" && (
+    <>
+      <Button variant="ghost" size="icon" aria-label="Open in a tab" onClick={() => navigation.openInTab(id)}>
+        <Maximize2 aria-hidden="true" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label="Close the side panel"
+        onClick={() => void navigation.closePanel()}
+      >
+        <X aria-hidden="true" />
+      </Button>
+    </>
+  )
+  if (gone && stored != null) {
+    return (
+      <div className={cn(variant === "tab" && "mx-auto max-w-6xl")}>
+        {panelControls !== false && <div className="flex justify-end px-4 pt-2">{panelControls}</div>}
+        {isDirty(entry) && (
+          <p role="alert" className="mx-4 mt-2 rounded-md border border-destructive px-3 py-2 text-sm">
+            Your unsaved text for this issue is kept as a draft and is offered again when the workspace is opened.
+          </p>
+        )}
+        <StoredIssueView id={id} />
+      </div>
+    )
+  }
   const unavailableText =
     unavailable === null
       ? null
@@ -112,21 +153,7 @@ export function IssueView({ id, variant }: { id: number; variant: "panel" | "tab
           <Ellipsis aria-hidden="true" />
         </Button>
       )}
-      {variant === "panel" && (
-        <>
-          <Button variant="ghost" size="icon" aria-label="Open in a tab" onClick={() => navigation.openInTab(id)}>
-            <Maximize2 aria-hidden="true" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Close the side panel"
-            onClick={() => void navigation.closePanel()}
-          >
-            <X aria-hidden="true" />
-          </Button>
-        </>
-      )}
+      {panelControls}
     </div>
   )
 
@@ -200,6 +227,13 @@ export function IssueView({ id, variant }: { id: number; variant: "panel" | "tab
           position={menu}
           onClose={() => setMenu(null)}
           items={[
+            // An issue whose file cannot be changed right now cannot be moved either.
+            ...(unavailable === null
+              ? [
+                  { id: "archive", label: "Archive", onSelect: () => void navigation.sendAway(id, "archive") },
+                  { id: "trash", label: "Move to trash", onSelect: () => void navigation.sendAway(id, "trash") },
+                ]
+              : []),
             { id: "reveal", label: "Reveal in file manager", onSelect: () => void act("reveal") },
             { id: "copy-path", label: "Copy file path", onSelect: () => void act("copyPath") },
           ]}

@@ -6,11 +6,12 @@ import { NewIssueDialog } from "@/features/board/NewIssueDialog"
 import { Toolbar } from "@/features/board/Toolbar"
 import { IssueView } from "@/features/issue/IssueView"
 import { SidePanel } from "@/features/issue/SidePanel"
+import { ArchiveNotice, ArchiveView, TrashView } from "@/features/lifecycle/StoredLists"
 import { ProblemsBanner, ProblemsView } from "@/features/problems/Problems"
 import { RecoveredDrafts } from "@/features/recovery/RecoveredDrafts"
 import { cn } from "@/lib/utils"
 import { isDirty } from "@/stores/issue-store"
-import { issueOfTab, issueTab } from "@/stores/ui-store"
+import { issueOfTab, issueTab, type ViewTab } from "@/stores/ui-store"
 import { useIssues, useNavigation, useUi, useWorkspace } from "./stores"
 
 interface TabProps {
@@ -73,6 +74,8 @@ function IssueTab({ id, selected }: { id: number; selected: boolean }) {
   )
 }
 
+const VIEW_TAB_LABELS: Readonly<Record<ViewTab, string>> = { problems: "Problems", archive: "Archive", trash: "Trash" }
+
 function isTextField(element: Element | null): element is HTMLElement {
   return (
     element instanceof HTMLElement &&
@@ -84,16 +87,16 @@ function isTextField(element: Element | null): element is HTMLElement {
 }
 
 /**
- * An open workspace (spec 12.1, 12.2): the tab bar, and under it the board with its side panel, the
- * Problems tab, or the tab of an issue.
+ * An open workspace (spec 12.1, 12.2): the tab bar, and under it the board with its side panel, one of
+ * the Problems, Archive, and Trash tabs, or the tab of an issue.
  */
 export function WorkspaceView({ onCloseWorkspace }: { onCloseWorkspace: () => void }) {
   const activeTab = useUi((state) => state.activeTab)
-  const problemsTabOpen = useUi((state) => state.problemsTabOpen)
+  const viewTabs = useUi((state) => state.viewTabs)
   const issueTabs = useUi((state) => state.issueTabs)
   const panelIssue = useUi((state) => state.panelIssue)
   const showTab = useUi((state) => state.showTab)
-  const closeProblemsTab = useUi((state) => state.closeProblemsTab)
+  const closeViewTab = useUi((state) => state.closeViewTab)
   const creating = useUi((state) => state.newIssueStatus)
   const startNewIssue = useUi((state) => state.startNewIssue)
   const focusQuickFind = useUi((state) => state.focusQuickFind)
@@ -144,14 +147,15 @@ export function WorkspaceView({ onCloseWorkspace }: { onCloseWorkspace: () => vo
     <div className="flex h-full min-h-0 flex-col">
       <div role="tablist" aria-label="Views" className="flex items-center gap-1 overflow-x-auto border-b px-3 py-1">
         <Tab label="Board" selected={activeTab === "board"} unsaved={panelUnsaved} onSelect={() => showTab("board")} />
-        {problemsTabOpen && (
+        {viewTabs.map((tab) => (
           <Tab
-            label="Problems"
-            selected={activeTab === "problems"}
-            onSelect={() => showTab("problems")}
-            onClose={closeProblemsTab}
+            key={tab}
+            label={VIEW_TAB_LABELS[tab]}
+            selected={activeTab === tab}
+            onSelect={() => showTab(tab)}
+            onClose={() => closeViewTab(tab)}
           />
-        )}
+        ))}
         {issueTabs.map((id) => (
           <IssueTab key={id} id={id} selected={activeTab === issueTab(id)} />
         ))}
@@ -160,6 +164,7 @@ export function WorkspaceView({ onCloseWorkspace }: { onCloseWorkspace: () => vo
         <>
           <Toolbar onCloseWorkspace={onCloseWorkspace} />
           <ProblemsBanner />
+          <ArchiveNotice />
           <RecoveredDrafts />
         </>
       )}
@@ -174,6 +179,9 @@ export function WorkspaceView({ onCloseWorkspace }: { onCloseWorkspace: () => vo
         <main className="min-h-0 flex-1 overflow-auto">
           <ProblemsView />
         </main>
+      )}
+      {(activeTab === "archive" || activeTab === "trash") && (
+        <main className="min-h-0 flex-1">{activeTab === "archive" ? <ArchiveView /> : <TrashView />}</main>
       )}
       {activeIssue !== null && (
         <main className="min-h-0 flex-1 overflow-auto">

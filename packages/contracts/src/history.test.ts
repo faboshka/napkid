@@ -33,6 +33,10 @@ describe("history (spec 9.2 to 9.6)", () => {
       { type: "update_deleted", updateId: "u-1" },
       { type: "update_restored", updateId: "u-1" },
       { type: "revision_restored", revision: 2 },
+      { type: "archived" },
+      { type: "unarchived" },
+      { type: "trashed" },
+      { type: "restored_from_trash" },
       { type: "unknown", name: "issue_archived" },
     ]) {
       expect(RevisionEventSchema.parse(event), event.type).toEqual(event)
@@ -42,6 +46,7 @@ describe("history (spec 9.2 to 9.6)", () => {
       false,
     )
     expect(RevisionEventSchema.safeParse({ type: "update_added" }).success).toBe(false)
+    expect(RevisionEventSchema.safeParse({ type: "archived", to: ".napkid/archive" }).success).toBe(false)
     expect(RevisionEventSchema.safeParse({ type: "revision_restored", revision: 0 }).success).toBe(false)
   })
 

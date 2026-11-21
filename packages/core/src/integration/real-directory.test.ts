@@ -30,6 +30,20 @@ function deadProcessId(): number {
   return child.pid
 }
 
+/** Holds a file open in another process, with no sharing, for the given time. */
+async function holdOpen(path: string, marker: string, milliseconds: number) {
+  const script = `$f = [System.IO.File]::Open('${path}', 'Open', 'Read', 'None'); New-Item -ItemType File -Path '${marker}' | Out-Null; Start-Sleep -Milliseconds ${milliseconds}; $f.Close()`
+  const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { stdio: "ignore" })
+  for (let waited = 0; waited < 30_000; waited += 50) {
+    if ((await stat(marker).catch(() => null)) !== null) {
+      return child
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  child.kill()
+  throw new Error("The helper process never opened the file")
+}
+
 describe("a workspace on disk", () => {
   it("is created, used, closed, and opened again with everything in place", async () => {
     const { root, fs } = await realWorkspace()
@@ -355,6 +369,161 @@ describe("updates, attachments, and restored revisions on disk (spec 8.5, 8.6, 9
   })
 })
 
+describe("archive and trash on disk (spec 8.7 to 8.11)", () => {
+  const IMAGE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0x0d, 0x0a])
+
+  async function withAttachment() {
+    const { root, fs } = await realWorkspace()
+    const session = expectOk(await openWorkspace(fs, environment()))
+    expectOk(
+      await session.createIssue({
+        title: "With a file",
+        status: "in-progress",
+        description: "See ![shot](attachments/000001/shot.png).",
+      }),
+    )
+    expectOk(await session.importAttachment(1, { name: "shot.png", data: IMAGE }))
+    return { root, fs, session }
+  }
+
+  it("scenario C: an issue with an attachment is archived, inspected outside the app, and unarchived", async () => {
+    const { root, fs, session } = await withAttachment()
+    const historyBefore = await snapshot(fs, ".napkid/history/000001")
+
+    expectOk(await session.archiveIssue(1))
+
+    // Outside the app: the issue file is in the archive, and the reference in its text leads from the
+    // folder of the file to the attached file, byte for byte.
+    const archive = join(root, ".napkid", "archive")
+    const archived = await readFile(join(archive, "000001.md"), "utf8")
+    const reference = /\]\(([^)]+)\)/.exec(archived)?.[1] ?? ""
+    expect(reference).toBe("attachments/000001/shot.png")
+    expect(new Uint8Array(await readFile(join(archive, ...reference.split("/"))))).toEqual(IMAGE)
+    expect(await stat(join(root, "000001.md")).catch(() => null)).toBeNull()
+    expect(await stat(join(root, "attachments", "000001")).catch(() => null)).toBeNull()
+    expect(session.listActive()).toEqual([])
+    expect(expectOk(await session.listStored("archive")).map((row) => [row.id, row.status])).toEqual([
+      [1, "in-progress"],
+    ])
+
+    const back = expectOk(await session.unarchiveIssue({ id: 1 }))
+    expect(back).toMatchObject({ id: 1, status: "in-progress", warnings: [] })
+    expect(session.listActive().map((issue) => issue.id)).toEqual([1])
+    expect(new Uint8Array(await readFile(join(root, ...reference.split("/"))))).toEqual(IMAGE)
+    expect(await readFile(join(root, "000001.md"), "utf8")).toContain(`](${reference})`)
+    expect(await stat(join(archive, "000001.md")).catch(() => null)).toBeNull()
+    // The history is intact: every revision that was there is the same, and two were added.
+    const history = await snapshot(fs, ".napkid/history/000001")
+    expect(history).toMatchObject(historyBefore)
+    expect(Object.keys(history)).toHaveLength(Object.keys(historyBefore).length + 4)
+    await session.close()
+
+    const reopened = expectOk(await openWorkspace(await workspaceDirectory(root, environment()), environment()))
+    expect(reopened.problems()).toEqual([])
+    expect(expectOk(await reopened.listAttachments(1)).map((attachment) => attachment.name)).toEqual(["shot.png"])
+    await reopened.close()
+  })
+
+  it("scenario K: a trashed issue is deleted for good; its files are gone and its ID is not used again", async () => {
+    const { root, fs, session } = await withAttachment()
+    expectOk(await session.createIssue({ title: "Stays" }))
+    expectOk(await session.trashIssue({ id: 1, from: "board" }))
+    const usage = expectOk(await session.trashUsage())
+    expect(usage).toMatchObject({ count: 1, attachmentBytes: IMAGE.byteLength })
+    expect(usage.totalBytes).toBe(usage.markdownBytes + usage.historyBytes + usage.attachmentBytes)
+
+    expectOk(await session.deletePermanently(1))
+
+    for (const gone of [
+      [".napkid", "trash", "000001.md"],
+      [".napkid", "trash", "attachments", "000001"],
+      [".napkid", "history", "000001"],
+      ["000001.md"],
+      ["attachments", "000001"],
+    ]) {
+      expect(await stat(join(root, ...gone)).catch(() => null), gone.join("/")).toBeNull()
+    }
+    expect(
+      Object.keys(await snapshot(fs)).filter((path) => path.includes("000001/") || path.endsWith("000001.md")),
+    ).toEqual([".napkid/history/000002/000001.md"])
+    expect(expectOk(await session.createIssue({ title: "Next" })).id).toBe(3)
+    await session.close()
+
+    const reopened = expectOk(await openWorkspace(await workspaceDirectory(root, environment()), environment()))
+    expect(expectOk(await reopened.createIssue({ title: "And one more" })).id).toBe(4)
+    expect(
+      reopened
+        .listActive()
+        .map((issue) => issue.id)
+        .sort(),
+    ).toEqual([2, 3, 4])
+    await reopened.close()
+  })
+
+  it("scenario I: a deletion removes a link that is among the attachments, and nothing the link points at (INV-10)", async () => {
+    const { root, session } = await withAttachment()
+    const outside = await temporaryDirectory()
+    await writeFile(join(outside, "precious.txt"), "do not touch")
+    await symlink(outside, join(root, "attachments", "000001", "elsewhere"), "junction")
+
+    // The folder moves as it is, link and all; nothing is read or written through the link.
+    expectOk(await session.archiveIssue(1))
+    expectOk(await session.trashIssue({ id: 1, from: "archive" }))
+    expect(expectOk(await session.trashUsage()).attachmentBytes).toBe(IMAGE.byteLength)
+    expect(expectOk(await session.getStored({ id: 1, location: "trash" })).attachments).toEqual(["shot.png"])
+    expectOk(await session.deletePermanently(1))
+
+    expect(await stat(join(root, ".napkid", "trash", "attachments", "000001")).catch(() => null)).toBeNull()
+    expect(await readFile(join(outside, "precious.txt"), "utf8")).toBe("do not touch")
+    await session.close()
+  })
+
+  it("scenario I: never moves or deletes an attachment folder that is a link (INV-10)", async () => {
+    const { root, session } = await withAttachment()
+    const outside = await temporaryDirectory()
+    await writeFile(join(outside, "precious.txt"), "do not touch")
+    expectOk(await session.trashIssue({ id: 1, from: "board" }))
+    const folder = join(root, ".napkid", "trash", "attachments", "000001")
+    await rm(folder, { recursive: true })
+    await symlink(outside, folder, "junction")
+
+    expectError(await session.restoreFromTrash({ id: 1 }), "INVALID_PATH")
+    expectError(await session.deletePermanently(1), "INVALID_PATH")
+    expectError(await session.emptyTrash(), "INVALID_PATH")
+    expect((await stat(join(root, ".napkid", "trash", "000001.md"))).isFile()).toBe(true)
+    expect(await readFile(join(outside, "precious.txt"), "utf8")).toBe("do not touch")
+    await session.close()
+  })
+
+  it.runIf(process.platform === "win32")(
+    "waits while another program holds an attachment open, loses nothing, and finishes on retry",
+    async () => {
+      const { root, session } = await withAttachment()
+      const held = join(root, "attachments", "000001", "shot.png")
+      const child = await holdOpen(held, join(root, "ready"), 60_000)
+
+      // The folder cannot be renamed while a file in it is open. The move is recorded and waits.
+      const error = expectError(await session.archiveIssue(1), "OPERATION_PENDING")
+      expect(error.details).toMatchObject({ operation: "Archive issue 1", reason: "blocked" })
+      expect(session.pendingOperation()).not.toBeNull()
+      expectError(await session.createIssue({ title: "Must wait" }), "OPERATION_PENDING")
+      expect((await stat(held)).isFile()).toBe(true)
+
+      child.kill()
+      await new Promise((resolve) => child.once("exit", resolve))
+      expect(expectOk(await session.retryPendingOperation())).toBeNull()
+      const archive = join(root, ".napkid", "archive")
+      expect(new Uint8Array(await readFile(join(archive, "attachments", "000001", "shot.png")))).toEqual(IMAGE)
+      expect(await readFile(join(archive, "000001.md"), "utf8")).toContain("archived_at")
+      expect(await stat(join(root, "000001.md")).catch(() => null)).toBeNull()
+      expect(await stat(join(root, "attachments", "000001")).catch(() => null)).toBeNull()
+      expect(session.listActive()).toEqual([])
+      await session.close()
+    },
+    120_000,
+  )
+})
+
 describe("scenario O: the lock and real processes (INV-14)", () => {
   it("takes over the lock of a process that has ended, and respects one that is running", async () => {
     const { root, fs } = await realWorkspace()
@@ -474,20 +643,6 @@ describe("crashes on a real directory (INV-5)", () => {
 })
 
 describe("busy files on Windows (spec 10.1, P3)", () => {
-  /** Holds a file open in another process, with no sharing, for the given time. */
-  async function holdOpen(path: string, marker: string, milliseconds: number) {
-    const script = `$f = [System.IO.File]::Open('${path}', 'Open', 'Read', 'None'); New-Item -ItemType File -Path '${marker}' | Out-Null; Start-Sleep -Milliseconds ${milliseconds}; $f.Close()`
-    const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { stdio: "ignore" })
-    for (let waited = 0; waited < 30_000; waited += 50) {
-      if ((await stat(marker).catch(() => null)) !== null) {
-        return child
-      }
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
-    child.kill()
-    throw new Error("The helper process never opened the file")
-  }
-
   it.runIf(process.platform === "win32")(
     "replaces a file that another program lets go of within the retry time",
     async () => {

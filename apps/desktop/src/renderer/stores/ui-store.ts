@@ -1,13 +1,20 @@
 import { createStore, type StoreApi } from "zustand/vanilla"
 import { type BoardSort, type BoardView, MANUAL_ORDER } from "@/features/board/model"
 
-export type TabId = "board" | "problems" | `issue:${number}`
+/** The tabs that are a view of the workspace, one of each at most (spec 12.1). */
+export type ViewTab = "problems" | "archive" | "trash"
+
+export type TabId = "board" | ViewTab | `issue:${number}`
+
+export function isViewTab(tab: TabId): tab is ViewTab {
+  return tab === "problems" || tab === "archive" || tab === "trash"
+}
 
 export function issueTab(id: number): TabId {
   return `issue:${id}`
 }
 
-/** The issue a tab shows, or `null` for the Board and Problems tabs. */
+/** The issue a tab shows, or `null` for the Board and the view tabs. */
 export function issueOfTab(tab: TabId): number | null {
   return tab.startsWith("issue:") ? Number(tab.slice("issue:".length)) : null
 }
@@ -18,7 +25,8 @@ export const PANEL_DEFAULT_WIDTH = 480
 /** What the window shows and how (spec 12.14). Session-only: none of it is stored anywhere (spec 12.7). */
 export interface UiState extends BoardView {
   readonly activeTab: TabId
-  readonly problemsTabOpen: boolean
+  /** The view tabs that are open, in the order they were opened. */
+  readonly viewTabs: readonly ViewTab[]
   /** The issues that have a tab, in the order of the tab bar. One tab per issue (spec 12.4). */
   readonly issueTabs: readonly number[]
   /** The issue in the side panel, or `null` while the panel is closed. */
@@ -32,7 +40,7 @@ export interface UiState extends BoardView {
   /** Changes whenever quick find should take the focus. */
   readonly findRequests: number
   readonly showTab: (tab: TabId) => void
-  readonly closeProblemsTab: () => void
+  readonly closeViewTab: (tab: ViewTab) => void
   readonly openPanel: (id: number) => void
   readonly closePanel: () => void
   /** Opens the tab of an issue, or goes to the one it already has. `activate: false` leaves the view where it is. */
@@ -57,7 +65,7 @@ export type UiStore = StoreApi<UiState>
 
 const INITIAL = {
   activeTab: "board" as TabId,
-  problemsTabOpen: false,
+  viewTabs: [] as readonly ViewTab[],
   issueTabs: [] as readonly number[],
   panelIssue: null as number | null,
   bannerDismissed: false,
@@ -75,11 +83,14 @@ export function createUiStore(): UiStore {
     panelWidth: PANEL_DEFAULT_WIDTH,
     findRequests: 0,
     showTab: (tab) =>
-      set((state) => ({ activeTab: tab, problemsTabOpen: state.problemsTabOpen || tab === "problems" })),
-    closeProblemsTab: () =>
       set((state) => ({
-        problemsTabOpen: false,
-        activeTab: state.activeTab === "problems" ? "board" : state.activeTab,
+        activeTab: tab,
+        viewTabs: isViewTab(tab) && !state.viewTabs.includes(tab) ? [...state.viewTabs, tab] : state.viewTabs,
+      })),
+    closeViewTab: (tab) =>
+      set((state) => ({
+        viewTabs: state.viewTabs.filter((other) => other !== tab),
+        activeTab: state.activeTab === tab ? "board" : state.activeTab,
       })),
     openPanel: (id) => set({ panelIssue: id, activeTab: "board" }),
     closePanel: () => set({ panelIssue: null }),

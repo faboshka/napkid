@@ -41,6 +41,11 @@ is more than one command is a small Node.js program in `scripts/`, so that no sh
 More on the tests in [testing.md](testing.md), on packaging in
 [ADR 0002](adr/0002-packaging-and-bundling.md).
 
+On macOS, `pnpm dev` and the end-to-end tests show "Electron" as the name of the application menu.
+macOS takes that name from the bundle that is running, which in both cases is the Electron runtime
+in `node_modules`, and the code of the app cannot change it. The packaged app is its own bundle,
+named by `productName` in `apps/desktop/package.json`.
+
 ## TypeScript
 
 The compiler is the native TypeScript 7 line. It is used for type-checking only; Vite builds the

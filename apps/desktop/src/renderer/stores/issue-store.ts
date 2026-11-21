@@ -195,6 +195,16 @@ export function isDirty(entry: IssueEntry | undefined): boolean {
   return unsavedRegions(entry).length > 0
 }
 
+/**
+ * The issues that have a text in Write mode, changed or not. Automatic archiving leaves these on the
+ * board (spec 8.9): an editor that is open is about to hold unsaved text.
+ */
+export function issuesBeingEdited(state: Pick<IssueStoreState, "entries">): number[] {
+  return Object.entries(state.entries)
+    .filter(([, entry]) => editedRegions(entry).length > 0)
+    .map(([id]) => Number(id))
+}
+
 export function dirtyIssues(state: Pick<IssueStoreState, "entries">): number[] {
   return Object.entries(state.entries)
     .filter(([, entry]) => isDirty(entry))

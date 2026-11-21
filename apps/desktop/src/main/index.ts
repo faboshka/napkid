@@ -9,6 +9,7 @@ import {
   IPC_EVENTS,
   type IpcCall,
   issueCalls,
+  lifecycleCalls,
   ok,
   type OpenRecentRequestedEvent,
   type Preferences,
@@ -180,6 +181,17 @@ function registerWorkspaceCalls(workspaces: WorkspaceController): void {
   registerCall(historyCalls.listRevisions, (request) => workspaces.listRevisions(request.id))
   registerCall(historyCalls.getRevision, (request) => workspaces.getRevision(request))
   registerCall(historyCalls.restoreRevision, (request) => workspaces.restoreRevision(request))
+  registerCall(lifecycleCalls.archive, (request) => workspaces.archiveIssue(request.id))
+  registerCall(lifecycleCalls.unarchive, (request) => workspaces.unarchiveIssue(request))
+  registerCall(lifecycleCalls.trash, (request) => workspaces.trashIssue(request))
+  registerCall(lifecycleCalls.restoreFromTrash, (request) => workspaces.restoreFromTrash(request))
+  registerCall(lifecycleCalls.deletePermanently, (request) => workspaces.deletePermanently(request.id))
+  registerCall(lifecycleCalls.emptyTrash, () => workspaces.emptyTrash())
+  registerCall(lifecycleCalls.listArchived, () => workspaces.listStored("archive"))
+  registerCall(lifecycleCalls.listTrashed, () => workspaces.listStored("trash"))
+  registerCall(lifecycleCalls.get, (request) => workspaces.getStored(request))
+  registerCall(lifecycleCalls.getTrashUsage, () => workspaces.getTrashUsage())
+  registerCall(lifecycleCalls.archiveCompleted, (request) => workspaces.archiveCompleted(request))
   registerCall(recoveryCalls.listDrafts, () => workspaces.listDrafts())
   registerCall(recoveryCalls.saveDraft, (request) => workspaces.saveDraft(request))
   registerCall(recoveryCalls.discardDraft, (request) => workspaces.discardDraft(request))
@@ -312,6 +324,7 @@ async function start(): Promise<void> {
     onIssuesChanged: (event) => send(IPC_EVENTS.issuesChanged, event),
     onProblemsChanged: () => send(IPC_EVENTS.workspaceProblemsChanged),
     onAttachmentsChanged: (event) => send(IPC_EVENTS.attachmentsChanged, event),
+    onLifecycleChanged: (event) => send(IPC_EVENTS.lifecycleChanged, event),
     onStopped: (event) => send(IPC_EVENTS.workspaceStopped, event),
   })
   controller = workspaces

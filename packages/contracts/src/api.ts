@@ -24,6 +24,18 @@ import type {
 import type { Attachment, AttachmentRequest, AttachmentsChangedEvent } from "./attachments"
 import type { GetRevisionRequest, RestoreRevisionRequest, Revision, RevisionInfo } from "./history"
 import type { IpcResult } from "./ipc/result"
+import type {
+  ArchiveCompletedRequest,
+  ArchiveCompletedResult,
+  EmptyTrashResult,
+  LifecycleChangedEvent,
+  ReturnIssueRequest,
+  StoredIssue,
+  StoredIssueDetail,
+  StoredIssueRequest,
+  TrashIssueRequest,
+  TrashUsage,
+} from "./lifecycle"
 import type { CreateIssueInput, IssueDetail, IssueSummary, WorkspaceProblem } from "./issues"
 import type { DiscardDraftRequest, EmergencyDraft, SaveDraftRequest } from "./recovery"
 
@@ -99,6 +111,22 @@ export interface NapkidApi {
     listRevisions(request: { id: number }): Promise<IpcResult<RevisionInfo[]>>
     getRevision(request: GetRevisionRequest): Promise<IpcResult<Revision>>
     restoreRevision(request: RestoreRevisionRequest): Promise<IpcResult<IssueDetail>>
+  }
+  readonly lifecycle: {
+    archive(request: { id: number }): Promise<IpcResult<null>>
+    unarchive(request: ReturnIssueRequest): Promise<IpcResult<IssueDetail>>
+    trash(request: TrashIssueRequest): Promise<IpcResult<null>>
+    restoreFromTrash(request: ReturnIssueRequest): Promise<IpcResult<IssueDetail>>
+    deletePermanently(request: { id: number }): Promise<IpcResult<null>>
+    emptyTrash(): Promise<IpcResult<EmptyTrashResult>>
+    listArchived(): Promise<IpcResult<StoredIssue[]>>
+    listTrashed(): Promise<IpcResult<StoredIssue[]>>
+    /** An archived or trashed issue in full, for the read-only view. */
+    get(request: StoredIssueRequest): Promise<IpcResult<StoredIssueDetail>>
+    getTrashUsage(): Promise<IpcResult<TrashUsage>>
+    /** Archives the completed issues that are due (spec 8.9), except those named as unsaved. */
+    archiveCompleted(request: ArchiveCompletedRequest): Promise<IpcResult<ArchiveCompletedResult>>
+    onChanged(listener: (event: LifecycleChangedEvent) => void): Unsubscribe
   }
   readonly recovery: {
     listDrafts(): Promise<IpcResult<EmergencyDraft[]>>

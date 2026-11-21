@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { createIssueStore, isDirty } from "@/stores/issue-store"
+import { createLifecycleStore } from "@/stores/lifecycle-store"
 import { createPromptStore } from "@/stores/prompt-store"
 import { createUiStore } from "@/stores/ui-store"
 import { createWorkspaceStore } from "@/stores/workspace-store"
@@ -17,7 +18,8 @@ async function setup() {
   const issues = createIssueStore(fake.api)
   const workspace = createWorkspaceStore(fake.api)
   const prompts = createPromptStore()
-  const navigation = createNavigation({ ui, issues, workspace, prompts })
+  const lifecycle = createLifecycleStore(fake.api)
+  const navigation = createNavigation({ ui, issues, workspace, prompts, lifecycle })
   await workspace.getState().load()
   /** Opens an issue and types into its description. */
   async function edit(id: number, text: string) {
@@ -33,7 +35,7 @@ async function setup() {
     return asked
   }
   const loaded = (id: number) => expect.poll(() => issues.getState().entries[id]?.detail ?? null).not.toBeNull()
-  return { fake, ui, issues, workspace, prompts, navigation, edit, answer, loaded }
+  return { fake, ui, issues, workspace, prompts, lifecycle, navigation, edit, answer, loaded }
 }
 
 describe("opening issues (spec 12.3, 12.4)", () => {
@@ -242,7 +244,12 @@ describe("shortcuts and recovery", () => {
 
     ui.getState().showTab("problems")
     await navigation.closeActiveTab()
-    expect(ui.getState()).toMatchObject({ problemsTabOpen: false, activeTab: "board" })
+    expect(ui.getState()).toMatchObject({ viewTabs: [], activeTab: "board" })
+
+    ui.getState().showTab("archive")
+    ui.getState().showTab("trash")
+    await navigation.closeActiveTab()
+    expect(ui.getState()).toMatchObject({ viewTabs: ["archive"], activeTab: "board" })
 
     navigation.openInTab(2)
     await loaded(2)
@@ -279,5 +286,72 @@ describe("shortcuts and recovery", () => {
 
     expect(await navigation.recover({ ...draft, issueId: 9 })).toBe(false)
     expect(issues.getState().entries[9]).toBeUndefined()
+  })
+})
+
+describe("taking an issue off the board (spec 8.7, 12.9)", () => {
+  it("archives or trashes at once when nothing of the issue is unsaved", async () => {
+    const { fake, prompts, navigation } = await setup()
+    navigation.openInPanel(1)
+    navigation.openInPanel(2)
+    await navigation.sendAway(1, "archive")
+    await navigation.sendAway(2, "trash")
+    expect(prompts.getState().current).toBeNull()
+    expect(fake.stored("archive")).toEqual([1])
+    expect(fake.stored("trash")).toEqual([2])
+    expect(fake.lifecycleRequests).toEqual([
+      { call: "archive", request: { id: 1 } },
+      { call: "trash", request: { id: 2, from: "board" } },
+    ])
+  })
+
+  it("asks about unsaved text of that issue first, and of no other", async () => {
+    const { fake, navigation, edit, answer } = await setup()
+    navigation.openInPanel(1)
+    navigation.openInTab(2)
+    await edit(1, "One. Unsaved.")
+    await edit(2, "Two. Unsaved.")
+
+    const cancelled = navigation.sendAway(1, "archive")
+    expect((await answer("cancel"))?.message).toBe("The description of issue #1 has changes that are not saved.")
+    await cancelled
+    expect(fake.stored("archive")).toEqual([])
+
+    const saved = navigation.sendAway(1, "archive")
+    await answer("save")
+    await saved
+    expect(fake.description(1)).toBe("One. Unsaved.")
+    expect(fake.stored("archive")).toEqual([1])
+    // The other issue was not asked about, and keeps its text.
+    expect(fake.description(2)).toBe("Two.")
+  })
+
+  it("moves nothing when the save that was asked for fails (INV-4)", async () => {
+    const { fake, issues, navigation, edit, answer } = await setup()
+    navigation.openInPanel(1)
+    await edit(1, "One. Unsaved.")
+    fake.failNext("applyChange", { code: "DISK_FULL", message: "No space left on the disk." })
+
+    const attempt = navigation.sendAway(1, "trash")
+    await answer("save")
+    await attempt
+
+    expect(fake.stored("trash")).toEqual([])
+    expect(fake.calls).not.toContain("trash")
+    expect(issues.getState().entries[1]?.error).toBe("No space left on the disk.")
+    expect(isDirty(issues.getState().entries[1])).toBe(true)
+  })
+
+  it("shows a refusal in the view of the issue, where the user asked", async () => {
+    const { fake, issues, lifecycle, navigation, loaded } = await setup()
+    navigation.openInPanel(1)
+    await loaded(1)
+    fake.failNext("archive", { code: "INVALID_PATH", message: "A symbolic link is in the way: attachments/000001" })
+
+    await navigation.sendAway(1, "archive")
+
+    expect(issues.getState().entries[1]?.error).toBe("A symbolic link is in the way: attachments/000001")
+    expect(lifecycle.getState().error).toBeNull()
+    expect(fake.issues().map((entry) => entry.id)).toContain(1)
   })
 })

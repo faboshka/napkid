@@ -3,6 +3,8 @@ import { basename, dirname, join } from "node:path"
 import {
   ATTACHMENT_CONFIRM_BYTES,
   type ApplyChangeRequest,
+  type ArchiveCompletedRequest,
+  type ArchiveCompletedResult,
   type Attachment,
   type AttachmentRequest,
   type ChooseStatusRequest,
@@ -10,6 +12,7 @@ import {
   type CreateWorkspaceRequest,
   type DiscardDraftRequest,
   type EmergencyDraft,
+  type EmptyTrashResult,
   err,
   type FolderChoice,
   formatTimestamp,
@@ -19,14 +22,22 @@ import {
   type IssueDetail,
   type IssueSummary,
   type IssuesChangedEvent,
+  type LifecycleChangedEvent,
   type MoveIssueRequest,
   type OpenWorkspaceRequest,
   ok,
   type RecentWorkspace,
   type RestoreRevisionRequest,
+  type ReturnIssueRequest,
   type Revision,
   type RevisionInfo,
   type SaveDraftRequest,
+  type StoredIssue,
+  type StoredIssueDetail,
+  type StoredIssueRequest,
+  type StoredLocation,
+  type TrashIssueRequest,
+  type TrashUsage,
   type WorkspaceProblem,
   type WorkspaceState,
   type WorkspaceStoppedEvent,
@@ -70,6 +81,8 @@ export interface WorkspaceControllerOptions {
   readonly onProblemsChanged: () => void
   /** A file was added to or removed from the attachments of an issue. */
   readonly onAttachmentsChanged: (event: { id: number }) => void
+  /** The archive or the trash holds something else than before. */
+  readonly onLifecycleChanged: (event: LifecycleChangedEvent) => void
   readonly onStopped: (event: WorkspaceStoppedEvent) => void
 }
 
@@ -106,6 +119,17 @@ export interface WorkspaceController {
   listRevisions(id: number): Promise<IpcResult<RevisionInfo[]>>
   getRevision(request: GetRevisionRequest): Promise<IpcResult<Revision>>
   restoreRevision(request: RestoreRevisionRequest): Promise<IpcResult<IssueDetail>>
+  archiveIssue(id: number): Promise<IpcResult<null>>
+  unarchiveIssue(request: ReturnIssueRequest): Promise<IpcResult<IssueDetail>>
+  trashIssue(request: TrashIssueRequest): Promise<IpcResult<null>>
+  restoreFromTrash(request: ReturnIssueRequest): Promise<IpcResult<IssueDetail>>
+  deletePermanently(id: number): Promise<IpcResult<null>>
+  emptyTrash(): Promise<IpcResult<EmptyTrashResult>>
+  listStored(location: StoredLocation): Promise<IpcResult<StoredIssue[]>>
+  getStored(request: StoredIssueRequest): Promise<IpcResult<StoredIssueDetail>>
+  getTrashUsage(): Promise<IpcResult<TrashUsage>>
+  /** Archives the completed issues that are due, when the window asks (spec 8.9). */
+  archiveCompleted(request: ArchiveCompletedRequest): Promise<IpcResult<ArchiveCompletedResult>>
 }
 
 /** The file extension for pasted image data of a type the app shows inline. */
@@ -218,6 +242,8 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
         options.onProblemsChanged()
       } else if (event.type === "attachments-changed") {
         options.onAttachmentsChanged({ id: event.id })
+      } else if (event.type === "stored-changed") {
+        options.onLifecycleChanged({ location: event.location })
       } else if (event.type === "closed") {
         options.onStopped({ code: event.code, message: STOPPED_MESSAGES[event.code] })
         closeOpen().then(changed, (error: unknown) => environment.log("error", String(error)))
@@ -411,5 +437,16 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
     listRevisions: async (id) => withSession((session) => session.listRevisions(id)),
     getRevision: async (request) => withSession((session) => session.getRevision(request.id, request.revision)),
     restoreRevision: async (request) => withSession((session) => session.restoreRevision(request)),
+
+    archiveIssue: async (id) => withSession((session) => session.archiveIssue(id)),
+    unarchiveIssue: async (request) => withSession((session) => session.unarchiveIssue(request)),
+    trashIssue: async (request) => withSession((session) => session.trashIssue(request)),
+    restoreFromTrash: async (request) => withSession((session) => session.restoreFromTrash(request)),
+    deletePermanently: async (id) => withSession((session) => session.deletePermanently(id)),
+    emptyTrash: async () => withSession((session) => session.emptyTrash()),
+    listStored: async (location) => withSession((session) => session.listStored(location)),
+    getStored: async (request) => withSession((session) => session.getStored(request)),
+    getTrashUsage: async () => withSession((session) => session.trashUsage()),
+    archiveCompleted: async (request) => withSession((session) => session.archiveCompleted(request)),
   }
 }

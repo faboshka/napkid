@@ -27,3 +27,5 @@ for its status; a later record supersedes it. Start a new one from
 | [0018](0018-attachments-protocol-and-import.md) | Attachments are served by the app's protocol and imported by the main process (P8) | Accepted |
 | [0019](0019-difference-view.md) | The difference between two revisions is CodeMirror's merge view (P7) | Accepted |
 | [0020](0020-updates-and-restoring-a-revision.md) | Updates and restoring a revision: what the spec left open | Accepted |
+| [0021](0021-lifecycle-transactions.md) | Archive, trash, and deletion as journal transactions | Accepted |
+| [0022](0022-archive-and-trash-open-points.md) | Archive and trash: what the spec left open | Accepted; one point open |

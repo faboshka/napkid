@@ -2,12 +2,17 @@ import type { IssueSummary, IssueWarning, WorkspaceProblem } from "@napkid/contr
 import { attachmentDirectory } from "../issues/attachment-names"
 import { type DirEntry, type FileSystem, isFileSystemError, listIfPresent } from "../persistence/file-system"
 
-/** The files in the attachment directory of an issue, by name. Directories and links are not attachments. */
-export async function attachmentNames(fs: FileSystem, id: number): Promise<Set<string>> {
+/** The files in the attachment directory of an active issue, by name. */
+export function attachmentNames(fs: FileSystem, id: number): Promise<Set<string>> {
+  return attachmentNamesIn(fs, attachmentDirectory(id))
+}
+
+/** The files in an attachment directory, by name. Directories and links are not attachments. */
+export async function attachmentNamesIn(fs: FileSystem, directory: string): Promise<Set<string>> {
   const names = new Set<string>()
   let entries: DirEntry[]
   try {
-    entries = await listIfPresent(fs, attachmentDirectory(id))
+    entries = await listIfPresent(fs, directory)
   } catch (error) {
     // A link or a file where the folder belongs is never followed or replaced (INV-10): for napkid
     // there are no attachments then. The issue stays readable, and adding a file says what is in the way.

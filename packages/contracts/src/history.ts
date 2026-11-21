@@ -32,6 +32,8 @@ export const RevisionEventSchema = z.discriminatedUnion("type", [
     updateId: z.string(),
   }),
   z.strictObject({ type: z.literal("revision_restored"), revision: z.number().int().min(1) }),
+  // The lifecycle of spec 8.7. Where the issue went is in the name of the event.
+  z.strictObject({ type: z.enum(["archived", "unarchived", "trashed", "restored_from_trash"]) }),
   z.strictObject({ type: z.literal("unknown"), name: z.string() }),
 ])
 export type RevisionEvent = z.infer<typeof RevisionEventSchema>

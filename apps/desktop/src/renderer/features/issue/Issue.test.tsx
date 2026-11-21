@@ -305,6 +305,10 @@ describe("fields of an issue (spec 8.3, 12.5)", () => {
           ...issue(1, { title: "First", priority: "high" }),
           description: { text: "x", hash: fakeHash("x") },
           updates: [],
+          archivedAt: null,
+          unarchivedAt: null,
+          trashedAt: null,
+          restoredAt: null,
         },
       },
     })
