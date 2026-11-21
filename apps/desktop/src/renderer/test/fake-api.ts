@@ -6,6 +6,11 @@ import {
   type AttachmentRequest,
   attachmentDirectory,
   type AttachmentsChangedEvent,
+  type BulkChangeResult,
+  type BulkProgressEvent,
+  type ConfigIssue,
+  type ConfigRevision,
+  type ConfigUsage,
   type CreateIssueInput,
   type DiscardDraftRequest,
   defaultWorkspaceConfig,
@@ -26,6 +31,7 @@ import {
   type OpenRecentRequestedEvent,
   type OpenWorkspaceRequest,
   ok,
+  type PendingOperation,
   type Preferences,
   type RecentWorkspace,
   type RestoreRevisionRequest,
@@ -37,8 +43,10 @@ import {
   type StoredIssue,
   type StoredIssueDetail,
   type StoredLocation,
+  type TagInfo,
   type ThemeChangedEvent,
   type ThemePreference,
+  type UpdateConfigRequest,
   type WorkspaceConfig,
   type WorkspaceProblem,
   type WorkspaceState,
@@ -137,6 +145,8 @@ export interface FakeApi {
   readonly restoreRequests: RestoreRevisionRequest[]
   /** Every lifecycle call that changes something, with its request, in order. */
   readonly lifecycleRequests: Array<{ call: string; request: unknown }>
+  /** Every call that changes the configuration or a tag, with its request, in order. */
+  readonly settingsRequests: Array<{ call: string; request: unknown }>
   /** The addresses handed to `openExternalLink`. */
   readonly linkRequests: string[]
   readonly revealRequests: number[]
@@ -181,6 +191,21 @@ export interface FakeApi {
   /** Puts a broken issue file back exactly as it was. */
   repairIssue(id: number): void
   changeProblems(problems: readonly WorkspaceProblem[]): void
+  /** Changes config.yaml the way another program would, into something valid, and tells the window. */
+  changeConfigOutside(change: (config: WorkspaceConfig) => void): void
+  /** Makes config.yaml something napkid cannot use, the way a bad edit in another program would; none puts it right. */
+  breakConfig(issues: readonly ConfigIssue[]): void
+  /** The configuration in effect. */
+  config(): WorkspaceConfig
+  /** Says how far a change that rewrites issues has come, as the main process does while it writes. */
+  emitProgress(event: BulkProgressEvent): void
+  /**
+   * Leaves a change recorded and waiting for a file, the way a busy file does, and tells the window.
+   * `finish` runs when a try gets through; `null` takes the waiting change away.
+   */
+  makeWait(pending: PendingOperation | null, finish?: () => void): void
+  /** Makes the next tries fail with this reason, as while the file is still in the way; `null` lets them through. */
+  keepBlocked(reason: string | null): void
   /** The issues the next automatic archiving finds due. */
   makeDue(ids: readonly number[]): void
   /** The IDs in the archive and in the trash. */
@@ -233,6 +258,8 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   const attachmentListeners = new Set<(event: AttachmentsChangedEvent) => void>()
   const lifecycleListeners = new Set<(event: LifecycleChangedEvent) => void>()
   const lifecycleRequests: Array<{ call: string; request: unknown }> = []
+  const settingsRequests: Array<{ call: string; request: unknown }> = []
+  const progressListeners = new Set<(event: BulkProgressEvent) => void>()
   const calls: string[] = []
 
   let recent: RecentWorkspace[] = [...(options.recent ?? [])]
@@ -240,6 +267,15 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   let linkOutcome: ExternalLinkResult["outcome"] = "opened"
   let closeGuard = false
   let config: WorkspaceConfig | null = null
+  let workspaceId = ""
+  let configVersions = 0
+  let configVersion = HASH
+  let configIssues: readonly ConfigIssue[] = []
+  let pending: PendingOperation | null = null
+  let finishPending: () => void = () => undefined
+  let stillBlocked: string | null = null
+  /** The versions of the configuration, oldest first. */
+  let configHistory: ConfigRevision[] = []
   let issues: IssueSummary[] = []
   let problems: WorkspaceProblem[] = []
   let versions = 0
@@ -264,9 +300,36 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   const NO_TIMES = { archivedAt: null, unarchivedAt: null, trashedAt: null, restoredAt: null }
   let due: number[] = []
 
+  /** Makes what is in `config` a version of the configuration, as every change to the file does. */
+  function recordConfig(source: "application" | "external", timestamp: string): void {
+    if (config === null) {
+      return
+    }
+    configVersions += 1
+    configVersion = `sha256:${String(configVersions).padStart(64, "c")}`
+    configHistory = [
+      ...configHistory.map((entry) => ({ ...entry, current: false })),
+      {
+        revision: configHistory.length + 1,
+        timestamp,
+        source,
+        damaged: false,
+        current: true,
+        text: `workspace:\n  name: ${JSON.stringify(config.workspace.name)}\n`,
+        config: structuredClone(config),
+      },
+    ]
+  }
+
   function openFake(workspace: FakeWorkspace, name: string): void {
     const base = defaultWorkspaceConfig(workspace.name ?? name)
     config = workspace.config?.(base) ?? base
+    workspaceId = `id-${config.workspace.name}`
+    configIssues = []
+    pending = null
+    stillBlocked = null
+    configHistory = []
+    recordConfig("application", "2026-11-01T00:00:00Z")
     issues = [...(workspace.issues ?? [])]
     problems = [...(workspace.problems ?? [])]
     descriptions.clear()
@@ -316,7 +379,8 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   }
 
   const state = (): WorkspaceState => ({
-    workspace: config === null ? null : { id: `id-${config.workspace.name}`, config },
+    workspace:
+      config === null ? null : { id: workspaceId, config, configVersion, configIssues: [...configIssues], pending },
     recent,
   })
   const sorted = (): IssueSummary[] => {
@@ -701,6 +765,180 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     }
   }
 
+  const tellProgress = (event: BulkProgressEvent): void => {
+    for (const listener of progressListeners) {
+      listener(event)
+    }
+  }
+  /** Writes issues the way a bulk change does: active ones with a revision, archived ones in place. */
+  function rewrite(
+    unsaved: readonly number[],
+    change: (issue: IssueSummary) => { issue: IssueSummary; events: RevisionEvent[] } | null,
+  ): IpcResult<BulkChangeResult> {
+    const active = issues.flatMap((entry) => {
+      const changed = change(entry)
+      return changed === null ? [] : [changed]
+    })
+    const archived = [...stored.archive.values()].flatMap((entry) => {
+      const changed = change(entry)
+      return changed === null ? [] : [changed]
+    })
+    const open = [...active, ...archived].map((entry) => entry.issue.id).filter((id) => unsaved.includes(id))
+    if (open.length > 0) {
+      return err(
+        "VALIDATION_ERROR",
+        `This change rewrites issues that have unsaved text: ${open.map((id) => `#${id}`).join(", ")}. Save or discard it first. Nothing was changed.`,
+        { reason: "unsaved", issues: open },
+      )
+    }
+    const total = active.length + archived.length
+    active.forEach((entry, index) => {
+      write(entry.issue, entry.events)
+      const history = historyOf(entry.issue.id)
+      const last = history.at(-1)
+      if (last !== undefined) {
+        history[history.length - 1] = { ...last, source: "migration" }
+      }
+      tellProgress({ done: index + 1, total })
+    })
+    for (const entry of archived) {
+      stored.archive.set(entry.issue.id, entry.issue)
+    }
+    if (archived.length > 0) {
+      tellProgress({ done: total, total })
+      tellLifecycle("archive")
+    }
+    return ok({ rewritten: total })
+  }
+  const carried = (): IssueSummary[] => [...issues, ...stored.archive.values()]
+  function configUsage(): ConfigUsage {
+    const usage: ConfigUsage = { statuses: {}, priorities: {} }
+    const add = (kind: "statuses" | "priorities", id: string | null, place: "active" | "archived"): void => {
+      if (id !== null) {
+        const before = usage[kind][id] ?? { active: 0, archived: 0 }
+        usage[kind][id] = { ...before, [place]: before[place] + 1 }
+      }
+    }
+    for (const entry of issues) {
+      add("statuses", entry.status, "active")
+      add("priorities", entry.priority, "active")
+    }
+    for (const entry of stored.archive.values()) {
+      add("statuses", entry.status, "archived")
+      add("priorities", entry.priority, "archived")
+    }
+    return usage
+  }
+  /** Puts another configuration into effect, with the issues that it concerns, as the core does (spec 7.7). */
+  function applyConfig(
+    next: WorkspaceConfig,
+    request: Pick<UpdateConfigRequest, "seen" | "statusReplacements" | "priorityReplacements" | "unsaved">,
+  ): IpcResult<BulkChangeResult> {
+    const current = config
+    if (current === null) {
+      return closed()
+    }
+    if (configIssues.length > 0) {
+      return err("CONFIG_INVALID", "config.yaml was changed by another program and is not valid.", [...configIssues])
+    }
+    if (request.seen !== configVersion) {
+      return err("CONFIG_CONFLICT", "The configuration was changed in the meantime. Nothing was saved.")
+    }
+    if (JSON.stringify(next) === JSON.stringify(current)) {
+      return ok({ rewritten: 0 })
+    }
+    const statuses = new Map(next.statuses.options.map((option) => [option.id, option]))
+    const priorities = new Set(next.priorities.options.map((option) => option.id))
+    const usage = configUsage()
+    const needed = {
+      statuses: Object.keys(usage.statuses).filter(
+        (id) => !statuses.has(id) && !statuses.has(request.statusReplacements[id] ?? ""),
+      ),
+      priorities: Object.keys(usage.priorities).filter((id) => {
+        const by = request.priorityReplacements[id]
+        return !priorities.has(id) && by !== null && !priorities.has(by ?? "")
+      }),
+    }
+    if (needed.statuses.length + needed.priorities.length > 0) {
+      return err("VALIDATION_ERROR", "Issues carry a status or a priority that this change deletes.", {
+        reason: "replacement-needed",
+        ...needed,
+      })
+    }
+    const before = new Map(current.statuses.options.map((option) => [option.id, option]))
+    const result = rewrite(request.unsaved, (entry) => {
+      const status = statuses.has(entry.status)
+        ? entry.status
+        : (request.statusReplacements[entry.status] ?? entry.status)
+      const priority =
+        entry.priority === null || priorities.has(entry.priority)
+          ? entry.priority
+          : (request.priorityReplacements[entry.priority] ?? null)
+      const category = statuses.get(status)?.category
+      const recategorized = status === entry.status && before.get(status)?.category !== category
+      const completedAt =
+        status !== entry.status || recategorized
+          ? category === "completed"
+            ? (entry.completedAt ?? NOW)
+            : null
+          : entry.completedAt
+      if (status === entry.status && priority === entry.priority && completedAt === entry.completedAt) {
+        return null
+      }
+      const events: RevisionEvent[] = []
+      if (status !== entry.status) {
+        events.push({ type: "field_changed", field: "status", from: entry.status, to: status })
+      } else if (completedAt !== entry.completedAt) {
+        events.push({ type: "field_changed", field: "completed_at", from: entry.completedAt, to: completedAt })
+      }
+      if (priority !== entry.priority) {
+        events.push({ type: "field_changed", field: "priority", from: entry.priority, to: priority })
+      }
+      return { issue: { ...entry, status, priority, completedAt }, events }
+    })
+    if (!result.ok) {
+      return result
+    }
+    config = next
+    recordConfig("application", NOW)
+    stateChanged()
+    return result
+  }
+  function replaceTags(from: readonly string[], to: string, unsaved: readonly number[]): IpcResult<BulkChangeResult> {
+    if (config === null) {
+      return closed()
+    }
+    return rewrite(unsaved, (entry) => {
+      if (!entry.tags.some((tag) => from.includes(tag))) {
+        return null
+      }
+      const tags = [...new Set(entry.tags.map((tag) => (from.includes(tag) ? to : tag)))]
+      return {
+        issue: { ...entry, tags },
+        events: [{ type: "field_changed", field: "tags", from: entry.tags, to: tags }],
+      }
+    })
+  }
+  function knownTags(): TagInfo[] {
+    const tags = new Map<string, TagInfo>()
+    const add = (names: readonly string[], place: "active" | "archived"): void => {
+      for (const tag of names) {
+        const before = tags.get(tag) ?? { tag, active: 0, archived: 0 }
+        tags.set(tag, { ...before, [place]: before[place] + 1 })
+      }
+    }
+    for (const entry of issues) {
+      add(entry.tags, "active")
+    }
+    for (const entry of stored.archive.values()) {
+      add(entry.tags, "archived")
+    }
+    return [...tags.values()].sort((a, b) => {
+      const [first, second] = [a.tag.toLowerCase(), b.tag.toLowerCase()]
+      return first < second ? -1 : first > second ? 1 : a.tag < b.tag ? -1 : 1
+    })
+  }
+
   function restoreRevision(request: RestoreRevisionRequest): IpcResult<IssueDetail> {
     const found = find(request.id)
     if (!found.ok) {
@@ -758,6 +996,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     revealAttachmentRequests,
     restoreRequests,
     lifecycleRequests,
+    settingsRequests,
     linkRequests,
     revealRequests,
     copyPathRequests,
@@ -877,6 +1116,50 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     issues: sorted,
     description: (id) => descriptions.get(id) ?? "",
     drafts: () => [...drafts.values()],
+    changeConfigOutside: (change) => {
+      if (config !== null) {
+        const next = structuredClone(config)
+        change(next)
+        config = next
+        configIssues = []
+        recordConfig("external", NOW)
+        stateChanged()
+      }
+    },
+    breakConfig: (found) => {
+      configIssues = [...found]
+      problems = problems.filter((problem) => problem.code !== "config-invalid")
+      const [first] = found
+      if (first !== undefined) {
+        problems = [
+          ...problems,
+          {
+            path: ".napkid/config.yaml",
+            code: "config-invalid",
+            message: `Another program changed the configuration into something napkid cannot use. ${first.message}`,
+          },
+        ]
+      }
+      for (const listener of problemListeners) {
+        listener()
+      }
+      stateChanged()
+    },
+    config: () => {
+      if (config === null) {
+        throw new Error("No workspace is open.")
+      }
+      return config
+    },
+    emitProgress: tellProgress,
+    makeWait: (next, finish = () => undefined) => {
+      pending = next
+      finishPending = finish
+      stateChanged()
+    },
+    keepBlocked: (reason) => {
+      stillBlocked = reason
+    },
     closeGuardArmed: () => closeGuard,
     listenerCount: () => themeListeners.size,
     api: {
@@ -937,6 +1220,21 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
             return ok(stateChanged())
           }),
         refresh: () => answer("refresh", () => (config === null ? closed() : ok(null))),
+        retryPending: () =>
+          answer("retryPending", () => {
+            if (config === null) {
+              return closed()
+            }
+            if (pending !== null && stillBlocked !== null) {
+              return err("OPERATION_PENDING", `Still blocked: ${stillBlocked}.`)
+            }
+            if (pending !== null) {
+              pending = null
+              finishPending()
+              stateChanged()
+            }
+            return ok(null)
+          }),
         getProblems: () => answer("getProblems", () => (config === null ? closed() : ok(problems))),
         chooseStatus: (request) =>
           answer("chooseStatus", () => {
@@ -954,6 +1252,12 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
         onStopped: subscribe(stoppedListeners),
         onProblemsChanged: subscribe(problemListeners),
         onOpenRecentRequested: subscribe(openRecentListeners),
+        getConfigUsage: () => answer("getConfigUsage", () => (config === null ? closed() : ok(configUsage()))),
+        updateConfig: (request) => {
+          settingsRequests.push({ call: "updateConfig", request })
+          return answer("updateConfig", () => applyConfig(request.config, request))
+        },
+        onBulkProgress: subscribe(progressListeners),
       },
       issues: {
         listActive: () => answer("listActive", () => (config === null ? closed() : ok(sorted()))),
@@ -1168,6 +1472,63 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
           })
         },
         onChanged: subscribe(lifecycleListeners),
+      },
+      configHistory: {
+        list: () =>
+          answer("listConfigRevisions", () =>
+            config === null
+              ? closed()
+              : ok(configHistory.map(({ text: _text, config: _config, ...revision }) => revision)),
+          ),
+        get: (request) =>
+          answer("getConfigRevision", (): IpcResult<ConfigRevision> => {
+            const found = configHistory.find((entry) => entry.revision === request.revision)
+            return found === undefined
+              ? err("VALIDATION_ERROR", `The configuration has no version ${request.revision}.`)
+              : ok(found)
+          }),
+        restore: (request) => {
+          settingsRequests.push({ call: "restoreConfig", request })
+          return answer("restoreConfig", (): IpcResult<BulkChangeResult> => {
+            const found = configHistory.find((entry) => entry.revision === request.revision)
+            if (found === undefined || found.config === null) {
+              return err("VALIDATION_ERROR", `The configuration has no version ${request.revision}.`)
+            }
+            const ids = new Set(found.config.statuses.options.map((option) => option.id))
+            const lacking = [...new Set(carried().map((entry) => entry.status))].filter((id) => !ids.has(id))
+            if (lacking.length > 0) {
+              return err(
+                "VALIDATION_ERROR",
+                `Version ${request.revision} cannot be restored: issues carry the status "${lacking.join('", "')}", which it does not have. Nothing was changed.`,
+                { reason: "incompatible", statuses: lacking, priorities: [] },
+              )
+            }
+            return applyConfig(structuredClone(found.config), {
+              ...request,
+              statusReplacements: {},
+              priorityReplacements: {},
+            })
+          })
+        },
+      },
+      tags: {
+        list: () => answer("listTags", () => (config === null ? closed() : ok(knownTags()))),
+        rename: (request) => {
+          settingsRequests.push({ call: "renameTag", request })
+          return answer("renameTag", (): IpcResult<BulkChangeResult> => {
+            if (knownTags().some((tag) => tag.tag === request.to.trim())) {
+              return err(
+                "VALIDATION_ERROR",
+                `The tag "${request.to.trim()}" is in use already. To put the two together, merge them.`,
+              )
+            }
+            return replaceTags([request.from], request.to.trim(), request.unsaved)
+          })
+        },
+        merge: (request) => {
+          settingsRequests.push({ call: "mergeTags", request })
+          return answer("mergeTags", () => replaceTags(request.from, request.into.trim(), request.unsaved))
+        },
       },
       recovery: {
         listDrafts: () =>

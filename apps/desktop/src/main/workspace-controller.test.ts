@@ -1,7 +1,12 @@
 import type { IssuesChangedEvent, WorkspaceState, WorkspaceStoppedEvent } from "@napkid/contracts"
 import { CoreError, createNodeEnvironment, type FileSystem } from "@napkid/core"
-import { createMemoryFileSystem, type MemoryFileSystem } from "@napkid/core/testing"
-import { describe, expect, it } from "vitest"
+import {
+  createFaultFileSystem,
+  createMemoryFileSystem,
+  type FaultPlan,
+  type MemoryFileSystem,
+} from "@napkid/core/testing"
+import { describe, expect, it, vi } from "vitest"
 import type { RecentEntry } from "./preferences-store"
 import { createWorkspaceController } from "./workspace-controller"
 
@@ -32,6 +37,8 @@ function harness() {
     folders.set(path, existing)
     return existing
   }
+  /** What goes wrong in a folder, by its path: for example a file that another program holds. */
+  const faults = new Map<string, FaultPlan>()
   const controller = createWorkspaceController({
     environment,
     preferences: {
@@ -44,7 +51,8 @@ function harness() {
       if (path.includes("missing")) {
         throw new CoreError("WORKSPACE_NOT_FOUND", "The folder does not exist or cannot be reached.")
       }
-      return folder(path)
+      const plan = faults.get(path)
+      return plan === undefined ? folder(path) : createFaultFileSystem(folder(path), plan)
     },
     chooseFolder: async () => next,
     chooseFiles: async () => picked,
@@ -66,6 +74,7 @@ function harness() {
     onProblemsChanged: () => events.push("problems"),
     onAttachmentsChanged: (event) => events.push(`attachments:${event.id}`),
     onLifecycleChanged: (event) => events.push(`lifecycle:${event.location}`),
+    onBulkProgress: (event) => events.push(`progress:${event.done}/${event.total}`),
     onStopped: (event) => stopped.push(event),
   })
   return {
@@ -86,6 +95,10 @@ function harness() {
       confirmLarge = answer
     },
     recent: () => recent,
+    /** Makes the folder at a path fail the way the plan says, from the next time it is opened. */
+    failIn(path: string, plan: FaultPlan) {
+      faults.set(path, plan)
+    },
     /** Picks a folder the way the dialog would, and returns the token for it. */
     async choose(path: string | null) {
       next = path
@@ -516,6 +529,147 @@ describe("workspace controller", () => {
     expect(controller.listActive()).toMatchObject({ ok: true, data: [{ id: 1 }] })
   })
 
+  it("saves a configuration, and tells the window, the title, and the recent list what the workspace is now (spec 7.7)", async () => {
+    const h = harness()
+    const { controller } = h
+    const created = data(
+      await controller.create({ token: (await h.choose(path("w", "alpha")))?.token ?? "", name: "Alpha" }),
+    )
+    const version = created.workspace?.configVersion ?? ""
+    expect(version).toMatch(/^sha256:[0-9a-f]{64}$/)
+    expect(created.workspace?.configIssues).toEqual([])
+    const config = structuredClone(created.workspace?.config)
+    if (config === undefined) {
+      throw new Error("No configuration")
+    }
+    config.workspace.name = "Renamed"
+    h.states.length = 0
+
+    const request = { config, seen: version, statusReplacements: {}, priorityReplacements: {}, unsaved: [] }
+    expect(data(await controller.updateConfig(request))).toEqual({ rewritten: 0 })
+    await vi.waitFor(() => expect(h.states).toHaveLength(1))
+
+    expect(h.states[0]?.workspace).toMatchObject({ config: { workspace: { name: "Renamed" } }, configIssues: [] })
+    expect(h.states[0]?.workspace?.configVersion).not.toBe(version)
+    expect(h.states[0]?.recent.map((entry) => entry.name)).toEqual(["Renamed"])
+    expect(h.recent().map((entry) => entry.name)).toEqual(["Renamed"])
+    expect(JSON.stringify(h.states[0])).not.toContain(path("w"))
+    // The same request again was made from a version that is gone.
+    expect(await controller.updateConfig(request)).toMatchObject({ ok: false, error: { code: "CONFIG_CONFLICT" } })
+    expect(data(await controller.listConfigRevisions()).map((entry) => [entry.revision, entry.current])).toEqual([
+      [1, false],
+      [2, true],
+    ])
+    expect(data(await controller.getConfigRevision({ revision: 1 })).config?.workspace.name).toBe("Alpha")
+    const seen = controller.state().workspace?.configVersion ?? ""
+    expect(data(await controller.restoreConfigRevision({ revision: 1, seen, unsaved: [] }))).toEqual({ rewritten: 0 })
+    await vi.waitFor(() => expect(h.recent().map((entry) => entry.name)).toEqual(["Alpha"]))
+  })
+
+  it("rewrites issues for a deleted status and for a renamed tag, and says how far it is (spec 7.6, 7.7)", async () => {
+    const { controller, choose, events, folder } = harness()
+    const created = data(
+      await controller.create({ token: (await choose(path("w", "alpha")))?.token ?? "", name: "Alpha" }),
+    )
+    data(await controller.createIssue({ title: "One", status: "todo", tags: ["a"] }))
+    data(await controller.createIssue({ title: "Two", status: "todo", tags: ["a"] }))
+    data(await controller.archiveIssue(2))
+    expect(data(await controller.getConfigUsage()).statuses).toEqual({ todo: { active: 1, archived: 1 } })
+    expect(data(await controller.listTags())).toEqual([{ tag: "a", active: 1, archived: 1 }])
+    const config = structuredClone(created.workspace?.config)
+    if (config === undefined) {
+      throw new Error("No configuration")
+    }
+    config.statuses.options = config.statuses.options.filter((option) => option.id !== "todo")
+    const request = {
+      config,
+      seen: created.workspace?.configVersion ?? "",
+      statusReplacements: {},
+      priorityReplacements: {},
+      unsaved: [],
+    }
+    events.length = 0
+
+    // What the change needs is asked for, and nothing has happened yet.
+    expect(await controller.updateConfig(request)).toMatchObject({
+      ok: false,
+      error: { code: "VALIDATION_ERROR", details: { reason: "replacement-needed", statuses: ["todo"] } },
+    })
+    expect(events).toEqual([])
+    expect(data(await controller.updateConfig({ ...request, statusReplacements: { todo: "backlog" } }))).toEqual({
+      rewritten: 2,
+    })
+    const progress = events.filter((event) => event.startsWith("progress:"))
+    expect(progress.length).toBeGreaterThan(1)
+    expect(progress.at(-1)?.split(":")[1]?.split("/")[0]).toBe(progress.at(-1)?.split("/")[1])
+    expect(events.filter((event) => !event.startsWith("progress:"))).toEqual(["changed:1", "lifecycle:archive"])
+    expect(data(controller.listActive()).map((issue) => issue.status)).toEqual(["backlog"])
+
+    events.length = 0
+    expect(data(await controller.renameTag({ from: "a", to: "area", unsaved: [] }))).toEqual({ rewritten: 2 })
+    expect(events.filter((event) => !event.startsWith("progress:"))).toEqual(["changed:1", "lifecycle:archive"])
+    expect(data(await controller.mergeTags({ from: ["area"], into: "zone", unsaved: [] }))).toEqual({ rewritten: 2 })
+    expect(data(await controller.listTags()).map((entry) => entry.tag)).toEqual(["zone"])
+    const archived = decoder.decode(await folder(path("w", "alpha")).readFile(".napkid/archive/000002.md"))
+    expect(archived).toContain("status: backlog")
+    expect(archived).toContain("  - zone\n")
+  })
+
+  it("answers the configuration, history, and tag calls without a workspace like every other call", async () => {
+    const { controller } = harness()
+    const seen = `sha256:${"a".repeat(64)}`
+    const answers = [
+      await controller.getConfigUsage(),
+      await controller.listConfigRevisions(),
+      await controller.getConfigRevision({ revision: 1 }),
+      await controller.restoreConfigRevision({ revision: 1, seen, unsaved: [] }),
+      await controller.listTags(),
+      await controller.renameTag({ from: "a", to: "b", unsaved: [] }),
+      await controller.mergeTags({ from: ["a"], into: "b", unsaved: [] }),
+    ]
+    for (const answer of answers) {
+      expect(answer).toMatchObject({ ok: false, error: { code: "WORKSPACE_NOT_FOUND" } })
+    }
+  })
+
+  it("says in the state of the workspace that a change waits for a file, and finishes it on request (spec 10.4)", async () => {
+    const h = harness()
+    const where = path("w", "alpha")
+    // Another program holds the file of the first issue for the first two tries to write it.
+    h.failIn(where, { failures: [{ operation: "rename", path: "000001.md", reason: "busy", times: 2 }] })
+    data(await h.controller.create({ token: (await h.choose(where))?.token ?? "", name: "Alpha" }))
+    expect(h.controller.state().workspace?.pending).toBeNull()
+    h.states.length = 0
+
+    expect(await h.controller.createIssue({ title: "First" })).toMatchObject({
+      ok: false,
+      error: { code: "OPERATION_PENDING" },
+    })
+    // The window is told, with what waits, for which file, and why. No ID of a journal, and no path of the folder.
+    expect(h.states).toHaveLength(1)
+    expect(h.states[0]?.workspace?.pending).toEqual({
+      operation: "Create issue 1",
+      path: "000001.md",
+      message: "In use by another program: 000001.md",
+    })
+    expect(JSON.stringify(h.states[0])).not.toContain(path("w"))
+    expect(data(h.controller.listActive())).toEqual([])
+
+    // Still held: the change keeps waiting, and nothing new is said about the workspace.
+    expect(await h.controller.retryPending()).toMatchObject({ ok: false, error: { code: "OPERATION_PENDING" } })
+    expect(h.states).toHaveLength(1)
+    expect(h.controller.state().workspace?.pending).not.toBeNull()
+
+    expect(data(await h.controller.retryPending())).toBeNull()
+    expect(h.states.at(-1)?.workspace?.pending).toBeNull()
+    expect(data(h.controller.listActive()).map((issue) => issue.title)).toEqual(["First"])
+    expect(h.events).toEqual(["added:1"])
+    // With nothing waiting, trying again is answered at once and changes nothing.
+    expect(data(await h.controller.retryPending())).toBeNull()
+    data(await h.controller.close())
+    expect(await h.controller.retryPending()).toMatchObject({ ok: false, error: { code: "WORKSPACE_NOT_FOUND" } })
+  })
+
   it("answers the lifecycle calls without a workspace like every other call", async () => {
     const { controller } = harness()
     const answers = [
@@ -568,6 +722,7 @@ describe("workspace controller", () => {
       onProblemsChanged: () => undefined,
       onAttachmentsChanged: () => undefined,
       onLifecycleChanged: () => undefined,
+      onBulkProgress: () => undefined,
       onStopped: () => undefined,
     })
     const choice = data(await controller.chooseFolder())

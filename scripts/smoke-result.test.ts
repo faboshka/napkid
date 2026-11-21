@@ -8,7 +8,17 @@ function passing() {
     completed: true,
     probe: {
       info: { ok: true, data: { name: "napkid", version: "1.2.3", platform: "win32" } },
-      apiKeys: ["app", "workspace", "issues", "attachments", "history", "lifecycle", "recovery"],
+      apiKeys: [
+        "app",
+        "workspace",
+        "issues",
+        "attachments",
+        "history",
+        "lifecycle",
+        "configHistory",
+        "tags",
+        "recovery",
+      ],
       nodeGlobals: [] as string[],
       heading: "napkid" as string | null,
     },
@@ -54,7 +64,7 @@ describe("findSmokeProblems", () => {
     expect(findSmokeProblems(wider, expected)).toHaveLength(1)
     const narrower = { ...passing(), probe: { ...passing().probe, apiKeys: ["app"] } }
     expect(findSmokeProblems(narrower, expected)).toEqual([
-      'The preload API exposes ["app"], expected ["app","workspace","issues","attachments","history","lifecycle","recovery"].',
+      'The preload API exposes ["app"], expected ["app","workspace","issues","attachments","history","lifecycle","configHistory","tags","recovery"].',
     ])
   })
 

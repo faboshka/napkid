@@ -2,6 +2,11 @@ import {
   type ArchiveCompletedRequest,
   type ArchiveCompletedResult,
   type Attachment,
+  type BulkChangeResult,
+  type ConfigIssue,
+  type ConfigRevision,
+  type ConfigRevisionInfo,
+  type ConfigUsage,
   type CreateIssueInput,
   CreateIssueInputSchema,
   type DiscardDraftRequest,
@@ -16,9 +21,12 @@ import {
   type IssueDetail,
   type IssueSummary,
   isValidTitle,
+  type MergeTagsRequest,
   type MoveTarget,
   MoveTargetSchema,
   ok,
+  type RenameTagRequest,
+  type RestoreConfigRequest,
   type RestoreRevisionRequest,
   RestoreRevisionRequestSchema,
   type ReturnIssueRequest,
@@ -30,8 +38,10 @@ import {
   type StoredIssueDetail,
   type StoredIssueRequest,
   type StoredLocation,
+  type TagInfo,
   type TrashIssueRequest,
   type TrashUsage,
+  type UpdateConfigRequest,
   type WorkspaceConfig,
   type WorkspaceProblem,
 } from "@napkid/contracts"
@@ -71,6 +81,7 @@ import {
   TransactionConflict,
 } from "../persistence/transaction"
 import { attachmentNames, attachmentNamesIn, takenAttachmentNames, withAttachmentWarning } from "./attachments"
+import { createConfiguration } from "./configuration"
 import { readDrafts, removeDraft, writeDraft } from "./drafts"
 import type { Environment } from "./environment"
 import type { WorkspaceEvent } from "./events"
@@ -100,10 +111,18 @@ export type { WorkspaceEvent } from "./events"
  */
 export interface WorkspaceSession {
   readonly workspaceId: string
+  /** The configuration in effect. It changes when it is saved, and when another program changes the file. */
   config(): WorkspaceConfig
+  /** The version of `config.yaml` that the configuration in effect was read from. */
+  configVersion(): string
+  /**
+   * What is wrong with `config.yaml` as another program left it (spec 7.10). While there is something,
+   * the last valid configuration stays in effect and cannot be changed here.
+   */
+  configIssues(): ConfigIssue[]
   /** The active issues, column by column in board order. From memory; reads nothing (INV-3). */
   listActive(): IssueSummary[]
-  /** The files in the root that cannot be managed (spec 6.8). */
+  /** The files in the root that cannot be managed (spec 6.8), and `config.yaml` while it cannot be used. */
   problems(): WorkspaceProblem[]
   getIssue(id: number): Promise<IpcResult<IssueDetail>>
   createIssue(input: CreateIssueInput): Promise<IpcResult<IssueDetail>>
@@ -168,6 +187,22 @@ export interface WorkspaceSession {
    * emergency draft on disk, stay on the board.
    */
   archiveCompleted(request: ArchiveCompletedRequest): Promise<IpcResult<ArchiveCompletedResult>>
+  /** How often each status and priority is carried by an active or archived issue (spec 7.7). */
+  configUsage(): Promise<IpcResult<ConfigUsage>>
+  /**
+   * Saves a configuration (spec 7.7). The issue files that the change concerns, `config.yaml`, and the
+   * snapshot of it are one transaction. Trashed issues are never touched.
+   */
+  updateConfig(request: UpdateConfigRequest): Promise<IpcResult<BulkChangeResult>>
+  /** The versions of the configuration, oldest first (spec 7.8). */
+  listConfigRevisions(): Promise<IpcResult<ConfigRevisionInfo[]>>
+  getConfigRevision(revision: number): Promise<IpcResult<ConfigRevision>>
+  /** Makes a version the configuration again, when every issue can live with it (spec 7.8). */
+  restoreConfigRevision(request: RestoreConfigRequest): Promise<IpcResult<BulkChangeResult>>
+  /** The tags of the active and the archived issues (spec 7.6). */
+  listTags(): Promise<IpcResult<TagInfo[]>>
+  renameTag(request: RenameTagRequest): Promise<IpcResult<BulkChangeResult>>
+  mergeTags(request: MergeTagsRequest): Promise<IpcResult<BulkChangeResult>>
   /** Keeps unsaved text against a crash. Changes no issue file and creates no revision. */
   saveDraft(request: SaveDraftRequest): Promise<IpcResult<null>>
   discardDraft(request: DiscardDraftRequest): Promise<IpcResult<null>>
@@ -184,6 +219,8 @@ export interface SessionParts {
   readonly environment: Environment
   readonly lock: WorkspaceLock
   readonly config: WorkspaceConfig
+  /** The hash of the bytes of `config.yaml` that `config` was read from. */
+  readonly configVersion: string
   readonly state: WorkspaceState
   readonly issues: readonly IndexedIssue[]
   readonly problems: readonly WorkspaceProblem[]
@@ -217,6 +254,14 @@ function sameValue(a: string | readonly string[] | null, b: string | readonly st
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
+/**
+ * Why a step of a committed change could not run, naming the file the step is about. The call that
+ * failed may have named another path, such as the prepared copy that was to be moved into place.
+ */
+function blockedBy(error: FileSystemError, path: string): string {
+  return new FileSystemError(error.reason, path).message
+}
+
 /** Turns whatever an operation threw into the failure envelope. Unknown errors keep their details out of it. */
 export function failure(error: unknown, log: Environment["log"]): IpcResult<never> {
   const known = error instanceof FileSystemError ? toCoreError(error) : error
@@ -227,8 +272,15 @@ export function failure(error: unknown, log: Environment["log"]): IpcResult<neve
   return err("INTERNAL_ERROR", "Something went wrong inside napkid. Nothing was changed by this operation.")
 }
 
-export function createSession(parts: SessionParts): WorkspaceSession {
-  const { fs, environment, lock, config } = parts
+/**
+ * `started` settles when the session has done what it does on its own right after opening. Nothing
+ * else runs before that, and it never rejects.
+ */
+export function createSession(parts: SessionParts): { session: WorkspaceSession; started: Promise<unknown> } {
+  const { fs, environment, lock } = parts
+  let config = parts.config
+  let configVersion = parts.configVersion
+  let configIssues: readonly ConfigIssue[] = []
   const index = new Map<number, IndexedIssue>(parts.issues.map((issue) => [issue.summary.id, issue]))
   let problems = [...parts.problems]
   let nextId = parts.state.nextId
@@ -288,7 +340,7 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     if (pending !== null) {
       throw new CoreError(
         "OPERATION_PENDING",
-        `An earlier change is still waiting for "${pending.transaction.path}". Retry it first.`,
+        `An earlier change is still waiting for "${pending.transaction.path}". Try that one again first.`,
         { details: pending.transaction },
       )
     }
@@ -414,14 +466,29 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     }
   }
 
-  async function commit(operation: string, steps: PlannedStep[], ids: readonly number[]): Promise<void> {
+  async function commit(
+    operation: string,
+    steps: PlannedStep[],
+    ids: readonly number[],
+    options: { readonly progress?: boolean } = {},
+  ): Promise<void> {
     let outcome: Awaited<ReturnType<typeof runTransaction>>
+    // One event for every hundredth of the way is enough for a progress bar.
+    let reported = -1
+    const onProgress = (done: number, total: number): void => {
+      const hundredths = total === 0 ? 100 : Math.floor((done * 100) / total)
+      if (hundredths !== reported) {
+        reported = hundredths
+        emit({ type: "bulk-progress", done, total })
+      }
+    }
     try {
       outcome = await runTransaction(
         {
           fs,
           id: environment.randomId(),
           now: environment.now(),
+          ...(options.progress === true ? { onProgress } : {}),
           beforeCommit: async () => {
             try {
               await lock.verify()
@@ -453,7 +520,7 @@ export function createSession(parts: SessionParts): WorkspaceSession {
       operation,
       reason: outcome.status === "blocked" ? "blocked" : "unexpected-state",
       path: outcome.path,
-      message: outcome.status === "blocked" ? outcome.error.message : outcome.reason,
+      message: outcome.status === "blocked" ? blockedBy(outcome.error, outcome.path) : outcome.reason,
       paths: steps.map((step) => (step.op === "put" ? step.target : step.op === "move" ? step.to : step.path)),
       preservedIn: `${WORKSPACE_PATHS.transactions}/${outcome.journal.id}`,
     }
@@ -466,9 +533,10 @@ export function createSession(parts: SessionParts): WorkspaceSession {
         )
       const stored = (["archive", "trash"] as const).filter((location) => touches(WORKSPACE_PATHS[location]))
       pending = { transaction, journal: outcome.journal, ids, stored }
+      emit({ type: "pending-changed" })
       throw new CoreError(
         "OPERATION_PENDING",
-        `The change is recorded but could not be completed: ${outcome.error.message}. Retry when the file is free.`,
+        `The change is recorded but could not be completed: ${blockedBy(outcome.error, outcome.path)}. Try again when the file is free.`,
         { details: transaction },
       )
     }
@@ -489,7 +557,8 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     next: Uint8Array,
     events: readonly RevisionEvent[],
     source: RevisionSource,
-    relocation?: Relocation,
+    /** Where the file goes when it moves, or where it is when that is not among the active issues. */
+    where?: Relocation | { readonly path: string },
   ): Promise<PlannedStep[]> {
     const steps: PlannedStep[] = []
     const head = await readHead(fs, id)
@@ -509,9 +578,11 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     }
     // The issue file comes before its revision: it is the path other programs may touch, so a surprise
     // there stops the transaction before anything about it is added to the history.
-    if (relocation === undefined || current === null) {
-      steps.push({ op: "put", target: issuePath(id), data: next, before: current?.version ?? null })
+    if (where === undefined || "path" in where || current === null) {
+      const target = where !== undefined && "path" in where ? where.path : issuePath(id)
+      steps.push({ op: "put", target, data: next, before: current?.version ?? null })
     } else {
+      const relocation = where
       // The new file is in place before the old one goes, so the issue is never without a file. A
       // step of a journal must not undo an earlier one, which rules out moving the file and then
       // writing over it: applied a second time after a crash, the move would not know its result.
@@ -1045,8 +1116,12 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     return remember(rendered.document, now)
   }
 
-  async function reconcile(): Promise<null> {
-    const scan = await scanActiveIssues(fs, config, environment.now(), index)
+  /**
+   * Compares the root with the index. A file whose size and time are those of `known` is not read
+   * again; with nothing known, every file is read and judged anew.
+   */
+  async function look(known: ReadonlyMap<number, IndexedIssue>): Promise<void> {
+    const scan = await scanActiveIssues(fs, config, environment.now(), known)
     const seen = new Set<number>()
     for (const entry of scan.issues) {
       const { id, version } = entry.summary
@@ -1074,6 +1149,16 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     }
     // A file that another program created takes its ID out of circulation (spec 6.7).
     nextId = Math.max(nextId, scan.highestId + 1)
+  }
+
+  /** Brings the configuration and the index in line with the disk (spec 7.10, 11.3). */
+  async function reconcile(): Promise<null> {
+    const file = await configuration.lookAtFile()
+    // Another configuration judges every issue differently, also the ones whose files did not change.
+    await look(file.rescan ? new Map() : index)
+    if (file.announce) {
+      emit({ type: "config-changed" })
+    }
     return null
   }
 
@@ -1222,7 +1307,14 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     }
     const outcome = await applyJournal(fs, pending.journal)
     if (outcome.status === "blocked") {
-      throw new CoreError("OPERATION_PENDING", `Still blocked: ${outcome.error.message}.`, {
+      // The steps before this one are through, so it may be another file that is in the way now.
+      const { transaction } = pending
+      const message = blockedBy(outcome.error, outcome.path)
+      if (transaction.path !== outcome.path || transaction.message !== message) {
+        pending = { ...pending, transaction: { ...transaction, path: outcome.path, message } }
+        emit({ type: "pending-changed" })
+      }
+      throw new CoreError("OPERATION_PENDING", `Still blocked: ${message}.`, {
         details: pending.transaction,
       })
     }
@@ -1246,6 +1338,8 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     await finishTransaction(fs, pending.journal.id)
     const { ids, stored } = pending
     pending = null
+    // The change that waited may have been one to the configuration.
+    const file = await configuration.lookAtFile()
     for (const id of ids) {
       // An issue that the change took off the board is not found, and leaves the index right here.
       const loaded = await load(id).catch(() => null)
@@ -1256,16 +1350,73 @@ export function createSession(parts: SessionParts): WorkspaceSession {
         attachmentCache.delete(id)
       }
     }
+    if (file.rescan) {
+      await look(new Map())
+    }
     for (const location of stored) {
       emit({ type: "stored-changed", location })
     }
+    if (file.announce) {
+      emit({ type: "config-changed" })
+    }
+    emit({ type: "pending-changed" })
     return null
   }
+
+  const configuration = createConfiguration({
+    fs,
+    environment,
+    config: () => config,
+    version: () => configVersion,
+    blocked: () => configIssues,
+    adopt(next, version) {
+      const wasRefused = configIssues.length > 0
+      config = next
+      configVersion = version
+      configIssues = []
+      if (wasRefused) {
+        emit({ type: "problems-changed" })
+      }
+    },
+    reject(issues) {
+      if (JSON.stringify(issues) !== JSON.stringify(configIssues)) {
+        configIssues = issues
+        emit({ type: "problems-changed" })
+      }
+    },
+    assertWritable,
+    isWritable: () => stopped === null && pending === null,
+    async reconcile() {
+      await reconcile()
+    },
+    rescan: () => look(new Map()),
+    load: (id) => load(id),
+    activeIssues: summaries,
+    problems: () => problems,
+    columnOf,
+    completed,
+    edited,
+    issueSteps: (id, current, next, events, path) =>
+      issueSteps(
+        id,
+        { bytes: current.document.bytes, version: current.document.version, mtimeMs: current.mtimeMs },
+        next,
+        events,
+        "migration",
+        { path },
+      ),
+    commit,
+    remember(document) {
+      forgetProblems(issuePath(document.fields.id))
+      remember(document, environment.now())
+    },
+    emit,
+  })
 
   const lifecycle = createLifecycle({
     fs,
     environment,
-    config,
+    config: () => config,
     assertWritable,
     isWritable: () => stopped === null && pending === null,
     load: (id) => load(id),
@@ -1317,33 +1468,48 @@ export function createSession(parts: SessionParts): WorkspaceSession {
 
   // Our own writes are reported here too. The look that follows finds the content the index already
   // has and says nothing (spec 11.4). Changes below `.napkid/` and to unrelated files are not followed.
-  const unwatch = fs.watchRoot?.((name) => {
-    if (closed || stopped !== null || (name !== null && parseIssueFileName(name).kind === "not-a-candidate")) {
-      return
-    }
+  function lookSoon(): void {
     cancelReconcile?.()
     cancelReconcile = environment.after(WATCH_DEBOUNCE_MS, () => {
       cancelReconcile = null
       void enqueue(reconcile)
     })
+  }
+  const unwatchRoot = fs.watchDirectory?.("", (name) => {
+    if (!closed && stopped === null && (name === null || parseIssueFileName(name).kind !== "not-a-candidate")) {
+      lookSoon()
+    }
+  })
+  // Of everything below `.napkid/`, only the configuration is another program's to change (spec 11.2).
+  const configName = WORKSPACE_PATHS.config.slice(WORKSPACE_PATHS.internal.length + 1)
+  const unwatchConfig = fs.watchDirectory?.(WORKSPACE_PATHS.internal, (name) => {
+    if (!closed && stopped === null && (name === null || name === configName)) {
+      lookSoon()
+    }
   })
 
   function stopWatching(): void {
-    unwatch?.()
+    unwatchRoot?.()
+    unwatchConfig?.()
     cancelReconcile?.()
     cancelReconcile = null
   }
 
-  return {
+  // The first thing in the queue, so that whatever is asked of the session comes after it.
+  const started = enqueue(configuration.start)
+
+  const session: WorkspaceSession = {
     workspaceId: parts.state.workspaceId,
     config: () => config,
+    configVersion: () => configVersion,
+    configIssues: () => [...configIssues],
     listActive() {
       const order = new Map(config.statuses.options.map((option, position) => [option.id, position]))
       return withDuplicateRanks(summaries()).sort(
         (a, b) => (order.get(a.status) ?? 0) - (order.get(b.status) ?? 0) || compareIssues(a, b),
       )
     },
-    problems: () => [...problems],
+    problems: () => [...problems, ...configuration.problems()],
     getIssue: (id) =>
       enqueue(async () => {
         const { document, mtimeMs } = await load(id)
@@ -1377,6 +1543,14 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     getStored: (request) => enqueue(() => lifecycle.get(request)),
     trashUsage: () => enqueue(lifecycle.usage),
     archiveCompleted: (request) => enqueue(() => lifecycle.archiveCompleted(request)),
+    configUsage: () => enqueue(configuration.usage),
+    updateConfig: (request) => enqueue(() => configuration.update(request)),
+    listConfigRevisions: () => enqueue(configuration.listRevisions),
+    getConfigRevision: (revision) => enqueue(() => configuration.getRevision(revision)),
+    restoreConfigRevision: (request) => enqueue(() => configuration.restore(request)),
+    listTags: () => enqueue(configuration.listTags),
+    renameTag: (request) => enqueue(() => configuration.renameTag(request)),
+    mergeTags: (request) => enqueue(() => configuration.mergeTags(request)),
     listDrafts: () => enqueue(drafts),
     saveDraft: (request) => enqueue(() => saveDraft(request)),
     discardDraft: (request) => enqueue(() => discardDraft(request)),
@@ -1401,4 +1575,5 @@ export function createSession(parts: SessionParts): WorkspaceSession {
       })
     },
   }
+  return { session, started }
 }

@@ -8,6 +8,7 @@ export const WORKSPACE_PATHS = {
   lock: ".napkid/lock",
   gitignore: ".napkid/.gitignore",
   history: ".napkid/history",
+  configHistory: ".napkid/config-history",
   archive: ".napkid/archive",
   trash: ".napkid/trash",
   recovery: ".napkid/recovery",

@@ -1,6 +1,7 @@
 import type { IssueDetail, WorkspaceConfig } from "@napkid/contracts"
 import { TriangleAlert, X } from "lucide-react"
 import { type KeyboardEvent, useId, useRef, useState } from "react"
+import { caseTwin } from "@/features/settings/model"
 import { useIssues, useWorkspace } from "@/app/stores"
 import { Input, Select } from "@/components/ui/input"
 
@@ -99,9 +100,10 @@ function TagsField({ id, detail, disabled }: Omit<FieldProps, "config">) {
   const known = useWorkspace((state) => state.issues)
   const [text, setText] = useState("")
   const listId = useId()
-  const suggestions = [...new Set(known.flatMap((issue) => issue.tags))]
-    .filter((tag) => !detail.tags.includes(tag))
-    .sort((a, b) => a.localeCompare(b))
+  const all = [...new Set(known.flatMap((issue) => issue.tags))]
+  const suggestions = all.filter((tag) => !detail.tags.includes(tag)).sort((a, b) => a.localeCompare(b))
+  // Tags are told apart by case. One that differs from an existing tag only by case is allowed and pointed out (spec 7.6).
+  const twin = text.trim() === "" ? null : caseTwin(text, all)
 
   async function add() {
     const tag = text.trim()
@@ -161,6 +163,11 @@ function TagsField({ id, detail, disabled }: Omit<FieldProps, "config">) {
           <option key={tag} value={tag} />
         ))}
       </datalist>
+      {twin !== null && (
+        <p className="text-xs text-muted-foreground">
+          The tag &quot;{twin}&quot; differs from this one only by case. The two would be two tags.
+        </p>
+      )}
     </div>
   )
 }

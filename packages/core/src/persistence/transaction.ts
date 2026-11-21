@@ -79,6 +79,8 @@ export interface TransactionContext {
   readonly now: number
   /** Runs right before the commit point; a throw aborts the transaction with nothing changed. */
   readonly beforeCommit?: () => Promise<void>
+  /** Told after every file that is prepared and after every step that is applied: so many of so many. */
+  readonly onProgress?: (done: number, total: number) => void
 }
 
 /** A target is not in the state the operation was based on. Nothing was changed (INV-1). */
@@ -183,13 +185,14 @@ function stepPath(step: JournalStep): string {
 }
 
 /** Applies the steps of a journal in order and stops at the first one that cannot run. */
-export async function applyJournal(fs: FileSystem, journal: Journal): Promise<ApplyOutcome> {
+export async function applyJournal(fs: FileSystem, journal: Journal, onApplied?: () => void): Promise<ApplyOutcome> {
   for (const step of journal.steps) {
     try {
       const outcome = await applyStep(fs, step)
       if (outcome.status !== "applied") {
         return outcome
       }
+      onApplied?.()
     } catch (error) {
       if (error instanceof FileSystemError) {
         return { status: "blocked", path: stepPath(step), error }
@@ -219,6 +222,12 @@ export async function runTransaction(context: TransactionContext, plan: Transact
   const { fs, id } = context
   const staging = stagingDirectory(id)
   const steps: JournalStep[] = []
+  const total = plan.steps.length + plan.steps.filter((step) => step.op === "put").length
+  let done = 0
+  const advance = (): void => {
+    done += 1
+    context.onProgress?.(done, total)
+  }
   try {
     await fs.makeDir(staging)
     let index = 0
@@ -230,6 +239,7 @@ export async function runTransaction(context: TransactionContext, plan: Transact
       const staged = joinPath(staging, String(index).padStart(4, "0"))
       index += 1
       await fs.createExclusive(staged, step.data)
+      advance()
       steps.push({ op: "put", staged, target: step.target, before: step.before, after: contentHash(step.data) })
     }
     for (const step of steps) {
@@ -266,7 +276,7 @@ export async function runTransaction(context: TransactionContext, plan: Transact
     throw error
   }
 
-  const outcome = await applyJournal(fs, journal)
+  const outcome = await applyJournal(fs, journal, advance)
   if (outcome.status === "applied") {
     await finishTransaction(fs, id)
   }

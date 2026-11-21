@@ -21,6 +21,9 @@ workspace/
     history/000001/            revisions of issue 1
       000001.md                  snapshot
       000001.json                metadata
+    config-history/            versions of the configuration
+      000001.yaml                snapshot
+      000001.json                metadata
     archive/                   archived issues
       000042.md
       attachments/000042/        its attachments
@@ -221,7 +224,54 @@ have any name the file system allows.
 
 See [spec 7.1](spec.md#71-configyaml) for the full example and [7.2](spec.md#72-validation) for the
 rules. `schema_version` is 1. A workspace with a higher number is not opened by this version, and
-nothing in it is changed. Unknown keys are kept in the file.
+nothing in it is changed.
+
+napkid changes the file in place. What it does not change stays byte for byte: comments, keys it
+does not know, the order of keys, quoting, spacing, line endings, a byte-order mark.
+
+- A value is replaced where it stands; a comment behind it stays.
+- An option of `statuses.options` or `priorities.options` keeps its text wherever it ends up in the
+  list. In a list written as lines, the comment lines and blank lines directly above an option
+  belong to it: they move with it, and they are removed with it.
+- A new option is written like the first one of its list: on one line in braces, or on lines of
+  its own. A list on one line stays on one line. An emptied list is written as `[]`.
+- Names are written plain when they are plain ASCII words and no YAML keyword, in double quotes
+  otherwise. Colors are always quoted. The field mode `off` is written as `"off"`.
+- A file napkid cannot change without changing something else in it, such as a value that an
+  alias elsewhere refers to, is left alone, and the change is refused.
+
+Another program may change the file at any time. A valid file is taken over. One that is not
+valid is left as it is and not used: the configuration stays what it was, and napkid changes
+nothing in it until the file is valid again.
+
+## Configuration history
+
+Every version of `config.yaml` that napkid wrote or found is kept in `.napkid/config-history/` as
+`<number>.yaml`, a copy of the file, and `<number>.json`:
+
+```json
+{
+  "meta_version": 1,
+  "revision": 3,
+  "timestamp": "2026-11-12T12:00:00Z",
+  "source": "application",
+  "content_hash": "sha256:9f2c..."
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `meta_version` | Version of this metadata format: 1. |
+| `revision` | The number in the file name, which pads it to six digits. Numbers only go up. |
+| `timestamp` | When the version was written. For source `external`: the modification time of the file. |
+| `source` | `application` for a change made in napkid, `external` for the file as napkid found it. |
+| `content_hash` | `sha256:` and the SHA-256 of the snapshot bytes in lowercase hex. |
+
+The newest `configuration_history.max_revisions` versions are kept; older ones are removed when a
+new one is added. This is the one place besides drafts where napkid deletes on its own. Files in
+the folder that are not snapshots by their name are not napkid's and are left alone. A snapshot
+that no longer has its `content_hash`, or whose metadata cannot be read, is shown as damaged and
+is never restored.
 
 ## state.json
 
@@ -294,8 +344,8 @@ copy of the issue file, and `<revision>.json`:
 | `meta_version` | Version of this metadata format: 1. |
 | `revision` | Counts from 1 per issue. File names pad it to six digits. |
 | `timestamp` | When the change was committed. For source `external`: the modification time of the file. |
-| `source` | `application`, `external`, `automatic`, or `migration`. |
-| `events` | What changed. Written so far: `issue_created`, `external_change`, `description_changed`, `field_changed` with `field`, `from`, `to`, `rank_changed` with `from` and `to`, `update_added`, `update_edited`, `update_deleted`, `update_restored`, each with `update_id`, `revision_restored` with `revision`, the number of the revision that was restored, and `archived`, `unarchived`, `trashed`, and `restored_from_trash`, which carry nothing else. An event of a type napkid does not know is shown by its name. |
+| `source` | `application`, `external`, `automatic`, or `migration`. A `migration` is a change in Settings that rewrote the issue with others: a deleted status or priority, a status that changed its category, a renamed or merged tag. |
+| `events` | What changed. Written so far: `issue_created`, `external_change`, `description_changed`, `field_changed` with `field` (`title`, `status`, `priority`, `due_date`, `tags`, or `completed_at`), `from`, `to`, `rank_changed` with `from` and `to`, `update_added`, `update_edited`, `update_deleted`, `update_restored`, each with `update_id`, `revision_restored` with `revision`, the number of the revision that was restored, and `archived`, `unarchived`, `trashed`, and `restored_from_trash`, which carry nothing else. An event of a type napkid does not know is shown by its name. |
 | `content_hash` | `sha256:` and the SHA-256 of the snapshot bytes in lowercase hex. |
 
 Revisions are never changed. A snapshot that no longer has its `content_hash`, and a revision whose

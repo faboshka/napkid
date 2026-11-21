@@ -12,8 +12,8 @@ criteria are defined in [spec section 21](spec.md#21-development-phases).
 | 2 | Board | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 3 | Editing and navigation | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 4 | Updates, attachments, history | Done. Merged; every job green on Windows, macOS, and Linux. |
-| 5 | Archive and trash | Built and verified on macOS. Committed on its branch, not pushed; CI has not run. |
-| 6 | Configuration | Not started |
+| 5 | Archive and trash | Done. Merged; every job green on Windows, macOS, and Linux. |
+| 6 | Configuration | Built and verified on macOS. Not committed yet; CI has not run. |
 | 7 | Hardening and release | Not started |
 
 ## Phase 0 - Foundation
@@ -419,8 +419,8 @@ From spec sections 5.1, 6.2, 8.7 to 8.11, 9.2, 9.7, 10.4, 12.5, 12.8, 12.9, 13.2
 - [ADR 0021](adr/0021-lifecycle-transactions.md): the steps of a transition and of a deletion, and
   their order. Accepted.
 - [ADR 0022](adr/0022-archive-and-trash-open-points.md): what the spec left open. It was built
-  without an answer from the owner, who confirmed it on 2026-11-21 but for one point, which is
-  under [Open questions](#open-questions).
+  without an answer from the owner, who confirmed it on 2026-11-21. The single points are under
+  [Open questions](#open-questions).
 - Findings: [notes/2026-11-21-phase-5-findings.md](notes/2026-11-21-phase-5-findings.md).
 
 ### What was run, on macOS, on 2026-11-21
@@ -439,19 +439,9 @@ No dependency was added.
 
 ### CI
 
-Not run: the phase is committed on the branch `add-archive-and-trash`, which is not pushed.
-
-### To confirm after the push
-
-1. `static`: the secret scan passes over the new tests.
-2. `test` on Windows: the lifecycle tests on a real directory. They move a folder that holds a
-   junction, delete it, and check that what the junction points at is still there; and one test that
-   runs only there holds an attached file open while its issue is archived, expects the move to wait,
-   and finishes it with Retry.
-3. `test` on Linux: the coverage floors.
-4. `e2e` on Windows and Linux: `lifecycle.spec.ts`. It reads and compares files below `.napkid/` with
-   the separators of the system, and it puts issue files into a closed workspace and opens it again.
-5. `required` is green.
+Every job was green on Windows, macOS, and Linux, `required` included, as the owner confirmed.
+That covers the lifecycle tests on a real directory on Windows, with the test that runs only
+there, the coverage floors on Linux, and `lifecycle.spec.ts` on all three systems.
 
 ### To try by hand on Windows
 
@@ -461,8 +451,8 @@ Not run: the phase is committed on the branch `add-archive-and-trash`, which is 
 2. Open the Archive tab from the toolbar, click the title, read the issue, press Unarchive. The
    issue is on the board where it was, and its attachments are back in `attachments\`.
 3. Open an attached file of an issue in another program and keep it open, then archive the issue.
-   napkid should say that the change is recorded and waits. Close the other program and choose Try
-   again. Tell me what the message looks like.
+   A banner should say that the change is recorded and waits, and for which file. Close the other
+   program and press Try again in the banner. Tell me what the message looks like.
 4. Type in a description without saving and choose Archive: it asks first. Try Cancel, then Save.
 5. Move three issues to the trash. In the Trash tab: read the storage use, restore one, delete one
    for good (read what the question names), and empty the trash. Look into `.napkid\trash\` and
@@ -474,12 +464,121 @@ Not run: the phase is committed on the branch `add-archive-and-trash`, which is 
 8. In `.napkid\config.yaml`, with the workspace closed, remove the status of an archived issue. Open
    the workspace and unarchive it: napkid asks for a status first.
 
+## Phase 6 - Configuration
+
+From spec sections 5.1, 5.5, 6.8, 7, 8.9, 9.2, 10.4, 11.1 to 11.3, 12.8, 12.9, 12.11, 13.2 to 13.4,
+18.5 (scenario D), and 21.
+
+### Milestones
+
+| No. | Milestone | State |
+|---|---|---|
+| 6.1 | Core: `config.yaml` is changed in place, by source ranges, so that comments, unknown keys, and layout stay (INV-2, review question Q15) | Done |
+| 6.2 | Core: configuration history (spec 7.8): snapshots with their metadata, retention, the first snapshot when a workspace is created | Done |
+| 6.3 | Core: saving a configuration (spec 7.7): validated, conditional on the version it was based on, one transaction with its snapshot; a save that changes nothing does nothing | Done |
+| 6.4 | Core: bulk changes: how often each status and priority is used by active and archived issues, deleting one in use with a replacement, changing the category of a status; the preflight; progress | Done |
+| 6.5 | Core: tags: the known tags, rename, merge (spec 7.6) | Done |
+| 6.6 | Core: configuration history: list, preview, and restore of a compatible snapshot | Done |
+| 6.7 | Core: changes to `config.yaml` by other programs (spec 7.10, 11.2): watched, adopted when valid, refused when not, with editing blocked and a Problem | Done |
+| 6.8 | Core: crash-point enumeration for a bulk change; tests on a real directory | Done on macOS |
+| 6.9 | Contracts, IPC, main process, preload: the configuration, `configHistory`, and `tags` operations, and their events | Done |
+| 6.10 | Interface: the Settings tab, workspace part: name, statuses, priorities, fields, archiving, history limit | Done |
+| 6.11 | Interface: replacements for a deleted status or priority, progress of a bulk change, tags, configuration history; the application part with the theme | Done |
+| 6.12 | Component and end-to-end tests, scenario D end to end; deliberate defects | Done on macOS; Windows and Linux not run |
+| 6.13 | Docs, ADRs 0023 and 0024, findings note | Done |
+
+### Acceptance criteria
+
+| Criterion (spec section 21) | State |
+|---|---|
+| Renaming a status rewrites no issue | Verified in the core and end to end: every file but `config.yaml` and its snapshot is byte for byte what it was, and in `config.yaml` one value changed, with a comment and an unknown key of another program still in place. The same holds for recoloring, reordering, adding, a default, a field mode, the archiving settings, and deleting what nothing carries. |
+| Deleting a status in use goes through a bulk change | Verified in the core, on a real directory, and end to end: without a replacement it is refused and nothing changes; with one, the active and the archived issues carry the new status, each with a revision of source `migration`, in the one transaction that changes `config.yaml`. The same for a priority, for a status that changes its category, and for tags. |
+| Trash is untouched | Verified for every bulk change: the trash is byte for byte what it was, in the core, in every state of the crash sweeps, on a real directory, and end to end. |
+| Scenario D passes end to end | Yes: an issue is trashed, its status is deleted in Settings with nothing asked and nothing rewritten, the trashed file is unchanged, Restore says the status is gone and moves nothing, and with another status the issue is back on the board. |
+| Switching a field off loses no values | Verified in the core and end to end: the issue file is unchanged while the field is off, a change to the issue meanwhile leaves the values in place, the card and the issue view do not show them, and they show again when the field is switched on. |
+| Only compatible configuration snapshots restore | Verified in the core: a version that lacks a status or a priority that an active or archived issue carries is refused with the list of what is missing, and nothing changes; what only a trashed issue carries is no obstacle. A damaged version and one that is no usable configuration are refused too. |
+| Crash-point enumeration passes for a bulk change | Yes, in memory: deleting a status and a priority in use across the board and the archive, a change of category, a change that removes an old snapshot, restoring a version, renaming a tag, and the snapshot an opening records. Old or new state byte for byte, the trash the same in both, no debris, INV-6 and INV-8. Not repeated on a real directory. |
+
+### Decisions
+
+- [ADR 0023](adr/0023-configuration-changes.md): how the configuration is changed, the order of the
+  transaction, the history of versions, changes by other programs. Accepted.
+- [ADR 0024](adr/0024-configuration-open-points.md): what the spec left open. It was built without
+  an answer from the owner, who confirmed it on 2026-11-21. The single points are under
+  [Open questions](#open-questions).
+- Findings: [notes/2026-11-21-phase-6-findings.md](notes/2026-11-21-phase-6-findings.md).
+
+### What was run, on macOS, on 2026-11-21
+
+| Check | Result |
+|---|---|
+| `pnpm check` | Passed: format, lint, docs check, 10 type-check projects, 2464 tests. The 3 tests that need the Windows sharing rules skip themselves here. One run before the last failed in one test, which waits for the system's watcher: a change made a millisecond after opening was not reported by the system. The test now makes its first change until it is noticed, and passed forty times in a row ([findings](notes/2026-11-21-phase-6-findings.md#a-change-right-after-opening-can-go-unreported)). |
+| `pnpm test:coverage` | Passed its floors. Measured, in lines: all files 92.6%; contracts 100%; the directories of the core between 96% and 100%; the Settings view 96.7%, the stores 97.7%. |
+| `pnpm test:e2e` | 47 tests, 8 of them new. Two complete runs passed on the final code, and the new file passed five times in a row on it. Its first run had one failure, in the test: it expected the Cancel button of a dialog to have the focus, where the dialog puts the focus on its first control. |
+| `pnpm package`, `pnpm smoke:packaged` | Passed for the Apple silicon build. The Intel build is made and was not started. |
+| gitleaks over the history and over a copy of the working tree | Nothing found. |
+| `pnpm deps:audit` | No known vulnerabilities. |
+| Deliberate defects | 115 put into the new code, one at a time. 111 were caught at once. Three were caught after a test was added or sharpened for each; the fourth changed nothing, because the code it was in did nothing, and that code was removed. All 114 that are left are caught. |
+
+No dependency was added.
+
+### CI
+
+Not run: nothing of this phase is committed or pushed.
+
+### To confirm after the push
+
+1. `static`: the secret scan passes over the new tests.
+2. `test` on Windows: the tests of the configuration on a real directory. One of them changes a
+   `config.yaml` with CRLF line endings; one waits for the system's watcher to report changes to
+   `.napkid\config.yaml` written in place and by rename; one puts a junction in place of the history
+   folder of the configuration and expects nothing to be written through it.
+3. `test` on Linux: the coverage floors, and the same watcher test.
+4. `e2e` on Windows and Linux: `settings.spec.ts`. It writes `config.yaml` while the app is open and
+   waits for the app to notice, and it compares files below `.napkid/` byte for byte.
+5. `required` is green.
+
+### To try by hand on Windows
+
+1. Open Settings from the toolbar. Rename the workspace and a status, press Save settings. The title
+   of the window, the header, and the column follow. In Notepad, `.napkid\config.yaml` differs in
+   those two values only.
+2. With napkid open, add a comment line to `config.yaml` in Notepad and save. Settings shows a new
+   version, "Changed by another program", within a moment. Change something in Settings and save:
+   the comment is still in the file, and the line endings are what Notepad left.
+3. Have issues in one status on the board, in the archive, and in the trash. Delete that status in
+   Settings: it asks what the issues get and counts the board and the archive, not the trash. Save:
+   it says how many files it rewrites. Afterwards look at the three files; the one in the trash is
+   unchanged.
+4. In Notepad, change `default: backlog` to a status that does not exist, and save. The toolbar shows
+   Problems, the Problems tab names `.napkid/config.yaml`, and Settings says why it cannot be
+   changed. Put the line right again: Settings opens up without a restart.
+5. Rename a tag in Settings, and merge two. Look at an issue file on the board and one in the
+   archive.
+6. Restore version 1 in Settings. `config.yaml` is what it was when the workspace was created.
+7. Change something in Settings and close the window without saving: it asks. Cancel, then close the
+   Settings tab: it asks again.
+8. Keep an issue file open in a program that locks it (Word does), then delete the status of that
+   issue in Settings and save. A banner should say that the change is recorded and waits for the
+   file. Press Try again while Word still has the file: it says that it is still blocked. Close
+   Word, press Try again: the banner goes, and the status is gone from the board and from Settings.
+
 ## Outside the phases
 
 | Change | State |
 |---|---|
 | One required check for the `ci` workflow ([ci.md](ci.md#the-required-check)) | Merged. Its script was run locally against sample results: it passes only when every needed job passed. |
-| The packaged smoke test knows the groups of the preload API | Fixed in Phase 3. It still expected the single group of Phase 0 and had been failing since Phase 2 without being run. It passes on macOS, with the groups of Phases 4 and 5 added. |
+| The packaged smoke test knows the groups of the preload API | Fixed in Phase 3. It still expected the single group of Phase 0 and had been failing since Phase 2 without being run. It passes on macOS, with the groups of Phases 4 to 6 added. |
+| Try again for a change that waits for a file (spec 10.4) | Built on 2026-11-21 on the owner's word, after Phase 6 and before Phase 7 ([note](notes/2026-11-21-try-again-for-a-waiting-change.md)). Verified on macOS, on the same working tree as Phase 6. Not committed; CI has not run. |
+
+What was run for the last row, on macOS, on 2026-11-21: `pnpm check` (2474 tests, the 3 Windows-only
+ones skipped), `pnpm test:coverage` (floors passed, 92.6% of lines), `pnpm test:e2e` (48 tests, one
+of them new, two complete runs, and the new one five times in a row), `pnpm package` with
+`pnpm smoke:packaged`, gitleaks over the history and a copy of the tree, `pnpm deps:audit`, and 20
+deliberate defects, of which 19 were caught and one showed code that did its work twice and was
+removed. To confirm after the push: `e2e` on Linux runs `waiting.spec.ts`, which takes the write
+permission from a folder; on Windows that test skips itself, and the banner is to be tried by hand
+(Phase 5, hand test 3, and Phase 6, hand test 8).
 
 Still to do on GitHub, unless it is done: in the branch rule for `main`, require the status check
 `required` and take the single jobs off the list.
@@ -508,8 +607,9 @@ Board and workspaces:
 - The Problems view has Retry and Choose status. Open in editor and Reveal in file manager, and the
   complete recovery screen with the affected paths, are Phase 7. The dialog for an interrupted change
   offers Try again and setting the change aside.
-- `config.yaml` is not watched; a change to it by another program is picked up when the workspace is
-  next opened (Phase 6).
+- Settings: the order of statuses and priorities is changed with buttons, not by dragging. A new
+  option starts gray. Two versions of the configuration cannot be compared; a version is shown as
+  its text. A tag rename or merge cannot be taken back other than by renaming again.
 - Window size and position and the width of the side panel are not remembered, and there is no log
   file (spec 12.13).
 - Auto-scroll during a drag in a long column and a board with several hundred cards were not
@@ -517,30 +617,24 @@ Board and workspaces:
 
 Storage core:
 
-- Configuration changes: Phase 6. Until then a status or a priority goes missing only when
-  `config.yaml` is edited by another program while the workspace is closed, which is how the tests
-  of scenario D produce it. Scenario D end to end belongs to Phase 6.
-- Automatic archiving is evaluated when the window asks for it (spec 8.9). The settings for it are
-  read from `config.yaml`; changing them in the app is Phase 6.
+- The whole archive is read to count what carries which status, priority, and tag: when Settings
+  opens and before every change that rewrites issues. A bulk change prepares every file it rewrites
+  with a flush of its own. Nothing was measured with a large workspace (Phase 7).
+- Automatic archiving is evaluated when the window asks for it (spec 8.9).
 
 App shell:
 
-- The theme switcher sits in the header. It moves to Settings when Settings exists (Phase 6).
 - Help menu (About, log folder, releases page): with the features behind it (spec 12.13).
 - No application icon; builds carry the default Electron icon.
 - Third-party license notices for the bundled packages are not generated yet (Phase 7).
 
 ## Open questions
 
-For the owner. It does not block Phase 6:
-
-1. Move to trash asks nothing ([ADR 0022](adr/0022-archive-and-trash-open-points.md), point 8, and
-   spec 12.5). The owner asked why, on 2026-11-21, and has not decided whether it should ask first.
-   The reasons and what speaks against them are in the ADR, under the alternatives.
+For the owner: none at the moment.
 
 The questions named Q10, Q15, and Q16 below are those of the
 [reference project review](notes/2026-11-12-reference-project-review.md#not-covered-by-the-spec-questions-for-the-owner).
-Q15 belongs to Phase 6.
+Q15 is the first of the open questions above.
 
 Settled:
 
@@ -585,8 +679,36 @@ Settled:
     canonical one, and cannot be restored (spec 8.10).
   - The board's toolbar stays on screen on the Archive and Trash tabs, as on the Problems tab,
     and its Refresh reads their lists again (spec 12.8).
+  - Move to trash asks nothing. Delete permanently and Empty Trash ask, and name what will be
+    lost (spec 12.5, 8.11).
+- Confirmed by the owner after Phase 6, as built
+  ([ADR 0024](adr/0024-configuration-open-points.md)):
+  - Q15: Settings keeps comments, unknown keys, and layout in `config.yaml`. A comment on an option
+    that is deleted goes with it, and a file the app cannot change without changing something else
+    in it is refused, not reformatted (spec 7.1).
+  - Settings is one form with one Save: one save is one version of the configuration. Tags and the
+    versions act at once, each after a question. Unsaved settings are asked about like unsaved
+    text (spec 12.8, 12.9).
+  - Issues of a deleted status go to the top of the column of the replacement, in the order they
+    had; a rewritten issue gets a new `updated_at` (spec 7.7).
+  - A bulk change stops for a file napkid cannot manage only when the file can be read far enough
+    to see that the change concerns it. A file that cannot be read that far is passed by
+    (spec 7.7).
+  - A version of the configuration is restored only when it has every status and priority that an
+    active or archived issue carries, the ones the current configuration lacks included
+    (spec 7.8).
+  - Renaming a tag to a name that is in use is refused, and the message says to merge (spec 7.6).
+  - With a workspace open the theme is in Settings and in the View menu, not in the header
+    (spec 12.11).
+  - A board filter for a priority or a tag that is not offered any more is dropped.
+- A change that waits for a file is tried again from the window (spec 10.4). The owner asked for it
+  before Phase 7, on 2026-11-21; see [Outside the phases](#outside-the-phases).
 
 Set aside by the owner for now. Each stays as it is until the phase that needs an answer:
+
+- The ID of a new status or priority is made from its name and cannot be edited (spec 12.8,
+  [ADR 0024](adr/0024-configuration-open-points.md)). The owner accepted this on 2026-11-21 and may
+  come back to it. No phase needs the answer; ask again when Phase 7 is planned at the latest.
 
 - An SVG attachment is not shown inline, because it can carry script. It is a link like other files
   (spec 8.6, [ADR 0018](adr/0018-attachments-protocol-and-import.md)). The owner accepted this for

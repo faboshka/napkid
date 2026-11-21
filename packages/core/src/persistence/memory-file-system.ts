@@ -35,11 +35,14 @@ export function createMemoryFileSystem(options: MemoryFileSystemOptions = {}): M
 
 function build(nodes: Map<string, Node>, options: MemoryFileSystemOptions): MemoryFileSystem {
   let ticks = 0
-  const watchers = new Set<(name: string | null) => void>()
-  /** Tells the watchers about a path, the way a real directory reports the entry in the root. */
+  const watchers = new Set<{ directory: string; listener: (name: string | null) => void }>()
+  /** Tells the watchers about a path, the way a real directory reports the entry that is in it. */
   const changed = (path: string): void => {
-    for (const watcher of watchers) {
-      watcher(path.split("/")[0] ?? null)
+    for (const { directory, listener } of watchers) {
+      const prefix = directory === "" ? "" : `${directory}/`
+      if (path.startsWith(prefix)) {
+        listener(path.slice(prefix.length).split("/")[0] ?? null)
+      }
     }
   }
   const now = options.now ?? (() => 1_800_000_000_000 + 1000 * ticks++)
@@ -194,10 +197,11 @@ function build(nodes: Map<string, Node>, options: MemoryFileSystemOptions): Memo
       changed(path)
     },
 
-    watchRoot(listener) {
-      watchers.add(listener)
+    watchDirectory(directory, listener) {
+      const watcher = { directory, listener }
+      watchers.add(watcher)
       return () => {
-        watchers.delete(listener)
+        watchers.delete(watcher)
       }
     },
 

@@ -16,6 +16,8 @@ export const PROBLEM_CODES = [
   "name-not-canonical",
   "duplicate-id",
   "markers-invalid",
+  // Not an issue file: `config.yaml`, changed by another program into something that cannot be used (spec 7.10).
+  "config-invalid",
 ] as const
 export const ProblemCodeSchema = z.enum(PROBLEM_CODES)
 export type ProblemCode = z.infer<typeof ProblemCodeSchema>

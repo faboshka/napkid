@@ -17,6 +17,9 @@ function oneLine(max: number) {
   )
 }
 
+const DAYS = "A whole number of days from 1 to 3650."
+const REVISIONS = "A whole number from 1, or no limit."
+
 const ColorSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/, { message: "A color is written as #RRGGBB." })
 
 export const StatusCategorySchema = z.enum(["active", "completed"])
@@ -77,11 +80,11 @@ export const WorkspaceConfigSchema = z
     archiving: z.object({
       automatic: z.object({
         enabled: z.boolean(),
-        after_days: z.number().int().min(1).max(3650),
+        after_days: z.int({ message: DAYS }).min(1, { message: DAYS }).max(3650, { message: DAYS }),
       }),
     }),
     configuration_history: z.object({
-      max_revisions: z.number().int().min(1).nullable(),
+      max_revisions: z.int({ message: REVISIONS }).min(1, { message: REVISIONS }).nullable(),
     }),
   })
   .superRefine((config, context) => {

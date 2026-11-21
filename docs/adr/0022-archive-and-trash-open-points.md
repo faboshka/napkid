@@ -1,6 +1,6 @@
 # 0022. Archive and trash: what the spec left open
 
-Status: Accepted. One point is open: whether Move to trash asks first (point 8)
+Status: Accepted
 
 Date: 2026-11-21
 
@@ -9,8 +9,7 @@ Date: 2026-11-21
 Spec 8.7 to 8.11 and 12.8 describe archive and trash. Building them raised cases the spec does not
 decide, and one place where what was built differs from the illustrative list of events in spec
 13.3. None of them changes the on-disk format. This record is what was built, and the spec says the
-same. The owner confirmed it on 2026-11-21, but for the first sentence of point 8: the owner asked
-why Move to trash does not ask, and has not decided whether it should.
+same. The owner confirmed it on 2026-11-21.
 
 ## Decision
 

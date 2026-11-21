@@ -1,8 +1,10 @@
 import type { EmergencyDraft } from "@napkid/contracts"
-import { dirtyIssues, type IssueStore, isDirty, unsavedRegions } from "@/stores/issue-store"
+import { impactOf, rewriteQuestion } from "@/features/settings/model"
+import { dirtyIssues, type IssueStore, isDirty, issuesBeingEdited, unsavedRegions } from "@/stores/issue-store"
 import type { LifecycleStore } from "@/stores/lifecycle-store"
 import type { PromptStore } from "@/stores/prompt-store"
-import { issueOfTab, issueTab, isViewTab, type UiStore } from "@/stores/ui-store"
+import type { SettingsStore } from "@/stores/settings-store"
+import { issueOfTab, issueTab, isViewTab, type UiStore, type ViewTab } from "@/stores/ui-store"
 import type { WorkspaceStore } from "@/stores/workspace-store"
 
 /**
@@ -23,6 +25,22 @@ export interface Navigation {
    * nothing unsaved is left, so the caller may go on with what would have discarded it.
    */
   settleUnsaved(ids?: readonly number[]): Promise<boolean>
+  /**
+   * The same question for changes to the settings that are not saved (spec 12.9). True when none
+   * is left.
+   */
+  settleSettings(): Promise<boolean>
+  /** Both questions, for whatever would leave the workspace: closing it, another one, the window. */
+  settleAll(): Promise<boolean>
+  /**
+   * Saves the settings, after saying what the change rewrites when it rewrites issue files
+   * (spec 7.7). True when they are saved.
+   */
+  saveSettings(): Promise<boolean>
+  /** The issues with a text in Write mode: a change that rewrites issue files leaves them alone. */
+  beingEdited(): number[]
+  /** Closes a view tab. The Settings tab asks first when its changes are not saved. */
+  closeViewTab(tab: ViewTab): Promise<void>
   closeWorkspace(): Promise<void>
   /** Saves the text that is being edited in the view the user is looking at. */
   saveCurrent(): Promise<void>
@@ -43,9 +61,17 @@ export interface NavigationStores {
   readonly workspace: WorkspaceStore
   readonly prompts: PromptStore
   readonly lifecycle: LifecycleStore
+  readonly settings: SettingsStore
 }
 
-export function createNavigation({ ui, issues, workspace, prompts, lifecycle }: NavigationStores): Navigation {
+export function createNavigation({
+  ui,
+  issues,
+  workspace,
+  prompts,
+  lifecycle,
+  settings,
+}: NavigationStores): Navigation {
   const dirty = (id: number): boolean => isDirty(issues.getState().entries[id])
 
   function isShown(id: number): boolean {
@@ -110,6 +136,67 @@ export function createNavigation({ ui, issues, workspace, prompts, lifecycle }: 
     return true
   }
 
+  async function saveSettings(): Promise<boolean> {
+    const { draft, usage } = settings.getState()
+    const current = workspace.getState().workspace
+    if (draft === null || current === null) {
+      return true
+    }
+    const question = rewriteQuestion(impactOf(current.config, draft, usage))
+    if (question !== null) {
+      const choice = await prompts.getState().ask({
+        title: "Save the settings",
+        message: question,
+        actions: [
+          { id: "cancel", label: "Cancel", variant: "outline" },
+          { id: "save", label: "Save and rewrite" },
+        ],
+        cancel: "cancel",
+      })
+      if (choice !== "save") {
+        return false
+      }
+    }
+    return settings.getState().save(issuesBeingEdited(issues.getState()))
+  }
+
+  async function settleSettings(): Promise<boolean> {
+    if (settings.getState().draft === null) {
+      return true
+    }
+    const choice = await prompts.getState().ask({
+      title: "Unsaved changes",
+      message: "The settings have changes that are not saved.",
+      actions: [
+        { id: "cancel", label: "Cancel", variant: "outline" },
+        { id: "discard", label: "Discard", variant: "destructive" },
+        { id: "save", label: "Save" },
+      ],
+      cancel: "cancel",
+    })
+    if (choice === "discard") {
+      settings.getState().discard()
+      return true
+    }
+    if (choice !== "save") {
+      return false
+    }
+    if (await saveSettings()) {
+      return true
+    }
+    // Nothing is given up while a save has failed: the view says why.
+    ui.getState().showTab("settings")
+    return false
+  }
+
+  const settleAll = async (): Promise<boolean> => (await settleUnsaved()) && (await settleSettings())
+
+  async function closeViewTab(tab: ViewTab): Promise<void> {
+    if (tab !== "settings" || (await settleSettings())) {
+      ui.getState().closeViewTab(tab)
+    }
+  }
+
   function currentIssue(): number | null {
     const { activeTab, panelIssue } = ui.getState()
     return activeTab === "board" ? panelIssue : issueOfTab(activeTab)
@@ -154,19 +241,24 @@ export function createNavigation({ ui, issues, workspace, prompts, lifecycle }: 
     },
 
     async closeActiveTab() {
-      const { activeTab, closeViewTab } = ui.getState()
+      const { activeTab } = ui.getState()
       const id = issueOfTab(activeTab)
       if (id !== null) {
         await this.closeTab(id)
       } else if (isViewTab(activeTab)) {
-        closeViewTab(activeTab)
+        await closeViewTab(activeTab)
       }
     },
 
     settleUnsaved,
+    settleSettings,
+    settleAll,
+    saveSettings,
+    beingEdited: () => issuesBeingEdited(issues.getState()),
+    closeViewTab,
 
     async closeWorkspace() {
-      if (await settleUnsaved()) {
+      if (await settleAll()) {
         await workspace.getState().closeWorkspace()
       }
     },
@@ -175,6 +267,8 @@ export function createNavigation({ ui, issues, workspace, prompts, lifecycle }: 
       const id = currentIssue()
       if (id !== null) {
         await issues.getState().saveAll(id)
+      } else if (ui.getState().activeTab === "settings") {
+        await saveSettings()
       }
     },
 

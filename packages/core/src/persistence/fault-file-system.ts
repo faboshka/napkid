@@ -110,7 +110,7 @@ export function createFaultFileSystem(inner: FileSystem, plan: FaultPlan = {}): 
     throw new SimulatedCrash(`Crashed ${crash.variant} ${event.operation} ${event.path}`)
   }
 
-  const watchRoot = inner.watchRoot?.bind(inner)
+  const watchDirectory = inner.watchDirectory?.bind(inner)
 
   return {
     get mutations() {
@@ -121,7 +121,7 @@ export function createFaultFileSystem(inner: FileSystem, plan: FaultPlan = {}): 
     },
     log,
 
-    ...(watchRoot === undefined ? {} : { watchRoot }),
+    ...(watchDirectory === undefined ? {} : { watchDirectory }),
 
     async readFile(path) {
       await enter("readFile", path)

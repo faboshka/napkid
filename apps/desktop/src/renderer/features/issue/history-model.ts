@@ -4,7 +4,14 @@ import type { RevisionEvent, RevisionInfo, WorkspaceConfig } from "@napkid/contr
 
 type Value = string | readonly string[] | null
 
-const FIELD_LABELS = { title: "Title", status: "Status", priority: "Priority", due_date: "Due date", tags: "Tags" }
+const FIELD_LABELS = {
+  title: "Title",
+  status: "Status",
+  priority: "Priority",
+  due_date: "Due date",
+  tags: "Tags",
+  completed_at: "Completion time",
+}
 
 /** A stored value as the user knows it: the name of a status or priority, or the value itself. */
 function shown(field: keyof typeof FIELD_LABELS, value: string, config: WorkspaceConfig): string {
@@ -14,6 +21,9 @@ function shown(field: keyof typeof FIELD_LABELS, value: string, config: Workspac
   }
   if (field === "priority") {
     return config.priorities.options.find((option) => option.id === value)?.name ?? value
+  }
+  if (field === "completed_at") {
+    return formatRevisionTime(value)
   }
   return field === "title" ? `"${value}"` : value
 }
@@ -95,5 +105,6 @@ export const SOURCE_LABELS: Readonly<Record<NonNullable<RevisionInfo["source"]>,
   application: "napkid",
   external: "another program",
   automatic: "napkid, automatically",
-  migration: "a migration",
+  // A change to the configuration or to a tag, which rewrote the issue with others (spec 7.7).
+  migration: "a change in Settings",
 }

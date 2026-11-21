@@ -640,10 +640,51 @@ describe("failures (spec 10.4, 10.6, 10.8)", () => {
     expect(opened.pendingOperation()).toBeNull()
     expect(await readText(fs, "000001.md")).toContain('title: "New"')
     expect(opened.listActive()[0]?.title).toBe("New")
-    expect(events).toEqual([{ type: "issue-changed", id: 1, version: opened.listActive()[0]?.version }])
+    // The listeners are told when the change starts to wait and when it is through, and of what it
+    // changed only then. A retry that is still blocked by the same file says nothing new.
+    expect(events).toEqual([
+      { type: "pending-changed" },
+      { type: "issue-changed", id: 1, version: opened.listActive()[0]?.version },
+      { type: "pending-changed" },
+    ])
     expect(await snapshot(fs, ".napkid/recovery")).toEqual({})
     expect(expectOk(await opened.retryPendingOperation())).toBeNull()
     expect(expectOk(await opened.createIssue({ title: "Now it goes" })).id).toBe(2)
+  })
+
+  it("says which file is in the way now when a retry gets past the first one and stops at another", async () => {
+    const { fs, environment, session } = await newWorkspace({ files: { "000001.md": issueText(1) } })
+    await session.close()
+    const revision = ".napkid/history/000001/000002.md"
+    const busy = createFaultFileSystem(fs, {
+      failures: [
+        { operation: "rename", path: "000001.md", reason: "busy", times: 1 },
+        { operation: "rename", path: revision, reason: "permission-denied", times: 1 },
+      ],
+    })
+    const opened = expectOk(await openWorkspace(busy, environment))
+    const events: string[] = []
+    opened.on((event) => events.push(event.type))
+
+    expectError(await opened.applyChange(1, { type: "set-title", value: "New", seen: "Issue 1" }), "OPERATION_PENDING")
+    expect(opened.pendingOperation()).toMatchObject({
+      operation: "Change issue 1",
+      path: "000001.md",
+      message: "In use by another program: 000001.md",
+    })
+
+    const second = expectError(await opened.retryPendingOperation(), "OPERATION_PENDING")
+    expect(second.message).toBe(`Still blocked: Permission denied: ${revision}.`)
+    expect(second.details).toMatchObject({ path: revision })
+    expect(opened.pendingOperation()).toMatchObject({ path: revision, message: `Permission denied: ${revision}` })
+    // The issue file is written already; the change is not through, and nothing else is let in.
+    expect(await readText(fs, "000001.md")).toContain('title: "New"')
+    expectError(await opened.createIssue({ title: "Must wait" }), "OPERATION_PENDING")
+
+    expectOk(await opened.retryPendingOperation())
+    expect(opened.pendingOperation()).toBeNull()
+    expect(events).toEqual(["pending-changed", "pending-changed", "issue-changed", "pending-changed"])
+    expect(await snapshot(fs, ".napkid/recovery")).toEqual({})
   })
 
   it("INV-14 stops writing when the lock has been taken over, and says so once", async () => {

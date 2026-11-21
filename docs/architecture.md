@@ -52,6 +52,11 @@ flowchart TD
   session --> file["issues/issue-file.ts: parse, edit, self-check"]
   session --> history["history/revisions.ts"]
   session --> lifecycle["workspace/lifecycle.ts: archive, trash, delete"]
+  session --> configuration["workspace/configuration.ts: save, bulk changes, tags, versions"]
+  configuration --> edit["workspace/config-edit.ts: config.yaml in place"]
+  configuration --> versions["workspace/config-history.ts: snapshots"]
+  configuration --> stored
+  edit --> frontmatter
   lifecycle --> stored["workspace/stored.ts: the archive and trash folders"]
   lifecycle --> file
   stored --> scan
@@ -73,7 +78,7 @@ flowchart TD
 | `markdown/` | Line splitting, code fences, markers, the regions of a body, the content check W4. |
 | `issues/` | File name and ID rules, frontmatter reading and editing, the issue file as a whole with its updates, classification against the configuration, rank generation, the names and references of attachments, and the rule for when a completed issue is archived automatically. |
 | `history/` | Revision files and their metadata: writing, listing, and reading with the hash verified. |
-| `workspace/` | Paths, configuration loading, `state.json`, lock, scan, session, create and open, the attachment folders, the emergency drafts, and archive and trash: `stored.ts` reads the two folders and plans the steps that move or delete what is in them, `lifecycle.ts` holds the transitions and uses the session through a narrow interface. |
+| `workspace/` | Paths, configuration loading, `state.json`, lock, scan, session, create and open, the attachment folders, the emergency drafts, and archive and trash: `stored.ts` reads the two folders and plans the steps that move or delete what is in them, `lifecycle.ts` holds the transitions and uses the session through a narrow interface. The configuration is three modules: `config-edit.ts` turns the text of `config.yaml` into the text of another configuration, in place; `config-history.ts` reads the snapshots and plans the steps that add and remove them; `configuration.ts` holds the operations (saving, the changes to issues that go with it, tags, restoring a version, and what another program did to the file) and uses the session through an interface of its own. |
 | `testing/` | What other packages may import for their tests: the in-memory and the fault-plan filesystem. |
 | `test-support/` | Helpers of the core's own tests. Not exported. |
 
@@ -129,12 +134,26 @@ sequenceDiagram
 - Automatic archiving (spec 8.9) is a call like any other. The rule is a pure function of the file
   and the configuration; the run archives what is due, one ordinary archive operation per issue,
   and leaves out the issues it is told are being edited and those with an emergency draft on disk.
+- The configuration in effect belongs to the session and can change while the workspace is open
+  (spec 7.7, 7.10). Saving one is a transaction like every change: the issue files it rewrites
+  with their revisions, then `config.yaml`, then the snapshot. `config.yaml` is edited in place and
+  the result is read again before it is written. Afterwards every active issue is read and judged
+  again, because Problems and Warnings depend on the configuration.
+- `.napkid/` is watched like the root; only `config.yaml` makes the session look. Every look at
+  the root looks at the file as well and judges it when its hash is a new one. A valid file is
+  adopted; one that is not is kept out, listed among the Problems, and blocks changes to the
+  configuration until it is put right ([ADR 0023](adr/0023-configuration-changes.md)).
+- A change whose journal is written and whose steps cannot all run, because a file is in the way,
+  waits (spec 10.4). The session refuses every other change meanwhile, tells its listeners when a
+  change starts or stops waiting, and finishes it when asked to try again. The state of the
+  workspace that goes to the window says what waits, for which file, and why.
 - Decisions: [0006](adr/0006-frontmatter-edits-by-source-range.md) (editing),
   [0007](adr/0007-durable-writes.md) (durable writes), [0008](adr/0008-redo-journal.md) (journal),
   [0009](adr/0009-workspace-lock.md) (lock), [0010](adr/0010-reading-hand-written-files.md) (reading
   rules), [0011](adr/0011-rank-generation.md) (ranks),
   [0020](adr/0020-updates-and-restoring-a-revision.md) (updates and restoring),
-  [0021](adr/0021-lifecycle-transactions.md) (archive and trash).
+  [0021](adr/0021-lifecycle-transactions.md) (archive and trash),
+  [0023](adr/0023-configuration-changes.md) (configuration).
 
 ## Processes
 
@@ -203,11 +222,13 @@ The groups so far (`packages/contracts/src/app.ts` and `calls.ts`):
 | Group | Calls | Events |
 |---|---|---|
 | `app` | `getInfo`, `getPreferences`, `setPreference`, `openExternalLink`, `setCloseGuard`, `answerCloseRequest` | theme changed; a command from the menu; the window is asked to close |
-| `workspace` | `getState`, `chooseFolder`, `create`, `open`, `close`, `refresh`, `getProblems`, `chooseStatus`, `forgetRecent` | state changed; stopped; problems changed; the menu asks for a recent workspace |
+| `workspace` | `getState`, `chooseFolder`, `create`, `open`, `close`, `refresh`, `getProblems`, `chooseStatus`, `forgetRecent`, `getConfigUsage`, `updateConfig`, `retryPending` | state changed, which is also how a new configuration arrives and how the window learns that a change waits for a file; stopped; problems changed; the menu asks for a recent workspace; how far a change that rewrites issues has come |
 | `issues` | `listActive`, `get`, `create`, `applyChange`, `move`, `reveal`, `copyPath` | an issue was added, changed, or removed, with the version of its file |
 | `attachments` | `list`, `choose`, `importFiles`, `delete`, `reveal` | the files of an issue changed |
 | `history` | `listRevisions`, `getRevision`, `restoreRevision` | - |
 | `lifecycle` | `archive`, `unarchive`, `trash`, `restoreFromTrash`, `deletePermanently`, `emptyTrash`, `listArchived`, `listTrashed`, `get`, `getTrashUsage`, `archiveCompleted` | the archive or the trash changed |
+| `configHistory` | `list`, `get`, `restore` | - |
+| `tags` | `list`, `rename`, `merge` | - |
 | `recovery` | `listDrafts`, `saveDraft`, `discardDraft` | - |
 
 Two rules shape them:
@@ -258,7 +279,8 @@ The main process pins the native color scheme to the stored preference before th
 the stylesheet follows `prefers-color-scheme`. No script takes part in choosing the theme, so there is
 nothing to flash ([ADR 0005](adr/0005-themes-through-the-native-color-scheme.md)). The tokens are in
 `apps/desktop/src/renderer/styles/theme.css`. Tailwind's default palette is removed, so a utility
-class can only name a token.
+class can only name a token. The control for it is in Settings while a workspace is open, and in
+the header while none is.
 
 ### Renderer: `apps/desktop/src/renderer`
 
@@ -275,11 +297,13 @@ without touching globals.
 | `stores/ui-store.ts` | What the window shows and how: the tabs and which one shows, the issue in the side panel and its width, quick find, filters, sort, collapsed columns. Session-only, and reset when another workspace opens. |
 | `stores/issue-store.ts` | The issues that a panel or a tab shows, by ID: the issue as last read, whether its file is still available, one draft per text that is being edited (the description, each update, the update being written), the files and the revisions once a view has asked for them, and the last failure. It decides what a change on disk means for a draft (spec 11.5), writes and removes the emergency drafts, holds the drafts found after a crash, and knows where the cursor was last, so that a reference to an attachment goes there. |
 | `stores/lifecycle-store.ts` | Archive and trash: the rows of each list and the storage use of the trash while their tab is on screen, the archived or trashed issues that a view shows in full, the last failure, and the issues that were archived automatically and not yet acknowledged. Nothing is kept for a view that is closed. |
+| `stores/settings-store.ts` | The Settings view: the configuration as the form has it while it differs from the one in effect, the version it was started from, the answers for deleted statuses and priorities, the counts of use, the tags, the versions of the configuration, the progress of a change that is being written, and what the last change did. The configuration in effect is not here; it comes with the workspace. |
 | `stores/prompt-store.ts` | The question that waits for an answer, with a queue behind it. Code outside React asks through it and gets a promise. |
 
 `app/navigation.ts` ties the stores together for everything that moves between views or could lose
 unsaved text: opening an issue in the panel or a tab, closing either, closing the workspace,
-archiving or trashing an issue, and the question that comes first (spec 12.9). No store knows
+archiving or trashing an issue, saving the settings or leaving them unsaved, and the question that
+comes first (spec 12.9). No store knows
 another. `app/App.tsx` asks for automatic archiving when a workspace has opened and every hour
 after that, with the issues that are in Write mode: only the window knows those
 ([ADR 0021](adr/0021-lifecycle-transactions.md)).
@@ -292,7 +316,8 @@ after that, with the issues that are in Write mode: only the window knows those
 | `features/theme` | The theme switcher. |
 | `features/issue` | The issue view, shown by the side panel and by a tab: title and status, the fields, the description, the updates, the attachments, and the history. `MarkdownRegion.tsx` is one text with Preview and Write, its conflict notice, and Save and Cancel; the description, every update, and the new update are each one. `MarkdownEditor.tsx` is CodeMirror in a shadow tree ([ADR 0015](adr/0015-editor-in-a-shadow-tree.md)); `MarkdownPreview.tsx` renders Markdown under the safety rules of spec 14.4 and 14.6 and shows attached images. `History.tsx` has Activity and Versions; `history-model.ts` puts revisions into words; `DiffView.tsx` is the difference between two revisions ([ADR 0019](adr/0019-difference-view.md)). |
 | `features/lifecycle` | The Archive tab and the Trash tab (`StoredLists.tsx`), the read-only view of an archived or trashed issue with the way back, the dialog that asks for a replacement status or priority, the confirmation before a permanent deletion (`StoredIssue.tsx`), and the notice after automatic archiving. The issue view shows the read-only view in place of an issue that has left the board for the archive or the trash. |
-| `features/recovery` | The banner that offers drafts found after a crash. |
+| `features/settings` | The Settings tab (`SettingsView.tsx`): the form over the configuration with its one Save, the lists of statuses and priorities with the question that a deletion in use needs (`Options.tsx`), tags with rename and merge (`Tags.tsx`), the versions of the configuration with preview and restore (`ConfigHistory.tsx`), and the theme. `model.ts` holds what the view works out for itself: IDs for new options, what a save rewrites, the wording. |
+| `features/recovery` | The banner that offers drafts found after a crash, and the one that says a change is recorded and waits for a file, with Try again (`PendingChange.tsx`, spec 10.4). |
 | `features/prompts` | The dialog for the question that is waiting. |
 
 Text being edited takes this path:

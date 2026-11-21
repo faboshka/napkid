@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { createIssueStore, isDirty } from "@/stores/issue-store"
 import { createLifecycleStore } from "@/stores/lifecycle-store"
 import { createPromptStore } from "@/stores/prompt-store"
+import { createSettingsStore } from "@/stores/settings-store"
 import { createUiStore } from "@/stores/ui-store"
 import { createWorkspaceStore } from "@/stores/workspace-store"
 import { createFakeApi, fakeHash, issue } from "@/test/fake-api"
@@ -19,7 +20,8 @@ async function setup() {
   const workspace = createWorkspaceStore(fake.api)
   const prompts = createPromptStore()
   const lifecycle = createLifecycleStore(fake.api)
-  const navigation = createNavigation({ ui, issues, workspace, prompts, lifecycle })
+  const settings = createSettingsStore(fake.api)
+  const navigation = createNavigation({ ui, issues, workspace, prompts, lifecycle, settings })
   await workspace.getState().load()
   /** Opens an issue and types into its description. */
   async function edit(id: number, text: string) {
@@ -35,7 +37,7 @@ async function setup() {
     return asked
   }
   const loaded = (id: number) => expect.poll(() => issues.getState().entries[id]?.detail ?? null).not.toBeNull()
-  return { fake, ui, issues, workspace, prompts, lifecycle, navigation, edit, answer, loaded }
+  return { fake, ui, issues, workspace, prompts, lifecycle, settings, navigation, edit, answer, loaded }
 }
 
 describe("opening issues (spec 12.3, 12.4)", () => {

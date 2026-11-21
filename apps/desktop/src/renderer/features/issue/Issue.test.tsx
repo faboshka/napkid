@@ -228,6 +228,13 @@ describe("fields of an issue (spec 8.3, 12.5)", () => {
     await user.type(view.getByLabelText("Add a tag"), "export{Enter}")
     await waitFor(() => expect(fake.issues()[0]?.tags).toEqual(["backend", "export"]))
     expect(view.getByLabelText("Add a tag")).toHaveValue("")
+    // A tag that differs from one in use only by case is another tag: allowed, and pointed out (spec 7.6).
+    await user.type(view.getByLabelText("Add a tag"), "Backend")
+    expect(
+      view.getByText('The tag "backend" differs from this one only by case. The two would be two tags.'),
+    ).toBeVisible()
+    await user.clear(view.getByLabelText("Add a tag"))
+    expect(view.queryByText(/differs from this one only by case/)).not.toBeInTheDocument()
     // A comma ends a tag as well; a tag the issue already has is not added twice.
     await user.type(view.getByLabelText("Add a tag"), "urgent,")
     await waitFor(() => expect(fake.issues()[0]?.tags).toEqual(["backend", "export", "urgent"]))

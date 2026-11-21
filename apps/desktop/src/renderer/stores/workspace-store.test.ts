@@ -87,4 +87,49 @@ describe("workspace store", () => {
     expect(await store.getState().chooseFolder()).toBeNull()
     expect(store.getState().error?.message).toBe("Not allowed.")
   })
+
+  it("tries again to finish a change that waits, says why a try failed, and shows what it wrote when it is through", async () => {
+    const { fake, store } = await opened()
+    // As the app does: what the main process says about the workspace goes to the store.
+    fake.api.workspace.onChanged((state) => void store.getState().stateChanged(state))
+    const waiting = { operation: "Change issue 1", path: "000001.md", message: "In use by another program: 000001.md" }
+    fake.makeWait(waiting, () => fake.changeIssue(1, { fields: { title: "Saved in the end" } }))
+    await expect.poll(() => store.getState().workspace?.pending).toEqual(waiting)
+
+    // The file is still in the way: the change keeps waiting, and the reason is there to be shown.
+    fake.keepBlocked("In use by another program: 000001.md")
+    await store.getState().retryPending()
+    expect(store.getState()).toMatchObject({
+      retrying: false,
+      retryFailure: "Still blocked: In use by another program: 000001.md.",
+    })
+    expect(store.getState().workspace?.pending).toEqual(waiting)
+
+    // One try at a time.
+    fake.keepBlocked(null)
+    const release = fake.holdNext("retryPending")
+    const first = store.getState().retryPending()
+    expect(store.getState()).toMatchObject({ retrying: true, retryFailure: null })
+    await store.getState().retryPending()
+    release()
+    await first
+    expect(fake.calls.filter((call) => call === "retryPending")).toHaveLength(2)
+
+    expect(store.getState()).toMatchObject({ retrying: false, retryFailure: null })
+    await expect.poll(() => store.getState().workspace?.pending).toBeNull()
+    expect(store.getState().issues.find((entry) => entry.id === 1)?.title).toBe("Saved in the end")
+  })
+
+  it("forgets what a try said once nothing waits any more", async () => {
+    const { fake, store } = await opened()
+    fake.api.workspace.onChanged((state) => void store.getState().stateChanged(state))
+    fake.makeWait({ operation: "Archive issue 2", path: "attachments/000002", message: "In use by another program" })
+    await expect.poll(() => store.getState().workspace?.pending).not.toBeNull()
+    fake.keepBlocked("In use by another program: attachments/000002")
+    await store.getState().retryPending()
+    expect(store.getState().retryFailure).not.toBeNull()
+    // Finished from somewhere else, for example by the workspace being opened again.
+    fake.makeWait(null)
+    await expect.poll(() => store.getState().retryFailure).toBeNull()
+  })
 })

@@ -31,6 +31,10 @@ export interface WorkspaceStoreState {
   readonly error: IpcError | null
   /** Why the workspace was closed without the user asking, if it was. */
   readonly notice: string | null
+  /** A try to finish the change that waits is on its way (spec 10.4). */
+  readonly retrying: boolean
+  /** Why the last try did not get through, until the next one or until nothing waits any more. */
+  readonly retryFailure: string | null
   /**
    * The order of the cards while a move is on its way to disk: status ID to issue IDs. The board shows
    * this instead of the stored order, so a card does not jump back while the move is being written.
@@ -47,6 +51,8 @@ export interface WorkspaceStoreState {
   readonly reloadIssues: () => Promise<void>
   readonly reloadProblems: () => Promise<void>
   readonly refresh: () => Promise<void>
+  /** Tries again to finish the change that waits for a file. */
+  readonly retryPending: () => Promise<void>
   readonly createIssue: (input: CreateIssueInput) => Promise<IpcResult<IssueDetail>>
   readonly moveIssue: (
     id: number,
@@ -79,6 +85,8 @@ export function createWorkspaceStore(api: NapkidApi): WorkspaceStore {
       problems: [],
       error: null,
       notice: null,
+      retrying: false,
+      retryFailure: null,
       pendingOrder: null,
 
       async load() {
@@ -97,6 +105,8 @@ export function createWorkspaceStore(api: NapkidApi): WorkspaceStore {
           workspace: state.workspace,
           recent: state.recent,
           ...(switched ? { issues: [], problems: [], pendingOrder: null } : {}),
+          // What a try said is about the change that waited then.
+          ...(switched || (state.workspace?.pending ?? null) === null ? { retryFailure: null } : {}),
         })
         if (state.workspace !== null) {
           await Promise.all([get().reloadIssues(), get().reloadProblems()])
@@ -155,6 +165,17 @@ export function createWorkspaceStore(api: NapkidApi): WorkspaceStore {
         const result = await settle(api.workspace.refresh())
         set({ error: result.ok ? null : result.error })
         await Promise.all([get().reloadIssues(), get().reloadProblems()])
+      },
+
+      async retryPending() {
+        if (get().retrying) {
+          return
+        }
+        set({ retrying: true, retryFailure: null })
+        const result = await settle(api.workspace.retryPending())
+        // When the change is through, the main process says so with the state of the workspace, and
+        // that is what makes this store read the issues and the Problems again.
+        set({ retrying: false, retryFailure: result.ok ? null : result.error.message })
       },
 
       async createIssue(input) {

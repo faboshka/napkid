@@ -8,11 +8,13 @@ import { IssueView } from "@/features/issue/IssueView"
 import { SidePanel } from "@/features/issue/SidePanel"
 import { ArchiveNotice, ArchiveView, TrashView } from "@/features/lifecycle/StoredLists"
 import { ProblemsBanner, ProblemsView } from "@/features/problems/Problems"
+import { SettingsView } from "@/features/settings/SettingsView"
+import { PendingChange } from "@/features/recovery/PendingChange"
 import { RecoveredDrafts } from "@/features/recovery/RecoveredDrafts"
 import { cn } from "@/lib/utils"
 import { isDirty } from "@/stores/issue-store"
 import { issueOfTab, issueTab, type ViewTab } from "@/stores/ui-store"
-import { useIssues, useNavigation, useUi, useWorkspace } from "./stores"
+import { useIssues, useNavigation, useSettings, useUi, useWorkspace } from "./stores"
 
 interface TabProps {
   readonly label: string
@@ -74,7 +76,12 @@ function IssueTab({ id, selected }: { id: number; selected: boolean }) {
   )
 }
 
-const VIEW_TAB_LABELS: Readonly<Record<ViewTab, string>> = { problems: "Problems", archive: "Archive", trash: "Trash" }
+const VIEW_TAB_LABELS: Readonly<Record<ViewTab, string>> = {
+  problems: "Problems",
+  archive: "Archive",
+  trash: "Trash",
+  settings: "Settings",
+}
 
 function isTextField(element: Element | null): element is HTMLElement {
   return (
@@ -96,7 +103,7 @@ export function WorkspaceView({ onCloseWorkspace }: { onCloseWorkspace: () => vo
   const issueTabs = useUi((state) => state.issueTabs)
   const panelIssue = useUi((state) => state.panelIssue)
   const showTab = useUi((state) => state.showTab)
-  const closeViewTab = useUi((state) => state.closeViewTab)
+  const settingsUnsaved = useSettings((state) => state.draft !== null)
   const creating = useUi((state) => state.newIssueStatus)
   const startNewIssue = useUi((state) => state.startNewIssue)
   const focusQuickFind = useUi((state) => state.focusQuickFind)
@@ -152,14 +159,16 @@ export function WorkspaceView({ onCloseWorkspace }: { onCloseWorkspace: () => vo
             key={tab}
             label={VIEW_TAB_LABELS[tab]}
             selected={activeTab === tab}
+            unsaved={tab === "settings" && settingsUnsaved}
             onSelect={() => showTab(tab)}
-            onClose={() => closeViewTab(tab)}
+            onClose={() => void navigation.closeViewTab(tab)}
           />
         ))}
         {issueTabs.map((id) => (
           <IssueTab key={id} id={id} selected={activeTab === issueTab(id)} />
         ))}
       </div>
+      <PendingChange />
       {activeIssue === null && (
         <>
           <Toolbar onCloseWorkspace={onCloseWorkspace} />
@@ -178,6 +187,11 @@ export function WorkspaceView({ onCloseWorkspace }: { onCloseWorkspace: () => vo
       {activeTab === "problems" && (
         <main className="min-h-0 flex-1 overflow-auto">
           <ProblemsView />
+        </main>
+      )}
+      {activeTab === "settings" && (
+        <main className="min-h-0 flex-1 overflow-auto">
+          <SettingsView />
         </main>
       )}
       {(activeTab === "archive" || activeTab === "trash") && (

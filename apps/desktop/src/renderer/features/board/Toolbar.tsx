@@ -1,4 +1,4 @@
-import { Archive, CircleAlert, Filter, Plus, RefreshCw, Trash2, X } from "lucide-react"
+import { Archive, CircleAlert, Filter, Plus, RefreshCw, Settings, Trash2, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useLifecycle, useUi, useWorkspace } from "@/app/stores"
 import { Button } from "@/components/ui/button"
@@ -110,6 +110,10 @@ export function Toolbar({ onCloseWorkspace }: { onCloseWorkspace: () => void }) 
         <Button variant="ghost" size="sm" onClick={() => ui.showTab("trash")}>
           <Trash2 aria-hidden="true" />
           Trash
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => ui.showTab("settings")}>
+          <Settings aria-hidden="true" />
+          Settings
         </Button>
         {problemCount > 0 && (
           <Button variant="outline" size="sm" onClick={() => ui.showTab("problems")}>
