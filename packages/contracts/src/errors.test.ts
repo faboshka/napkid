@@ -5,6 +5,7 @@ describe("error codes", () => {
   it("are exactly the stable codes of spec 13.4", () => {
     expect([...ERROR_CODES].sort()).toEqual(
       [
+        "CONFIG_CONFLICT",
         "CONFIG_INVALID",
         "DISK_FULL",
         "FILE_BUSY",

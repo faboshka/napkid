@@ -36,7 +36,7 @@ export function AppShell({ api }: { api: NapkidApi }) {
   const navigation = useNavigation()
   const startNewIssue = useUi((state) => state.startNewIssue)
   const focusQuickFind = useUi((state) => state.focusQuickFind)
-  const flows = useWorkspaceFlows(navigation.settleUnsaved)
+  const flows = useWorkspaceFlows(navigation.settleAll)
   const { startCreate, startOpen, open } = flows
   const defaultStatus = workspace?.config.statuses.default
 
@@ -68,7 +68,8 @@ export function AppShell({ api }: { api: NapkidApi }) {
         <span dir="auto" className="truncate text-sm font-semibold">
           {workspace === null ? "napkid" : workspace.config.workspace.name}
         </span>
-        <ThemeSwitcher />
+        {/* With a workspace open the theme is in Settings (spec 12.8). */}
+        {workspace === null && <ThemeSwitcher />}
       </header>
       {appError !== null && <Notice message={appError.message} />}
       {error !== null && <Notice message={error.message} onDismiss={dismissError} />}

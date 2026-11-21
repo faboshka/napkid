@@ -13,6 +13,15 @@ export const test = base.extend<{ folder: string }>({
     await use(directory)
     await rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
   },
+
+  // The app is closed before its workspace is removed. Fixtures are taken down in the reverse order of
+  // their set-up, and what a fixture names is set up before it, so naming the folder here puts it
+  // first. Without this the folder of a test that asks for `launch` first is deleted under the running
+  // app: a change that is still being written fails, the app holds on to the text, as it should, and
+  // asks before it closes.
+  launch: async ({ folder: _workspace, launch }, use) => {
+    await use(launch)
+  },
 })
 
 /** Makes the system's folder dialog answer with a folder, since a test cannot click in it. */

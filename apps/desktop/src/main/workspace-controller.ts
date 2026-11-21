@@ -7,7 +7,12 @@ import {
   type ArchiveCompletedResult,
   type Attachment,
   type AttachmentRequest,
+  type BulkChangeResult,
+  type BulkProgressEvent,
   type ChooseStatusRequest,
+  type ConfigRevision,
+  type ConfigRevisionInfo,
+  type ConfigUsage,
   type CreateIssueInput,
   type CreateWorkspaceRequest,
   type DiscardDraftRequest,
@@ -16,6 +21,7 @@ import {
   err,
   type FolderChoice,
   formatTimestamp,
+  type GetConfigRevisionRequest,
   type GetRevisionRequest,
   type ImportAttachmentsRequest,
   type IpcResult,
@@ -23,10 +29,14 @@ import {
   type IssueSummary,
   type IssuesChangedEvent,
   type LifecycleChangedEvent,
+  type MergeTagsRequest,
   type MoveIssueRequest,
   type OpenWorkspaceRequest,
   ok,
+  type PendingOperation,
   type RecentWorkspace,
+  type RenameTagRequest,
+  type RestoreConfigRequest,
   type RestoreRevisionRequest,
   type ReturnIssueRequest,
   type Revision,
@@ -36,8 +46,10 @@ import {
   type StoredIssueDetail,
   type StoredIssueRequest,
   type StoredLocation,
+  type TagInfo,
   type TrashIssueRequest,
   type TrashUsage,
+  type UpdateConfigRequest,
   type WorkspaceProblem,
   type WorkspaceState,
   type WorkspaceStoppedEvent,
@@ -83,6 +95,8 @@ export interface WorkspaceControllerOptions {
   readonly onAttachmentsChanged: (event: { id: number }) => void
   /** The archive or the trash holds something else than before. */
   readonly onLifecycleChanged: (event: LifecycleChangedEvent) => void
+  /** How far a change that rewrites issue files has come. */
+  readonly onBulkProgress: (event: BulkProgressEvent) => void
   readonly onStopped: (event: WorkspaceStoppedEvent) => void
 }
 
@@ -93,6 +107,8 @@ export interface WorkspaceController {
   open(request: OpenWorkspaceRequest): Promise<IpcResult<WorkspaceState>>
   close(): Promise<IpcResult<WorkspaceState>>
   refresh(): Promise<IpcResult<null>>
+  /** Tries again to finish the change that waits for a file (spec 10.4). */
+  retryPending(): Promise<IpcResult<null>>
   getProblems(): IpcResult<WorkspaceProblem[]>
   chooseStatus(request: ChooseStatusRequest): Promise<IpcResult<IssueDetail>>
   forgetRecent(key: string): Promise<IpcResult<WorkspaceState>>
@@ -130,6 +146,15 @@ export interface WorkspaceController {
   getTrashUsage(): Promise<IpcResult<TrashUsage>>
   /** Archives the completed issues that are due, when the window asks (spec 8.9). */
   archiveCompleted(request: ArchiveCompletedRequest): Promise<IpcResult<ArchiveCompletedResult>>
+  getConfigUsage(): Promise<IpcResult<ConfigUsage>>
+  /** Saves a configuration. What the workspace is afterwards goes out as a change of its state. */
+  updateConfig(request: UpdateConfigRequest): Promise<IpcResult<BulkChangeResult>>
+  listConfigRevisions(): Promise<IpcResult<ConfigRevisionInfo[]>>
+  getConfigRevision(request: GetConfigRevisionRequest): Promise<IpcResult<ConfigRevision>>
+  restoreConfigRevision(request: RestoreConfigRequest): Promise<IpcResult<BulkChangeResult>>
+  listTags(): Promise<IpcResult<TagInfo[]>>
+  renameTag(request: RenameTagRequest): Promise<IpcResult<BulkChangeResult>>
+  mergeTags(request: MergeTagsRequest): Promise<IpcResult<BulkChangeResult>>
 }
 
 /** The file extension for pasted image data of a type the app shows inline. */
@@ -163,6 +188,12 @@ function describe(entry: RecentEntry): RecentWorkspace {
   }
 }
 
+/** The change that waits, as the window is told of it: what, which file, and why. No ID, no journal. */
+function waiting(session: WorkspaceSession): PendingOperation | null {
+  const pending = session.pendingOperation()
+  return pending === null ? null : { operation: pending.operation, path: pending.path, message: pending.message }
+}
+
 function failed(error: unknown, environment: Environment): IpcResult<never> {
   if (error instanceof CoreError) {
     return err(error.code, error.message, error.details)
@@ -182,7 +213,16 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
 
   function state(): WorkspaceState {
     return {
-      workspace: open === null ? null : { id: open.session.workspaceId, config: open.session.config() },
+      workspace:
+        open === null
+          ? null
+          : {
+              id: open.session.workspaceId,
+              config: open.session.config(),
+              configVersion: open.session.configVersion(),
+              configIssues: open.session.configIssues(),
+              pending: waiting(open.session),
+            },
       recent: preferences.recent().map(describe),
     }
   }
@@ -244,6 +284,20 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
         options.onAttachmentsChanged({ id: event.id })
       } else if (event.type === "stored-changed") {
         options.onLifecycleChanged({ location: event.location })
+      } else if (event.type === "pending-changed") {
+        // Part of what the workspace is: the window shows it and offers to try again.
+        if (open?.session === session) {
+          changed()
+        }
+      } else if (event.type === "bulk-progress") {
+        options.onBulkProgress({ done: event.done, total: event.total })
+      } else if (event.type === "config-changed") {
+        // The name may be another one now: the recent list and the title of the window follow it.
+        if (open?.session === session) {
+          remember(path, session.config().workspace.name).then(changed, (error: unknown) =>
+            environment.log("error", String(error)),
+          )
+        }
       } else if (event.type === "closed") {
         options.onStopped({ code: event.code, message: STOPPED_MESSAGES[event.code] })
         closeOpen().then(changed, (error: unknown) => environment.log("error", String(error)))
@@ -378,6 +432,7 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
     },
 
     refresh: async () => withSession((session) => session.refresh()),
+    retryPending: async () => withSession((session) => session.retryPendingOperation()),
     getProblems: () => withSession((session) => ok(session.problems())),
     chooseStatus: async (request) => withSession((session) => session.chooseStatus(request.id, request.status)),
     listActive: () => withSession((session) => ok(session.listActive())),
@@ -448,5 +503,14 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
     getStored: async (request) => withSession((session) => session.getStored(request)),
     getTrashUsage: async () => withSession((session) => session.trashUsage()),
     archiveCompleted: async (request) => withSession((session) => session.archiveCompleted(request)),
+
+    getConfigUsage: async () => withSession((session) => session.configUsage()),
+    updateConfig: async (request) => withSession((session) => session.updateConfig(request)),
+    listConfigRevisions: async () => withSession((session) => session.listConfigRevisions()),
+    getConfigRevision: async (request) => withSession((session) => session.getConfigRevision(request.revision)),
+    restoreConfigRevision: async (request) => withSession((session) => session.restoreConfigRevision(request)),
+    listTags: async () => withSession((session) => session.listTags()),
+    renameTag: async (request) => withSession((session) => session.renameTag(request)),
+    mergeTags: async (request) => withSession((session) => session.mergeTags(request)),
   }
 }

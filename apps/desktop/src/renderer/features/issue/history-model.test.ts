@@ -93,7 +93,23 @@ describe("activity wording (spec 9.4)", () => {
       application: "napkid",
       external: "another program",
       automatic: "napkid, automatically",
-      migration: "a migration",
+      migration: "a change in Settings",
     })
+  })
+
+  it("puts into words what a change in Settings did to an issue (spec 7.7)", () => {
+    expect(words({ type: "field_changed", field: "status", from: "todo", to: "backlog" }, "migration")).toBe(
+      "Status changed from Todo to Backlog",
+    )
+    expect(
+      words({ type: "field_changed", field: "completed_at", from: null, to: "2026-11-12T10:00:00Z" }, "migration"),
+    ).toMatch(/^Completion time set to .*2026/)
+    // As a time of day here, not as the text the file holds.
+    expect(
+      words({ type: "field_changed", field: "completed_at", from: null, to: "2026-11-12T10:00:00Z" }, "migration"),
+    ).not.toContain("T10:00:00Z")
+    expect(
+      words({ type: "field_changed", field: "completed_at", from: "2026-11-12T10:00:00Z", to: null }, "migration"),
+    ).toMatch(/^Completion time cleared \(was .*2026.*\)$/)
   })
 })

@@ -1,5 +1,5 @@
 import type { EmergencyDraft } from "@napkid/contracts"
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 import { App } from "@/app/App"
@@ -147,6 +147,52 @@ describe("side panel and issue tabs (spec 12.3, 12.4)", () => {
     await waitFor(() => expect(tabs()).toEqual([]))
   })
 
+  it("closes a tab with Ctrl+W that goes to the button of a card which opened the tab", async () => {
+    const { user } = renderApp()
+    const open = within(await card(2)).getByRole("button", { name: "Open issue 2 in a tab" })
+    await user.click(open)
+    expect(selectedTab()).toBe("#2 Second")
+
+    // In the app the board is out of sight now, and the button keeps the focus until the window has
+    // drawn again: a key pressed before that goes to the button. Here the focus leaves at once, so
+    // the key is sent to the button by hand.
+    fireEvent.keyDown(open, { key: "w", ctrlKey: true })
+
+    await waitFor(() => expect(tabs()).toEqual([]))
+    expect(selectedTab()).toBe("Board")
+  })
+
+  it("lets the shortcuts of the window through while the button of a card has the focus (spec 12.10)", async () => {
+    const { user } = renderApp()
+    const open = within(await card(1)).getByRole("button", { name: "Open issue 1 in a tab" })
+
+    open.focus()
+    await user.keyboard("{Control>}f{/Control}")
+    expect(screen.getByRole("searchbox", { name: "Quick find" })).toHaveFocus()
+
+    open.focus()
+    await user.keyboard("{Control>}n{/Control}")
+    expect(await screen.findByRole("dialog", { name: "New issue" })).toBeVisible()
+  })
+
+  it("opens the tab with Enter or Space on the button of a card: no drag starts and no panel opens", async () => {
+    for (const key of ["{Enter}", " "]) {
+      const { user } = renderApp()
+      within(await card(2))
+        .getByRole("button", { name: "Open issue 2 in a tab" })
+        .focus()
+
+      await user.keyboard(key)
+
+      expect(selectedTab()).toBe("#2 Second")
+      // A card that is picked up with the keyboard says so.
+      expect(document.querySelector('[aria-pressed="true"]')).toBeNull()
+      await user.click(screen.getByRole("tab", { name: "Board" }))
+      expect(screen.queryByRole("complementary")).not.toBeInTheDocument()
+      cleanup()
+    }
+  })
+
   it("lets the width of the panel be changed with the keyboard", async () => {
     const { user } = renderApp()
     await openPanel(user)
@@ -228,6 +274,13 @@ describe("fields of an issue (spec 8.3, 12.5)", () => {
     await user.type(view.getByLabelText("Add a tag"), "export{Enter}")
     await waitFor(() => expect(fake.issues()[0]?.tags).toEqual(["backend", "export"]))
     expect(view.getByLabelText("Add a tag")).toHaveValue("")
+    // A tag that differs from one in use only by case is another tag: allowed, and pointed out (spec 7.6).
+    await user.type(view.getByLabelText("Add a tag"), "Backend")
+    expect(
+      view.getByText('The tag "backend" differs from this one only by case. The two would be two tags.'),
+    ).toBeVisible()
+    await user.clear(view.getByLabelText("Add a tag"))
+    expect(view.queryByText(/differs from this one only by case/)).not.toBeInTheDocument()
     // A comma ends a tag as well; a tag the issue already has is not added twice.
     await user.type(view.getByLabelText("Add a tag"), "urgent,")
     await waitFor(() => expect(fake.issues()[0]?.tags).toEqual(["backend", "export", "urgent"]))

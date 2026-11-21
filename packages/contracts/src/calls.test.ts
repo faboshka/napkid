@@ -27,8 +27,29 @@ const recent = {
 
 describe("workspace and issue calls", () => {
   it("describes the open workspace and the recent list without any path (spec 14.4)", () => {
-    const state = { workspace: { id: "w", config: defaultWorkspaceConfig("Alpha") }, recent: [recent] }
+    const workspace = {
+      id: "w",
+      config: defaultWorkspaceConfig("Alpha"),
+      configVersion: `sha256:${"a".repeat(64)}`,
+      configIssues: [{ path: "statuses.default", message: "It does not exist." }],
+      pending: null,
+    }
+    const state = { workspace, recent: [recent] }
     expect(WorkspaceStateSchema.parse(state)).toEqual(state)
+    // A change that waits for a file is named by what it is, the file, and the reason: no ID, no journal.
+    const waiting = { operation: "Change issue 1", path: "000001.md", message: "In use by another program: 000001.md" }
+    expect(
+      WorkspaceStateSchema.parse({ ...state, workspace: { ...workspace, pending: waiting } }).workspace?.pending,
+    ).toEqual(waiting)
+    expect(
+      WorkspaceStateSchema.safeParse({ ...state, workspace: { ...workspace, pending: { ...waiting, id: "tx-1" } } })
+        .success,
+    ).toBe(false)
+    expect(WorkspaceStateSchema.safeParse({ ...state, workspace: { ...workspace, pending: undefined } }).success).toBe(
+      false,
+    )
+    expect(workspaceCalls.retryPending.request.safeParse(undefined).success).toBe(true)
+    expect(workspaceCalls.retryPending.channel).toBe("workspace:retryPending")
     expect(WorkspaceStateSchema.parse({ workspace: null, recent: [] })).toEqual({ workspace: null, recent: [] })
     expect(RecentWorkspaceSchema.safeParse({ ...recent, path: "/home/someone/alpha" }).success).toBe(false)
     expect(WorkspaceStateSchema.safeParse({ ...state, root: "/home/someone/alpha" }).success).toBe(false)

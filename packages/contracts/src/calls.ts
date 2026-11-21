@@ -1,5 +1,17 @@
 import { z } from "zod"
 import { AttachmentRequestSchema, AttachmentSchema, ImportAttachmentsRequestSchema } from "./attachments"
+import {
+  BulkChangeResultSchema,
+  ConfigRevisionInfoSchema,
+  ConfigRevisionSchema,
+  ConfigUsageSchema,
+  GetConfigRevisionRequestSchema,
+  MergeTagsRequestSchema,
+  RenameTagRequestSchema,
+  RestoreConfigRequestSchema,
+  TagInfoSchema,
+  UpdateConfigRequestSchema,
+} from "./config"
 import { HashSchema, IssueIdSchema, TimestampSchema } from "./fields"
 import { GetRevisionRequestSchema, RestoreRevisionRequestSchema, RevisionInfoSchema, RevisionSchema } from "./history"
 import type { IpcCall } from "./ipc/call"
@@ -24,16 +36,39 @@ import {
   TrashUsageSchema,
 } from "./lifecycle"
 import { DiscardDraftRequestSchema, EmergencyDraftSchema, SaveDraftRequestSchema } from "./recovery"
-import { WorkspaceConfigSchema } from "./workspace"
+import { ConfigIssueSchema, WorkspaceConfigSchema } from "./workspace"
 
 // The operations of the workspace and issue groups (spec 13.2), with the shapes that cross the process
 // boundary. No absolute path is in any of them (spec 14.4): a folder is named by a token that the main
 // process hands out, and shown by its own name and the name of the folder it is in.
 
+/**
+ * A change that is recorded and not finished, because a file it has to write cannot be got at
+ * (spec 10.4). Nothing is lost, and nothing else can be changed until it is through.
+ */
+export const PendingOperationSchema = z.strictObject({
+  /** What the change is, in a few words. */
+  operation: z.string(),
+  /** The file that is in the way, relative to the workspace. */
+  path: z.string(),
+  /** Why it cannot be written, in words that are safe to show. */
+  message: z.string(),
+})
+export type PendingOperation = z.infer<typeof PendingOperationSchema>
+
 /** The open workspace. */
 export const WorkspaceInfoSchema = z.strictObject({
   id: z.string(),
   config: WorkspaceConfigSchema,
+  /** The version of `config.yaml` that `config` was read from. A change names the version it was made from. */
+  configVersion: HashSchema,
+  /**
+   * What is wrong with `config.yaml` as another program left it (spec 7.10). While this is not empty,
+   * `config` is the last valid configuration, and it cannot be changed in the app.
+   */
+  configIssues: z.array(ConfigIssueSchema),
+  /** The change that waits for a file, if one does. */
+  pending: PendingOperationSchema.nullable(),
 })
 export type WorkspaceInfo = z.infer<typeof WorkspaceInfoSchema>
 
@@ -121,6 +156,46 @@ export const workspaceCalls = {
     request: z.strictObject({ key: z.string() }),
     response: WorkspaceStateSchema,
   },
+  /** How often each status and priority is carried by an active or archived issue (spec 7.7). */
+  getConfigUsage: {
+    channel: IPC_CHANNELS.workspaceGetConfigUsage,
+    request: z.undefined(),
+    response: ConfigUsageSchema,
+  },
+  /** Tries again to finish the change that waits for a file (spec 10.4). Answers at once when none waits. */
+  retryPending: { channel: IPC_CHANNELS.workspaceRetryPending, request: z.undefined(), response: Nothing },
+  /** Saves a configuration. The new state of the workspace follows as an event. */
+  updateConfig: {
+    channel: IPC_CHANNELS.workspaceUpdateConfig,
+    request: UpdateConfigRequestSchema,
+    response: BulkChangeResultSchema,
+  },
+} as const satisfies Record<string, IpcCall<unknown, unknown>>
+
+/** The versions of the configuration (spec 7.8). */
+export const configHistoryCalls = {
+  list: {
+    channel: IPC_CHANNELS.configHistoryList,
+    request: z.undefined(),
+    response: z.array(ConfigRevisionInfoSchema),
+  },
+  get: {
+    channel: IPC_CHANNELS.configHistoryGet,
+    request: GetConfigRevisionRequestSchema,
+    response: ConfigRevisionSchema,
+  },
+  restore: {
+    channel: IPC_CHANNELS.configHistoryRestore,
+    request: RestoreConfigRequestSchema,
+    response: BulkChangeResultSchema,
+  },
+} as const satisfies Record<string, IpcCall<unknown, unknown>>
+
+/** Tags across the active and the archived issues (spec 7.6). */
+export const tagCalls = {
+  list: { channel: IPC_CHANNELS.tagsList, request: z.undefined(), response: z.array(TagInfoSchema) },
+  rename: { channel: IPC_CHANNELS.tagsRename, request: RenameTagRequestSchema, response: BulkChangeResultSchema },
+  merge: { channel: IPC_CHANNELS.tagsMerge, request: MergeTagsRequestSchema, response: BulkChangeResultSchema },
 } as const satisfies Record<string, IpcCall<unknown, unknown>>
 
 export const issueCalls = {

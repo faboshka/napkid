@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { createFaultFileSystem, SimulatedCrash } from "../persistence/fault-file-system"
+import { contentHash } from "../persistence/hash"
 import { createMemoryFileSystem } from "../persistence/memory-file-system"
 import { bytes } from "../test-support/bytes"
 import {
@@ -16,13 +17,23 @@ import { renderDefaultConfig } from "./config"
 import { createWorkspace, inspectDirectory, openWorkspace } from "./workspace"
 
 describe("creating a workspace (spec 5.7)", () => {
-  it("writes the configuration, the state, and the ignore file, and nothing else", async () => {
+  it("writes the configuration with its first snapshot, the state, and the ignore file, and nothing else", async () => {
     const fs = createMemoryFileSystem()
     await fs.createExclusive("unrelated.txt", bytes("stays"))
     const environment = testEnvironment()
     expect(expectOk(await createWorkspace(fs, environment, { name: "  Project Alpha  " }))).toEqual({ created: true })
     expect(await snapshot(fs)).toEqual({
       ".napkid/.gitignore": "lock\nrecovery/\n",
+      // The history of the configuration starts with the configuration (spec 7.8).
+      ".napkid/config-history/000001.json": `{
+  "meta_version": 1,
+  "revision": 1,
+  "timestamp": "2026-11-12T09:00:00Z",
+  "source": "application",
+  "content_hash": "${contentHash(renderDefaultConfig("Project Alpha"))}"
+}
+`,
+      ".napkid/config-history/000001.yaml": renderDefaultConfig("Project Alpha"),
       ".napkid/config.yaml": renderDefaultConfig("Project Alpha"),
       ".napkid/state.json":
         '{\n  "format": 1,\n  "workspace_id": "00000000-0000-4000-8000-000000000002",\n  "next_id": 1\n}\n',

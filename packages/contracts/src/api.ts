@@ -22,6 +22,19 @@ import type {
   WorkspaceStoppedEvent,
 } from "./calls"
 import type { Attachment, AttachmentRequest, AttachmentsChangedEvent } from "./attachments"
+import type {
+  BulkChangeResult,
+  BulkProgressEvent,
+  ConfigRevision,
+  ConfigRevisionInfo,
+  ConfigUsage,
+  GetConfigRevisionRequest,
+  MergeTagsRequest,
+  RenameTagRequest,
+  RestoreConfigRequest,
+  TagInfo,
+  UpdateConfigRequest,
+} from "./config"
 import type { GetRevisionRequest, RestoreRevisionRequest, Revision, RevisionInfo } from "./history"
 import type { IpcResult } from "./ipc/result"
 import type {
@@ -79,9 +92,16 @@ export interface NapkidApi {
     getProblems(): Promise<IpcResult<WorkspaceProblem[]>>
     chooseStatus(request: ChooseStatusRequest): Promise<IpcResult<IssueDetail>>
     forgetRecent(request: { key: string }): Promise<IpcResult<WorkspaceState>>
+    /** Tries again to finish a change that waits for a file. The state that follows says whether one still waits. */
+    retryPending(): Promise<IpcResult<null>>
+    getConfigUsage(): Promise<IpcResult<ConfigUsage>>
+    /** Saves a configuration (spec 7.7). What the workspace is afterwards arrives through `onChanged`. */
+    updateConfig(request: UpdateConfigRequest): Promise<IpcResult<BulkChangeResult>>
     onChanged(listener: (state: WorkspaceState) => void): Unsubscribe
     onStopped(listener: (event: WorkspaceStoppedEvent) => void): Unsubscribe
     onProblemsChanged(listener: () => void): Unsubscribe
+    /** How far a change that rewrites issue files has come (spec 7.7). */
+    onBulkProgress(listener: (event: BulkProgressEvent) => void): Unsubscribe
     onOpenRecentRequested(listener: (event: OpenRecentRequestedEvent) => void): Unsubscribe
   }
   readonly issues: {
@@ -127,6 +147,16 @@ export interface NapkidApi {
     /** Archives the completed issues that are due (spec 8.9), except those named as unsaved. */
     archiveCompleted(request: ArchiveCompletedRequest): Promise<IpcResult<ArchiveCompletedResult>>
     onChanged(listener: (event: LifecycleChangedEvent) => void): Unsubscribe
+  }
+  readonly configHistory: {
+    list(): Promise<IpcResult<ConfigRevisionInfo[]>>
+    get(request: GetConfigRevisionRequest): Promise<IpcResult<ConfigRevision>>
+    restore(request: RestoreConfigRequest): Promise<IpcResult<BulkChangeResult>>
+  }
+  readonly tags: {
+    list(): Promise<IpcResult<TagInfo[]>>
+    rename(request: RenameTagRequest): Promise<IpcResult<BulkChangeResult>>
+    merge(request: MergeTagsRequest): Promise<IpcResult<BulkChangeResult>>
   }
   readonly recovery: {
     listDrafts(): Promise<IpcResult<EmergencyDraft[]>>

@@ -55,8 +55,9 @@ describe("fixture corpus", () => {
     )
     // Decided by the workspace, not by the content of one file: covered by the scan tests.
     const elsewhere = ["unreadable", "symlink", "id-mismatch", "name-not-canonical", "duplicate-id", "rank-duplicate"]
-    // Needs a configuration with a required field, or attachments: covered by their own tests.
-    const later = ["required-field-missing", "attachment-missing"]
+    // Needs a configuration with a required field, or attachments: covered by their own tests. And the
+    // one code that is not about an issue file at all.
+    const later = ["required-field-missing", "attachment-missing", "config-invalid"]
     const missing = [...PROBLEM_CODES, ...WARNING_CODES].filter(
       (code) => !covered.has(code) && !elsewhere.includes(code) && !later.includes(code),
     )

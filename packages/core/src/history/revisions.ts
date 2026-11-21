@@ -23,7 +23,7 @@ export type RevisionEvent =
   | { readonly type: "rank_changed"; readonly from: string | null; readonly to: string | null }
   | {
       readonly type: "field_changed"
-      readonly field: "title" | "status" | "priority" | "due_date" | "tags"
+      readonly field: "title" | "status" | "priority" | "due_date" | "tags" | "completed_at"
       readonly from: string | readonly string[] | null
       readonly to: string | readonly string[] | null
     }

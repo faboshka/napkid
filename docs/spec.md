@@ -713,6 +713,13 @@ configuration_history:
 
 `max_revisions: null` means unlimited. Unknown keys in `config.yaml` are preserved.
 
+The app changes `config.yaml` the way it changes an issue file (6.6): the text that is there is
+edited in place. Comments, unknown keys, the layout, the line endings, and a byte-order mark stay.
+A comment on an option that is deleted goes with it. Before anything is written the result is read
+again and must say exactly the configuration that was asked for, with every unknown key still
+there. A file the app cannot change that way is not reformatted: the change is refused, and the
+message says to change the file by hand.
+
 ### 7.2 Validation
 
 A configuration is valid only if all of the following hold. Changes are validated before commit.
@@ -760,6 +767,10 @@ relevant and are never edited directly. There is no card-only visibility.
 - Known tags are derived from active issues, plus archived issues when a tag operation needs them.
 - V1 features: add, remove, autocomplete (case-insensitive matching, pointing out tags that differ only
   by case), filter, rename a tag everywhere, merge tags everywhere.
+- Rename gives a tag a name that no active or archived issue carries; a name that is in use is
+  refused, and the message says to merge. Merge puts any number of tags into one, which may be a
+  new one. Neither is offered while the field is switched off.
+- Tags are listed without regard to case, so that tags which differ only by case stand together.
 
 ### 7.7 Changing configuration
 
@@ -782,7 +793,23 @@ Rules for changes that rewrite issues ("bulk changes"):
   unsaved draft, stop and report before changing anything.
 - The whole change (configuration, configuration snapshot, every issue file, every new revision) is one
   transaction (10.4): it applies completely or not at all. Progress is shown; other writes wait.
-- Each rewritten issue gets a revision with source `migration`.
+- Each rewritten issue gets a revision with source `migration`, and a new `updated_at`.
+- In the transaction the issue files come first, then `config.yaml`, then its snapshot. Should the
+  change ever be given up half-way (10.5), no issue carries a status that does not exist.
+- An affected file is a Problem when napkid cannot manage it and it can be read far enough to see
+  that the change concerns it, in the root or in the archive. A file that cannot be read that far
+  is passed by.
+- An issue has an unsaved draft while one of its texts is in Write mode, changed or not, and while
+  an emergency draft of it is on disk (as in 8.9). The window names the former.
+- Active issues that a deleted status moves go to the top of the column of the replacement, in the
+  order they had. When no rank fits there, the column gets new ranks (8.4), and the issues that
+  were in it are rewritten with it, without a new `updated_at`. Archived issues keep their rank.
+- An issue that enters a completed status through a replacement gets the time of the change as
+  `completed_at` (8.9). A status that only changes its category keeps a time that is there.
+- A status or a priority counts as in use when an active or archived issue file carries it, also
+  while the field is switched off.
+- A change is made from the version of the configuration the user saw. When the file is another
+  one by then, nothing is saved (INV-1).
 
 Saving a configuration that is identical to the current one does nothing.
 
@@ -796,6 +823,18 @@ Saving a configuration that is identical to the current one does nothing.
 - A snapshot can be restored only if it is compatible with current data: every status and priority used
   by active and archived issues must exist in it. Otherwise the restore is refused with a list of what
   is missing. Restoring a snapshot never undoes earlier bulk changes to issues.
+- The metadata holds `meta_version`, `revision`, `timestamp`, `source` (`application` or `external`),
+  and `content_hash`. Numbers only go up, also after old snapshots were removed.
+- A workspace gets its first snapshot when it is created. Whenever the newest snapshot is not the
+  file (a change by another program, or a workspace from before there was a history), the file is
+  recorded as it is, with source `external`: when the workspace opens, when the change is adopted,
+  and at the latest before the next change of the app.
+- "Used" covers every status and priority that an active or archived issue file carries, the ones
+  the current configuration does not have included. The trash does not count.
+- Restoring writes the file as it was and is a version of its own. A status whose category differs
+  in the restored version brings the change to its issues with it (7.7).
+- A snapshot whose content is not what its metadata recorded, or whose metadata cannot be read, is
+  shown as damaged and is not restored.
 
 ### 7.9 Schema version
 
@@ -812,6 +851,10 @@ Saving a configuration that is identical to the current one does nothing.
   issue files are changed; issues whose status no longer exists become Problems (6.8).
 - Invalid new content is not adopted. The last valid configuration stays in effect, configuration
   editing in the app is blocked, and the Problems view explains what is wrong.
+- A file that is missing, and one written by a newer napkid, are treated like invalid content.
+  Everything but changing and restoring the configuration works as before.
+- A form in Settings that has unsaved changes when another configuration comes into effect says
+  so and cannot be saved; its changes belong to a configuration that is gone.
 
 ---
 
@@ -1113,7 +1156,8 @@ Restore validates before moving anything. The issue stays in trash until restore
   `update_edited`, `update_deleted`, `update_restored` (each with the update ID as `update_id`),
   `rank_changed`, `archived`, `unarchived`, `trashed`, `restored_from_trash`, `revision_restored` (with
   the source revision as `revision`), `external_change`. An event type the app does not know is shown
-  by its name and never hidden.
+  by its name and never hidden. `field_changed` names `title`, `status`, `priority`, `due_date`, or
+  `tags`, and `completed_at` for a status that changed its category (7.7).
 - `content_hash` is the SHA-256 of the snapshot bytes. It is verified when a revision is read; a
   mismatch marks that revision as damaged in the UI without hiding it.
 - Listing the revisions reads the metadata only. A revision whose metadata is missing or cannot be
@@ -1297,6 +1341,9 @@ Properties:
   `NeedsAttention`.
 - If a step is blocked after the commit point (for example another program holds a file), the
   transaction stays pending, the UI says which path is blocked and offers Retry, and later writes wait.
+  The notice shows on every tab, and says that nothing is lost. A retry that gets past the file and
+  stops at another one names that one. When the change is through, what was refused meanwhile is
+  taken off the screen. Opening the workspace again finishes a waiting change as well (10.5).
 - The journal's serialization is internal and not part of the workspace contract. Its design is
   recorded as an ADR in Phase 1 (P9).
 
@@ -1524,6 +1571,14 @@ puts it down; Enter is left for opening.
   not on screen. The newest entry is first.
 - Settings has two parts. Workspace: name, statuses, priorities, field modes and visibility, tags
   (rename, merge), archiving, configuration history (list, preview, restore). Application: theme.
+- The workspace part is a form with one Save: one save is one version of the configuration (7.8)
+  and, where it rewrites issues, one transaction (7.7). A save that rewrites issue files says how
+  many at most and asks first; while it writes, its progress is shown and nothing else can be
+  started. Tags and the versions of the configuration act at once, each after a question.
+- Deleting a status or a priority that issues carry asks what they get instead. The default
+  status, and a status that takes the issues of a deleted one, cannot be deleted in the same
+  change. The ID of a new option is made from its name and is never edited.
+- With a workspace open the theme is here and in the View menu; without one it is in the header.
 - Problems: see 11.6.
 
 ### 12.9 Unsaved content
@@ -1537,6 +1592,8 @@ clears the unsaved state. Cancel leaves everything as it was.
 - An action that concerns several issues asks once, for all of them: Save all, Discard all, Cancel.
 - A save that fails calls the action off: nothing is closed, and the issue is shown with the reason.
 - Cancel is the answer that Escape gives, and the button that has the focus.
+- Changes to the settings that are not saved are asked about the same way: when the Settings tab,
+  the workspace, or the window is closed. They are kept while another tab shows.
 
 ### 12.10 Keyboard shortcuts
 
@@ -1618,7 +1675,7 @@ Illustrative; the final API is small, typed, and organized by feature.
 | Group | Operations |
 |---|---|
 | app | getInfo, getPreferences, setPreference, openExternalLink, openLogFolder, setCloseGuard, answerCloseRequest |
-| workspace | create, open, close, listRecent, getConfig, updateConfig, refresh, getProblems |
+| workspace | create, open, close, listRecent, getConfig, getConfigUsage, updateConfig, refresh, getProblems, retryPending (10.4) |
 | issues | listActive, get, create, applyChange (fields, description, and updates), move, reveal, copyPath |
 | lifecycle | archive, unarchive, trash, restoreFromTrash, deletePermanently, emptyTrash, listArchived, listTrashed, get (an archived or trashed issue in full), getTrashUsage, archiveCompleted (8.9) |
 | history | listRevisions, getRevision, restoreRevision |
@@ -1631,7 +1688,8 @@ Illustrative; the final API is small, typed, and organized by feature.
 
 The main process notifies the renderer about: issue added, changed, or removed from the active index;
 the attachments of an issue changed; the archive or the trash changed; problems changed;
-configuration changed; recovery state changed; theme changed. Automatic archiving has no event: the
+configuration changed; how far a change that rewrites issue files has come; recovery state changed;
+theme changed. Automatic archiving has no event: the
 window asks for it and the answer says what was archived (8.9). Events name the affected resource and carry its current version. The renderer treats them as
 prompts to update, not as the authoritative data. Two more events ask the window to do something that
 may need a question about unsaved content first: the user wants to close the window, and the menu asks
@@ -1642,7 +1700,8 @@ for a recent workspace.
 ```text
 VALIDATION_ERROR          ISSUE_NOT_FOUND           ISSUE_CONFLICT
 ISSUE_READ_ONLY           INVALID_MARKDOWN          INVALID_PATH
-CONFIG_INVALID            WORKSPACE_NOT_FOUND       WORKSPACE_LOCKED
+CONFIG_INVALID            CONFIG_CONFLICT           WORKSPACE_NOT_FOUND
+WORKSPACE_LOCKED
 WORKSPACE_LOCK_LOST       WORKSPACE_UNSUPPORTED_VERSION
 WORKSPACE_RECOVERY_REQUIRED                         OPERATION_PENDING
 PERMISSION_DENIED         DISK_FULL                 FILE_BUSY

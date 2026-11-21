@@ -26,6 +26,7 @@ describe("issue contracts", () => {
       "name-not-canonical",
       "duplicate-id",
       "markers-invalid",
+      "config-invalid",
     ])
     expect(WARNING_CODES).toEqual([
       "required-field-missing",

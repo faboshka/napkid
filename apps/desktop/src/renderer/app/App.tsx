@@ -1,9 +1,11 @@
 import type { NapkidApi } from "@napkid/contracts"
 import { useEffect, useState } from "react"
+import { knownTags } from "@/features/board/model"
 import { createAppStore } from "@/stores/app-store"
 import { createIssueStore, dirtyIssues, issuesBeingEdited } from "@/stores/issue-store"
 import { createLifecycleStore } from "@/stores/lifecycle-store"
 import { createPromptStore } from "@/stores/prompt-store"
+import { createSettingsStore } from "@/stores/settings-store"
 import { createUiStore } from "@/stores/ui-store"
 import { createWorkspaceStore } from "@/stores/workspace-store"
 import { AppShell } from "./AppShell"
@@ -17,8 +19,9 @@ function createStores(api: NapkidApi): Stores {
   const issues = createIssueStore(api)
   const prompts = createPromptStore()
   const lifecycle = createLifecycleStore(api)
-  const navigation = createNavigation({ ui, issues, workspace, prompts, lifecycle })
-  return { api, workspace, ui, issues, lifecycle, prompts, navigation }
+  const settings = createSettingsStore(api)
+  const navigation = createNavigation({ ui, issues, workspace, prompts, lifecycle, settings })
+  return { api, workspace, ui, issues, lifecycle, settings, prompts, navigation }
 }
 
 /** How often completed issues are looked at for automatic archiving while a workspace is open (spec 8.9). */
@@ -30,7 +33,7 @@ export function App({ api }: { api: NapkidApi }) {
   const [stores] = useState(() => createStores(api))
 
   useEffect(() => {
-    const { workspace, ui, issues, lifecycle, navigation } = stores
+    const { workspace, ui, issues, lifecycle, settings, navigation } = stores
     // The stores report failures themselves; their actions never reject.
     void store.getState().load()
     void workspace.getState().load()
@@ -49,7 +52,7 @@ export function App({ api }: { api: NapkidApi }) {
     // The main process holds the window open only while something here is unsaved (spec 12.9).
     let guarded = false
     const followUnsaved = () => {
-      const unsaved = dirtyIssues(issues.getState()).length > 0
+      const unsaved = dirtyIssues(issues.getState()).length > 0 || settings.getState().draft !== null
       if (unsaved !== guarded) {
         guarded = unsaved
         void api.app.setCloseGuard({ armed: unsaved })
@@ -63,7 +66,7 @@ export function App({ api }: { api: NapkidApi }) {
       api.app.onThemeChanged((event) => store.getState().themeChanged(event.theme)),
       api.app.onCloseRequested(() => {
         // Whatever goes wrong while asking, the window stays open rather than close over unsaved text.
-        navigation.settleUnsaved().then(
+        navigation.settleAll().then(
           (proceed) => api.app.answerCloseRequest({ proceed }),
           () => api.app.answerCloseRequest({ proceed: false }),
         )
@@ -81,19 +84,46 @@ export function App({ api }: { api: NapkidApi }) {
         issues.getState().attachmentsChanged(event)
       }),
       api.lifecycle.onChanged((event) => lifecycle.getState().changed(event)),
+      api.workspace.onBulkProgress((event) => settings.getState().progressed(event)),
       issues.subscribe(followUnsaved),
+      settings.subscribe(followUnsaved),
       // Tabs, drafts, quick find, filters, and sorting belong to one opening of one workspace (spec 12.7).
       workspace.subscribe((state, previous) => {
         if (state.workspace?.id !== previous.workspace?.id) {
           ui.getState().reset()
           issues.getState().reset()
           lifecycle.getState().reset()
+          settings.getState().reset()
           clearInterval(archiveTimer)
           if (state.workspace !== null) {
             // The drafts a crash left behind are known to the main process, which leaves their issues alone.
             void issues.getState().loadRecoverable()
             archiveCompleted()
             archiveTimer = setInterval(archiveCompleted, ARCHIVE_CHECK_INTERVAL_MS)
+          }
+          return
+        }
+        if (state.workspace !== null && (state.workspace !== previous.workspace || state.issues !== previous.issues)) {
+          ui.getState().keepFilters(
+            state.workspace.config.priorities.options.map((option) => option.id),
+            knownTags(state.issues),
+          )
+        }
+        if (previous.workspace !== null && previous.workspace.pending !== null && state.workspace?.pending === null) {
+          // The change that waited is through. While it waited every other change was refused, and each
+          // refusal is still on screen where it was asked for: none of them holds any more.
+          for (const id of Object.keys(issues.getState().entries)) {
+            issues.getState().dismissError(Number(id))
+          }
+          lifecycle.getState().dismissError()
+          settings.getState().dismissError()
+          workspace.getState().dismissError()
+        }
+        if (state.workspace !== null && state.workspace.configVersion !== previous.workspace?.configVersion) {
+          settings.getState().configChanged(state.workspace)
+          // Another configuration judges the issues differently: the ones in view are asked for again.
+          for (const id of Object.keys(issues.getState().entries)) {
+            void issues.getState().reload(Number(id))
           }
         }
       }),

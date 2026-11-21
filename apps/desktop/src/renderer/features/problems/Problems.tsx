@@ -19,6 +19,7 @@ const CATEGORIES: Record<ProblemCode, string> = {
   "name-not-canonical": "Unusual file name",
   "duplicate-id": "Duplicate ID",
   "markers-invalid": "Invalid structure",
+  "config-invalid": "Configuration cannot be used",
 }
 
 function sentence(count: number): string {
@@ -106,7 +107,8 @@ export function ProblemsView() {
       ) : (
         <>
           <p className="mb-4 text-sm text-muted-foreground">
-            These files are not on the board and are never changed by napkid. Fix them in an editor, then choose Retry.
+            These files are not used as they are, and are never changed by napkid. Fix them in an editor, then choose
+            Retry.
           </p>
           <ul className="flex flex-col gap-3">
             {problems.map((problem) => (

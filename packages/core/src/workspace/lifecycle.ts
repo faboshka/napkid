@@ -70,7 +70,8 @@ export interface RankChanges {
 export interface LifecycleContext {
   readonly fs: FileSystem
   readonly environment: Environment
-  readonly config: WorkspaceConfig
+  /** The configuration in effect now. It can change while the workspace is open (spec 7.7). */
+  config(): WorkspaceConfig
   /** Throws while the session cannot write: it has stopped, or an earlier change waits for a file. */
   assertWritable(): void
   isWritable(): boolean
@@ -121,7 +122,7 @@ const PLACE_NAMES: Readonly<Record<StoredLocation, string>> = { archive: "the ar
  * it, and a revision records it. The history stays where it is.
  */
 export function createLifecycle(context: LifecycleContext): Lifecycle {
-  const { fs, environment, config } = context
+  const { fs, environment } = context
 
   function invalid(message: string, details?: unknown): never {
     throw new CoreError("VALIDATION_ERROR", message, details === undefined ? {} : { details })
@@ -129,7 +130,7 @@ export function createLifecycle(context: LifecycleContext): Lifecycle {
 
   /** An archived or trashed issue as it is on disk, or the reason it cannot be used (spec 8.8, 8.10). */
   async function loadStored(location: StoredLocation, id: number): Promise<LoadedIssue> {
-    const reading = await readStoredIssue(fs, location, id, config)
+    const reading = await readStoredIssue(fs, location, id, context.config())
     if (reading.kind === "missing") {
       throw new CoreError("ISSUE_NOT_FOUND", `Issue ${id} is not in ${PLACE_NAMES[location]}.`)
     }
@@ -223,9 +224,9 @@ export function createLifecycle(context: LifecycleContext): Lifecycle {
       )
     }
     const known = (priority: string | null): boolean =>
-      priority === null || config.priorities.options.some((option) => option.id === priority)
+      priority === null || context.config().priorities.options.some((option) => option.id === priority)
     // A field that is switched off is not judged and not touched.
-    const keepsPriority = config.fields.priority.mode === "off" || known(fields.priority)
+    const keepsPriority = context.config().fields.priority.mode === "off" || known(fields.priority)
     const priority = keepsPriority ? fields.priority : request.priority
     if (priority === undefined || !(keepsPriority || known(priority))) {
       invalid(
@@ -314,7 +315,10 @@ export function createLifecycle(context: LifecycleContext): Lifecycle {
     }
     const { id, location } = parsed.data
     const { document, mtimeMs } = await loadStored(location, id)
-    const summary = { ...summarize(document, mtimeMs, config), warnings: issueWarnings(document, config, location) }
+    const summary = {
+      ...summarize(document, mtimeMs, context.config()),
+      warnings: issueWarnings(document, context.config(), location),
+    }
     return {
       location,
       issue: describeIssue(document, summary),
@@ -332,6 +336,7 @@ export function createLifecycle(context: LifecycleContext): Lifecycle {
     }
     const archived: number[] = []
     // Nothing happens on its own while the session cannot write: the user has to deal with that first.
+    const config = context.config()
     if (!config.archiving.automatic.enabled || !context.isWritable()) {
       return { archived }
     }
@@ -383,7 +388,7 @@ export function createLifecycle(context: LifecycleContext): Lifecycle {
       if (!parsed.success) {
         invalid("The place is not the archive or the trash.")
       }
-      return listStoredIssues(fs, parsed.data, config)
+      return listStoredIssues(fs, parsed.data, context.config())
     },
     get,
     usage: () => trashUsage(fs),

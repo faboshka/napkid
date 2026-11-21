@@ -101,6 +101,12 @@ test("opens an issue in the side panel and in one tab, by every gesture of spec 
   await first.focus()
   await page.keyboard.press("Enter")
   await expect(panelOf(page).getByLabel("Title")).toHaveValue("First")
+
+  // A shortcut is not lost on the button of a card. A click on that button hides the board, and the
+  // button keeps the focus until the window has drawn again.
+  await first.getByRole("button", { name: "Open issue 2 in a tab" }).focus()
+  await page.keyboard.press("ControlOrMeta+f")
+  await expect(page.getByRole("searchbox", { name: "Quick find" })).toBeFocused()
 })
 
 test("saves each field of an issue as it is changed, and the title on Enter", async ({ launch, folder }) => {

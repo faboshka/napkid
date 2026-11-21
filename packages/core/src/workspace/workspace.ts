@@ -9,8 +9,9 @@ import { CoreError } from "../errors/core-error"
 import { parseIssueFileName } from "../issues/issue-id"
 import { STAGING_DIRECTORY, writeFileDurable } from "../persistence/durable-write"
 import { type FileSystem, listIfPresent, removeIfPresent } from "../persistence/file-system"
-import { recoverTransactions, setTransactionAside } from "../persistence/transaction"
+import { recoverTransactions, runTransaction, setTransactionAside } from "../persistence/transaction"
 import { readConfig, renderDefaultConfig } from "./config"
+import { configSnapshotSteps } from "./config-history"
 import type { Environment } from "./environment"
 import { acquireLock } from "./lock"
 import { WORKSPACE_PATHS } from "./paths"
@@ -79,9 +80,18 @@ export async function createWorkspace(
       const state = { workspaceId: environment.randomId(), nextId: 1 }
       await writeFileDurable(fs, WORKSPACE_PATHS.state, renderState(state), { token: environment.randomId() })
     }
-    await writeFileDurable(fs, WORKSPACE_PATHS.config, encoder.encode(renderDefaultConfig(name)), {
-      token: environment.randomId(),
-    })
+    const config = encoder.encode(renderDefaultConfig(name))
+    await writeFileDurable(fs, WORKSPACE_PATHS.config, config, { token: environment.randomId() })
+    // The history of the configuration starts with the configuration (spec 7.8). The workspace exists
+    // without it: should this be interrupted, opening the workspace finishes it or starts the history.
+    const first = { bytes: config, timestampMs: environment.now(), source: "application" } as const
+    await runTransaction(
+      { fs, id: environment.randomId(), now: environment.now() },
+      {
+        operation: "Record the first configuration",
+        steps: await configSnapshotSteps(fs, [first], validation.config.configuration_history.max_revisions),
+      },
+    )
     return ok({ created: true })
   } catch (error) {
     return failure(error, environment.log)
@@ -159,17 +169,18 @@ export async function openWorkspace(
       }
       const state = await loadState(fs, environment)
       const scan = await scanActiveIssues(fs, config.config, environment.now())
-      return ok(
-        createSession({
-          fs,
-          environment,
-          lock,
-          config: config.config,
-          state,
-          issues: scan.issues,
-          problems: scan.problems,
-        }),
-      )
+      const { session, started } = createSession({
+        fs,
+        environment,
+        lock,
+        config: config.config,
+        configVersion: config.hash,
+        state,
+        issues: scan.issues,
+        problems: scan.problems,
+      })
+      await started
+      return ok(session)
     } catch (error) {
       await lock.release().catch(() => undefined)
       throw error

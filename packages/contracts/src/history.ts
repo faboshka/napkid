@@ -23,7 +23,8 @@ export const RevisionEventSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({
     type: z.literal("field_changed"),
-    field: z.enum(["title", "status", "priority", "due_date", "tags"]),
+    // `completed_at` is named only by a change of the category of a status, which changes nothing else.
+    field: z.enum(["title", "status", "priority", "due_date", "tags", "completed_at"]),
     from: FieldValueSchema,
     to: FieldValueSchema,
   }),

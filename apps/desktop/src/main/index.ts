@@ -4,6 +4,7 @@ import {
   type AppCommand,
   appCalls,
   attachmentCalls,
+  configHistoryCalls,
   err,
   historyCalls,
   IPC_EVENTS,
@@ -14,6 +15,7 @@ import {
   type OpenRecentRequestedEvent,
   type Preferences,
   recoveryCalls,
+  tagCalls,
   type ThemeChangedEvent,
   type ThemePreference,
   type WorkspaceState,
@@ -163,9 +165,18 @@ function registerWorkspaceCalls(workspaces: WorkspaceController): void {
   registerCall(workspaceCalls.open, (request) => workspaces.open(request))
   registerCall(workspaceCalls.close, () => workspaces.close())
   registerCall(workspaceCalls.refresh, () => workspaces.refresh())
+  registerCall(workspaceCalls.retryPending, () => workspaces.retryPending())
   registerCall(workspaceCalls.getProblems, () => workspaces.getProblems())
   registerCall(workspaceCalls.chooseStatus, (request) => workspaces.chooseStatus(request))
   registerCall(workspaceCalls.forgetRecent, (request) => workspaces.forgetRecent(request.key))
+  registerCall(workspaceCalls.getConfigUsage, () => workspaces.getConfigUsage())
+  registerCall(workspaceCalls.updateConfig, (request) => workspaces.updateConfig(request))
+  registerCall(configHistoryCalls.list, () => workspaces.listConfigRevisions())
+  registerCall(configHistoryCalls.get, (request) => workspaces.getConfigRevision(request))
+  registerCall(configHistoryCalls.restore, (request) => workspaces.restoreConfigRevision(request))
+  registerCall(tagCalls.list, () => workspaces.listTags())
+  registerCall(tagCalls.rename, (request) => workspaces.renameTag(request))
+  registerCall(tagCalls.merge, (request) => workspaces.mergeTags(request))
   registerCall(issueCalls.listActive, () => workspaces.listActive())
   registerCall(issueCalls.get, (request) => workspaces.getIssue(request.id))
   registerCall(issueCalls.create, (request) => workspaces.createIssue(request))
@@ -325,6 +336,7 @@ async function start(): Promise<void> {
     onProblemsChanged: () => send(IPC_EVENTS.workspaceProblemsChanged),
     onAttachmentsChanged: (event) => send(IPC_EVENTS.attachmentsChanged, event),
     onLifecycleChanged: (event) => send(IPC_EVENTS.lifecycleChanged, event),
+    onBulkProgress: (event) => send(IPC_EVENTS.workspaceBulkProgress, event),
     onStopped: (event) => send(IPC_EVENTS.workspaceStopped, event),
   })
   controller = workspaces

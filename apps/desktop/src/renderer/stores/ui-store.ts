@@ -1,13 +1,13 @@
 import { createStore, type StoreApi } from "zustand/vanilla"
-import { type BoardSort, type BoardView, MANUAL_ORDER } from "@/features/board/model"
+import { type BoardSort, type BoardView, MANUAL_ORDER, NO_VALUE } from "@/features/board/model"
 
 /** The tabs that are a view of the workspace, one of each at most (spec 12.1). */
-export type ViewTab = "problems" | "archive" | "trash"
+export type ViewTab = "problems" | "archive" | "trash" | "settings"
 
 export type TabId = "board" | ViewTab | `issue:${number}`
 
 export function isViewTab(tab: TabId): tab is ViewTab {
-  return tab === "problems" || tab === "archive" || tab === "trash"
+  return tab === "problems" || tab === "archive" || tab === "trash" || tab === "settings"
 }
 
 export function issueTab(id: number): TabId {
@@ -52,6 +52,11 @@ export interface UiState extends BoardView {
   readonly setQuickFind: (text: string) => void
   readonly toggleFilter: (field: "priorities" | "tags", value: string) => void
   readonly clearFilters: () => void
+  /**
+   * Drops the filters for priorities and tags that are not offered any more, for example after one
+   * was deleted or renamed in Settings: a filter nobody can see would hide issues for no visible reason.
+   */
+  readonly keepFilters: (priorities: readonly string[], tags: readonly string[]) => void
   readonly setSort: (sort: BoardSort) => void
   readonly toggleCollapsed: (status: string) => void
   readonly startNewIssue: (status: string) => void
@@ -122,6 +127,16 @@ export function createUiStore(): UiStore {
           : [...state[field], value],
       })),
     clearFilters: () => set({ priorities: [], tags: [], quickFind: "", sort: MANUAL_ORDER }),
+    keepFilters: (priorities, tags) =>
+      set((state) => {
+        const kept = {
+          priorities: state.priorities.filter((id) => id === NO_VALUE || priorities.includes(id)),
+          tags: state.tags.filter((tag) => tag === NO_VALUE || tags.includes(tag)),
+        }
+        // With nothing to drop the state stays the one it is, so that nothing that watches it is told of a change.
+        const same = kept.priorities.length === state.priorities.length && kept.tags.length === state.tags.length
+        return same ? state : kept
+      }),
     setSort: (sort) => set({ sort }),
     toggleCollapsed: (status) =>
       set((state) => ({

@@ -4,6 +4,7 @@ import { useStore } from "zustand"
 import type { IssueStore, IssueStoreState } from "@/stores/issue-store"
 import type { LifecycleStore, LifecycleStoreState } from "@/stores/lifecycle-store"
 import type { PromptState, PromptStore } from "@/stores/prompt-store"
+import type { SettingsStore, SettingsStoreState } from "@/stores/settings-store"
 import type { UiState, UiStore } from "@/stores/ui-store"
 import type { WorkspaceStore, WorkspaceStoreState } from "@/stores/workspace-store"
 import type { Navigation } from "./navigation"
@@ -14,6 +15,7 @@ export interface Stores {
   readonly ui: UiStore
   readonly issues: IssueStore
   readonly lifecycle: LifecycleStore
+  readonly settings: SettingsStore
   readonly prompts: PromptStore
   readonly navigation: Navigation
 }
@@ -47,6 +49,10 @@ export function useIssues<T>(selector: (state: IssueStoreState) => T): T {
 
 export function useLifecycle<T>(selector: (state: LifecycleStoreState) => T): T {
   return useStore(useStores().lifecycle, selector)
+}
+
+export function useSettings<T>(selector: (state: SettingsStoreState) => T): T {
+  return useStore(useStores().settings, selector)
 }
 
 export function usePrompts<T>(selector: (state: PromptState) => T): T {

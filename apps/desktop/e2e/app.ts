@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process"
+import { type ChildProcess, spawnSync } from "node:child_process"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -34,22 +34,34 @@ const STARTUP_TIMEOUT_MS = 30_000
 const CLOSE_TIMEOUT_MS = 10_000
 const RESTART_TIMEOUT_MS = 30_000
 
+/** Resolves when the main process of an app has ended, at once if it already has. */
+function ended(main: ChildProcess): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (main.exitCode !== null || main.signalCode !== null) {
+      resolve()
+    } else {
+      main.once("exit", () => resolve())
+    }
+  })
+}
+
 /**
  * Ends the app the way a crash or the Task Manager does: at once, with no chance to save or to clean
  * up. On Windows the processes that the app started would outlive it and keep its files open, so the
  * whole tree is ended there.
  */
 export async function endAbruptly(app: ElectronApplication): Promise<void> {
-  const main = app.process()
-  const ended = new Promise<void>((resolve) => {
-    main.once("exit", () => resolve())
-  })
+  await endTree(app.process())
+}
+
+async function endTree(main: ChildProcess): Promise<void> {
+  const gone = ended(main)
   if (process.platform === "win32") {
     spawnSync("taskkill", ["/pid", String(main.pid), "/t", "/f"])
   } else {
     main.kill("SIGKILL")
   }
-  await ended
+  await gone
 }
 
 /**
@@ -72,15 +84,16 @@ export const test = base.extend<Fixtures>({
     await rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
   },
 
-  launch: async ({ userDataDirectory }, use) => {
-    const started: ElectronApplication[] = []
+  launch: async ({ userDataDirectory }, use, testInfo) => {
+    // The process is kept from the start: an app that has closed cannot be asked for it any more.
+    const started: Array<{ app: ElectronApplication; main: ChildProcess }> = []
     const start = async (options: LaunchOptions): Promise<RunningApp> => {
       const app = await electron.launch({
         args: [appDirectory, `--user-data-dir=${userDataDirectory}`],
         // Playwright emulates a light scheme unless told not to; the app has to decide the scheme itself.
         colorScheme: null,
       })
-      started.push(app)
+      started.push({ app, main: app.process() })
       const page = await app.firstWindow()
       if (options.waitForContent !== false) {
         await contentShown(page)
@@ -100,21 +113,33 @@ export const test = base.extend<Fixtures>({
       }
       return running
     })
-    for (const app of started) {
+    let leftOpen = false
+    for (const { app, main } of started) {
       // An app with unsaved text asks before it closes, and a test may end right there. It gets a
-      // moment to close on request, and is ended if it does not.
+      // moment to close on request, and is ended if it does not. Only the end of the process counts:
+      // a close that fails says nothing about it.
+      app.close().catch(() => undefined)
       let timer: NodeJS.Timeout | undefined
-      const closed = app.close().then(
-        () => true,
-        () => true,
-      )
       const waited = new Promise<boolean>((resolve) => {
         timer = setTimeout(() => resolve(false), CLOSE_TIMEOUT_MS)
       })
-      if (!(await Promise.race([closed, waited]))) {
-        app.process().kill()
-      }
+      const closed = await Promise.race([ended(main).then(() => true), waited])
       clearTimeout(timer)
+      if (!closed) {
+        // The whole tree, as after a crash. On Windows what the app started would keep the profile
+        // open, and removing the profile would then wait until the test has run out of time.
+        await endTree(main)
+        leftOpen = true
+      }
+    }
+    // A test that failed keeps its own reason. One that passed has left the app in a state it did not
+    // mean to, and waiting ten seconds in silence would hide that.
+    if (leftOpen && testInfo.status === testInfo.expectedStatus) {
+      throw new Error(
+        `The app was still open ${CLOSE_TIMEOUT_MS / 1000} seconds after the test asked it to close, and was ended. ` +
+          "It asks before it closes over text that is not saved: end the test with everything saved or " +
+          "discarded, and with nothing still being written.",
+      )
     }
   },
 })

@@ -38,11 +38,12 @@ export interface FileSystem {
   /** Removes a file, or a directory with everything in it. Fails with `not-found` when nothing is there. */
   remove(path: string): Promise<void>
   /**
-   * Tells when something directly in the root changed, until the returned function is called. `name` is
-   * the entry concerned, or `null` when the system did not say or the watching itself failed. These are
-   * hints: they can be missing, late, or repeated, and never replace a look at the directory (spec 11.2).
+   * Tells when something directly in a directory changed, until the returned function is called. `name`
+   * is the entry concerned, or `null` when the system did not say or the watching itself failed. These
+   * are hints: they can be missing, late, or repeated, and never replace a look at the directory
+   * (spec 11.2). The directory is not followed into: nothing below its entries is reported.
    */
-  watchRoot?(listener: (name: string | null) => void): () => void
+  watchDirectory?(path: string, listener: (name: string | null) => void): () => void
 }
 
 export type FileSystemFailure =

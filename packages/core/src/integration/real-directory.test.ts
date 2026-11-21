@@ -74,6 +74,8 @@ describe("a workspace on disk", () => {
     const files = await snapshot(fs)
     expect(Object.keys(files).sort()).toEqual([
       ".napkid/.gitignore",
+      ".napkid/config-history/000001.json",
+      ".napkid/config-history/000001.yaml",
       ".napkid/config.yaml",
       ".napkid/history/000001/000001.json",
       ".napkid/history/000001/000001.md",
@@ -151,6 +153,29 @@ describe("a workspace on disk", () => {
   })
 })
 
+/**
+ * Makes a change the way another program would, and again every second until the session shows that
+ * it noticed.
+ *
+ * Only for the first change after a workspace is opened. The system's watcher needs a moment after it
+ * is started; a change made within milliseconds of that is now and then not reported at all (measured
+ * on macOS: about one start in forty), which is the incompleteness spec 11.2 allows for. A watcher
+ * that reports nothing still fails here, and every later change in a test is made once.
+ */
+async function untilNoticed(change: () => Promise<void>, noticed: () => boolean): Promise<void> {
+  const deadline = Date.now() + 15_000
+  while (Date.now() < deadline) {
+    await change()
+    for (let waited = 0; waited < 1000 && !noticed(); waited += 50) {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    if (noticed()) {
+      return
+    }
+  }
+  throw new Error("The change was not noticed within 15 seconds.")
+}
+
 describe("watching a real directory (spec 11.2, P4)", () => {
   it("notices files that another program creates, saves by rename, and deletes while the workspace is open", async () => {
     const { root, fs } = await realWorkspace()
@@ -161,7 +186,10 @@ describe("watching a real directory (spec 11.2, P4)", () => {
         interval: 50,
       })
 
-    await writeFile(join(root, "000007.md"), issueText(7))
+    await untilNoticed(
+      () => writeFile(join(root, "000007.md"), issueText(7)),
+      () => session.listActive().length === 1,
+    )
     await shows(["Issue 7"])
 
     // Many editors save by writing a second file and renaming it over the first.
@@ -522,6 +550,145 @@ describe("archive and trash on disk (spec 8.7 to 8.11)", () => {
     },
     120_000,
   )
+})
+
+describe("the configuration on disk (spec 7.7, 7.8, 7.10)", () => {
+  const CONFIG = join(".napkid", "config.yaml")
+
+  it("changes config.yaml in place: a comment, an unknown key, and CRLF line endings stay", async () => {
+    const { root, fs } = await realWorkspace()
+    const written = (await readFile(join(root, CONFIG), "utf8"))
+      .replace("workspace:\n", "# kept by hand\nplugin: { a: 1 }\nworkspace:\n")
+      .replaceAll("\n", "\r\n")
+    await writeFile(join(root, CONFIG), written)
+    const session = expectOk(await openWorkspace(fs, environment()))
+    const config = structuredClone(session.config())
+    config.workspace.name = "Renamed on disk"
+    config.statuses.options.push({ id: "blocked", name: "Blocked", category: "active", color: "#D35D5D" })
+
+    expectOk(
+      await session.updateConfig({
+        config,
+        seen: session.configVersion(),
+        statusReplacements: {},
+        priorityReplacements: {},
+        unsaved: [],
+      }),
+    )
+    await session.close()
+
+    const done = '    - { id: done, name: Done, category: completed, color: "#399C75" }\r\n'
+    expect(await readFile(join(root, CONFIG), "utf8")).toBe(
+      written
+        .replace('"On disk"', '"Renamed on disk"')
+        .replace(done, `${done}    - { id: blocked, name: Blocked, category: active, color: "#D35D5D" }\r\n`),
+    )
+    // Three versions: as created, as the other program left it, as it was saved.
+    const history = (await readdir(join(root, ".napkid", "config-history"))).sort()
+    expect(history).toEqual(["000001.json", "000001.yaml", "000002.json", "000002.yaml", "000003.json", "000003.yaml"])
+    expect(await readFile(join(root, ".napkid", "config-history", "000002.yaml"), "utf8")).toBe(written)
+    const reopened = expectOk(await openWorkspace(await workspaceDirectory(root, environment()), environment()))
+    expect(reopened.config()).toEqual(config)
+    await reopened.close()
+  })
+
+  it("deletes a status in use: the active and the archived issue move, the trashed one is not touched", async () => {
+    const { root, fs } = await realWorkspace()
+    const session = expectOk(await openWorkspace(fs, environment()))
+    for (const title of ["Active", "Archived", "Trashed"]) {
+      expectOk(await session.createIssue({ title, status: "todo" }))
+    }
+    expectOk(await session.archiveIssue(2))
+    expectOk(await session.trashIssue({ id: 3, from: "board" }))
+    const trashed = await readFile(join(root, ".napkid", "trash", "000003.md"))
+    const config = structuredClone(session.config())
+    config.statuses.options = config.statuses.options.filter((option) => option.id !== "todo")
+
+    const result = await session.updateConfig({
+      config,
+      seen: session.configVersion(),
+      statusReplacements: { todo: "in-progress" },
+      priorityReplacements: {},
+      unsaved: [],
+    })
+    expect(expectOk(result)).toEqual({ rewritten: 2 })
+    await session.close()
+
+    expect(await readFile(join(root, "000001.md"), "utf8")).toMatch(/^status: in-progress$/m)
+    expect(await readFile(join(root, ".napkid", "archive", "000002.md"), "utf8")).toMatch(/^status: in-progress$/m)
+    expect((await readFile(join(root, ".napkid", "trash", "000003.md"))).equals(trashed)).toBe(true)
+    expect(await readFile(join(root, CONFIG), "utf8")).not.toContain("id: todo")
+    // INV-6, for both: the newest revision is the file, byte for byte. The archived issue has one more,
+    // from the time it was archived.
+    for (const [file, head] of [
+      [join(root, "000001.md"), join("000001", "000002.md")],
+      [join(root, ".napkid", "archive", "000002.md"), join("000002", "000003.md")],
+    ] as const) {
+      expect((await readFile(join(root, ".napkid", "history", head))).equals(await readFile(file))).toBe(true)
+    }
+    // Nothing staged and no journal is left; the folders for them stay.
+    expect(await snapshot(fs, ".napkid/recovery")).toEqual({})
+    const reopened = expectOk(await openWorkspace(await workspaceDirectory(root, environment()), environment()))
+    expect(reopened.problems()).toEqual([])
+    expect(reopened.listActive().map((issue) => [issue.id, issue.status])).toEqual([[1, "in-progress"]])
+    await reopened.close()
+  })
+
+  it("notices what another program does to config.yaml while the workspace is open (spec 11.2)", async () => {
+    const { root, fs } = await realWorkspace()
+    const session = expectOk(await openWorkspace(fs, environment()))
+    const original = await readFile(join(root, CONFIG), "utf8")
+    const settles = (check: () => void) => vi.waitFor(check, { timeout: 15_000, interval: 50 })
+
+    await untilNoticed(
+      () => writeFile(join(root, CONFIG), original.replace('"On disk"', '"Edited in place"')),
+      () => session.config().workspace.name === "Edited in place",
+    )
+    await settles(() => expect(session.config().workspace.name).toBe("Edited in place"))
+
+    // Many editors save by writing a second file and renaming it over the first.
+    await writeFile(join(root, `${CONFIG}.tmp`), original.replace('"On disk"', '"Saved by rename"'))
+    await rename(join(root, `${CONFIG}.tmp`), join(root, CONFIG))
+    await settles(() => expect(session.config().workspace.name).toBe("Saved by rename"))
+
+    // Something that is no configuration: refused, reported, and the last valid one stays.
+    await writeFile(join(root, CONFIG), "statuses: [unclosed\n")
+    await settles(() => expect(session.problems().map((problem) => problem.code)).toEqual(["config-invalid"]))
+    expect(session.config().workspace.name).toBe("Saved by rename")
+
+    await writeFile(join(root, CONFIG), original)
+    await settles(() => expect(session.problems()).toEqual([]))
+    expect(session.config().workspace.name).toBe("On disk")
+    await session.close()
+  }, 90_000)
+
+  it("scenario I: writes no snapshot through a link in place of the history folder (INV-10)", async () => {
+    const { root, fs } = await realWorkspace()
+    const outside = await temporaryDirectory()
+    await writeFile(join(outside, "precious.txt"), "do not touch")
+    await rm(join(root, ".napkid", "config-history"), { recursive: true })
+    await symlink(outside, join(root, ".napkid", "config-history"), "junction")
+    const original = await readFile(join(root, CONFIG))
+
+    const session = expectOk(await openWorkspace(fs, environment()))
+    const config = structuredClone(session.config())
+    config.workspace.name = "Through the link"
+    const error = expectError(
+      await session.updateConfig({
+        config,
+        seen: session.configVersion(),
+        statusReplacements: {},
+        priorityReplacements: {},
+        unsaved: [],
+      }),
+      "INVALID_PATH",
+    )
+    expect(error.message).toContain("symbolic link")
+    await session.close()
+
+    expect((await readFile(join(root, CONFIG))).equals(original)).toBe(true)
+    expect(await snapshot(createNodeFileSystem(outside))).toEqual({ "precious.txt": "do not touch" })
+  })
 })
 
 describe("scenario O: the lock and real processes (INV-14)", () => {

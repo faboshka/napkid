@@ -111,8 +111,23 @@ a permanent deletion, Empty Trash, and an automatic archive. Two more tests stop
 after the commit point of an archive: one shows that the next opening finishes it, the other that
 the workspace stays closed for editing when it cannot be finished, with nothing lost.
 
+`workspace/config-crash.test.ts` does the same for the configuration: deleting a status and a
+priority that issues on the board and in the archive carry, changing the category of a status, a
+change that writes no issue file but removes an old snapshot, restoring a version, renaming a tag,
+and the snapshot that an opening records for a file another program changed. The whole workspace
+is compared, the trash must be the same in both states, and the session that opens afterwards must
+know no status that its issues do not have.
+
 The complete sweep runs in memory. `integration/real-directory.test.ts` repeats it for creating an
 issue on a real directory, with one state per call, because every flush waits for the drive.
+
+### The system's watcher in tests
+
+`integration/real-directory.test.ts` has two tests that change a file the way another program would
+and wait for the session to notice through the system's watcher. A change made within milliseconds
+of opening a workspace is now and then not reported at all (about one start in forty on macOS),
+which is what "a hint" means in spec 11.2. The first change of such a test is therefore made with
+`untilNoticed`, which makes it again every second; every later change is made once.
 
 ### Determinism
 
@@ -165,10 +180,21 @@ Things to know when writing one:
   large file.
 - `e2e/issue-view.ts` holds what the tests of the issue view share: where things are on screen and
   on disk, the collector of page errors, and a valid image of one pixel.
+- `e2e/waiting.spec.ts` needs a file that cannot be written now and can be later. It takes the
+  write permission from a folder of the workspace and gives it back, which blocks a file on macOS
+  and Linux and not on Windows, so the test skips itself there. On Windows a file is blocked by a
+  program that holds it open; a test of the core does that there with a real process.
+- `e2e/settings.spec.ts` writes `config.yaml` with the file calls of Node.js while the app is open,
+  the way another program would, and waits for the app to show that it noticed. Nothing in the test
+  tells the app to look.
 - A text that holds the time it was made at is made once and kept. A test that builds it a second
   time to compare with gets another second now and then, and fails one run in four.
-- A role with a name matches every element whose name contains it. `Issue 1` also finds
-  `Issue 1, archived`; say `exact: true` where that matters.
+- A role with a name matches every element whose name contains it, whatever the case. `Issue 1`
+  also finds `Issue 1, archived`, and a name with the tag `release` also finds the one with
+  `Release`; say `exact: true` where that matters.
+- A text field with a list of suggestions has the role `combobox`, not `textbox`.
+- A dialog opens with the focus on its first control. A button further down that asks for the focus
+  does not get it; expect the focus where the dialog puts it.
 - A dropped file has to have a path, and a test cannot make one in the page. `dropFromDisk` in
   `e2e/attachments.spec.ts` puts real files into a file input of its own with Playwright and drops
   those. A pasted image is made in the page and has no path, as a screenshot in the clipboard has
@@ -182,14 +208,25 @@ Things to know when writing one:
 - The editor is addressed by its role and name; Playwright looks into its shadow tree. An assertion
   on text "in the panel" also matches text in the editor, so wait for the mode to be Preview before
   reading a file that a save should have changed.
+- The app is closed before its workspace folder is removed: `launch` in `e2e/workspace.ts` names
+  `folder`, so the folder is set up first and taken down last. A folder that goes while the app has
+  it open makes a change that is still being written fail, and the app then holds on to the text
+  and asks before it closes ([note](notes/2026-11-21-workspace-removed-under-the-running-app.md)).
 - An app with unsaved text asks before it closes. The fixture gives an app ten seconds to close on
-  request when a test ends and then ends its process, so a test that stops in that state fails for
-  its own reason and not by hanging.
+  request when a test ends and then ends it with everything it started, as after a crash. A test
+  that had failed keeps its own reason; one that had passed fails with this one. So a test ends
+  with everything saved or discarded, and one that saves text as its last step waits for the window
+  to show it, not only for the file.
 - A crash is `endAbruptly(app)`, followed by `launch({ afterAnotherInstance: true })` on the same
   user-data directory. On Windows, ending one process leaves the processes it started, which keep
   files of the profile open, so `endAbruptly` ends the whole tree there. And the app allows one
   instance per profile: for a moment after the old one is gone, a new one still leaves at once. The
   option starts the app until it stays.
+- A key goes to the element that has the focus, and an element that a click has just hidden keeps
+  the focus until the window has drawn again. A shortcut pressed right after such a click can arrive
+  at the hidden element, so nothing on the way from there to the window may stop it
+  ([note](notes/2026-11-21-shortcut-lost-on-the-button-of-a-card.md)). In a component test the focus
+  leaves a hidden element at once; a test that needs the key there sends it there with `fireEvent`.
 - A key name is not a key press. `Shift+z` holds Shift and sends the key of an unshifted `z`, which
   no keyboard does; the editor reads that as Ctrl+Z. Write the key that the keyboard would send:
   `Shift+Z`.

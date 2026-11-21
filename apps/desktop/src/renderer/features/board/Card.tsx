@@ -87,8 +87,14 @@ export function Card({ issue, config, draggable }: CardProps & { readonly dragga
   }
 
   function onKeyDown(event: KeyboardEvent) {
+    // A key pressed on something inside the card, its button or its menu, is not a key for the card:
+    // Enter or Space there would pick the card up. The key is left alone and not stopped, so that
+    // the shortcuts of the window (spec 12.10) see it wherever the focus is.
+    if (event.target !== event.currentTarget) {
+      return
+    }
     // Space picks a card up and puts it down; Enter opens it, unless it ends a keyboard drag.
-    if (event.key === "Enter" && !isDragging && event.target === event.currentTarget) {
+    if (event.key === "Enter" && !isDragging) {
       event.preventDefault()
       navigation.openInPanel(issue.id)
       return
@@ -138,7 +144,6 @@ export function Card({ issue, config, draggable }: CardProps & { readonly dragga
         }}
         // A press on the button is a press on the button, not the start of a drag of the card.
         onPointerDown={(event) => event.stopPropagation()}
-        onKeyDown={(event) => event.stopPropagation()}
       >
         <Maximize2 aria-hidden="true" className="size-3.5" />
       </button>

@@ -322,10 +322,10 @@ export function createNodeFileSystem(root: string, options: NodeFileSystemOption
       await flushDirectory(parentPath(path))
     },
 
-    watchRoot(listener) {
+    watchDirectory(path, listener) {
       let watcher: FSWatcher | null = null
       try {
-        watcher = watch(root, { persistent: false }, (_event, name) => listener(name))
+        watcher = watch(join(root, ...pathSegments(path)), { persistent: false }, (_event, name) => listener(name))
         // A watcher that breaks (the folder was moved, the system ran out of handles) says so once.
         watcher.on("error", () => listener(null))
       } catch {
