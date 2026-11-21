@@ -69,6 +69,15 @@ const TIMESTAMP_KEYS = {
   restoredAt: "restored_at",
 } as const
 type TimestampField = keyof typeof TIMESTAMP_KEYS
+const EDITABLE_TIMESTAMPS = [
+  "createdAt",
+  "updatedAt",
+  "completedAt",
+  "archivedAt",
+  "unarchivedAt",
+  "trashedAt",
+  "restoredAt",
+] as const satisfies readonly TimestampField[]
 
 /** The frontmatter as the app understands it. `null` and `[]` stand for "no usable value". */
 export interface IssueFields {
@@ -264,6 +273,11 @@ export interface IssueEdit {
   readonly createdAt?: string
   readonly updatedAt?: string
   readonly completedAt?: string | null
+  /** The lifecycle times of spec 8.7. Each transition sets and removes the ones the spec names for it. */
+  readonly archivedAt?: string | null
+  readonly unarchivedAt?: string | null
+  readonly trashedAt?: string | null
+  readonly restoredAt?: string | null
   readonly description?: string
   /** One change to the updates of the issue (spec 8.5). */
   readonly update?: UpdateEdit
@@ -322,7 +336,7 @@ function fieldWrites(fields: IssueFields, edit: IssueEdit): { writes: FieldWrite
     )
     next.tags = [...edit.tags]
   }
-  for (const field of ["createdAt", "updatedAt", "completedAt"] as const) {
+  for (const field of EDITABLE_TIMESTAMPS) {
     const value = edit[field]
     if (value !== undefined && value !== fields[field]) {
       optional(TIMESTAMP_KEYS[field], value, renderQuoted)

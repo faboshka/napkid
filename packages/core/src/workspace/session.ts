@@ -1,10 +1,13 @@
 import {
+  type ArchiveCompletedRequest,
+  type ArchiveCompletedResult,
   type Attachment,
   type CreateIssueInput,
   CreateIssueInputSchema,
   type DiscardDraftRequest,
   DiscardDraftRequestSchema,
   type EmergencyDraft,
+  type EmptyTrashResult,
   err,
   formatTimestamp,
   type IpcResult,
@@ -18,10 +21,17 @@ import {
   ok,
   type RestoreRevisionRequest,
   RestoreRevisionRequestSchema,
+  type ReturnIssueRequest,
   type Revision,
   type RevisionInfo,
   type SaveDraftRequest,
   SaveDraftRequestSchema,
+  type StoredIssue,
+  type StoredIssueDetail,
+  type StoredIssueRequest,
+  type StoredLocation,
+  type TrashIssueRequest,
+  type TrashUsage,
   type WorkspaceConfig,
   type WorkspaceProblem,
 } from "@napkid/contracts"
@@ -60,9 +70,11 @@ import {
   runTransaction,
   TransactionConflict,
 } from "../persistence/transaction"
-import { attachmentNames, takenAttachmentNames, withAttachmentWarning } from "./attachments"
+import { attachmentNames, attachmentNamesIn, takenAttachmentNames, withAttachmentWarning } from "./attachments"
 import { readDrafts, removeDraft, writeDraft } from "./drafts"
 import type { Environment } from "./environment"
+import type { WorkspaceEvent } from "./events"
+import { createLifecycle, type LoadedIssue, type Relocation } from "./lifecycle"
 import { LOCK_REFRESH_INTERVAL_MS, type WorkspaceLock } from "./lock"
 import { issuePath, revisionPaths, WORKSPACE_PATHS } from "./paths"
 import {
@@ -77,15 +89,9 @@ import {
   withDuplicateRanks,
 } from "./scan"
 import { highestSeenId, readState, renderState, type WorkspaceState } from "./state"
+import { storedAttachmentDirectory, storedLocationOf } from "./stored"
 
-export type WorkspaceEvent =
-  | { readonly type: "issue-added" | "issue-changed"; readonly id: number; readonly version: string }
-  | { readonly type: "issue-removed"; readonly id: number }
-  | { readonly type: "problems-changed" }
-  /** A file was added to or removed from the attachments of an issue. The issue file did not change. */
-  | { readonly type: "attachments-changed"; readonly id: number }
-  /** The session stopped writing for good; the workspace has to be opened again. */
-  | { readonly type: "closed"; readonly code: "WORKSPACE_LOCK_LOST" | "WORKSPACE_RECOVERY_REQUIRED" }
+export type { WorkspaceEvent } from "./events"
 
 /**
  * An open workspace (spec 4.4, 10.2). Everything that changes it goes through this object, one
@@ -132,8 +138,36 @@ export interface WorkspaceSession {
   ): Promise<IpcResult<Attachment>>
   /** Removes an attachment file. This cannot be undone: attachments have no history. */
   deleteAttachment(id: number, name: string): Promise<IpcResult<null>>
-  /** The content of an attachment that is shown inline, for the preview (spec 14.4). */
+  /**
+   * The content of an attachment that is shown inline, for the preview (spec 14.4). Also for an
+   * issue in the archive or in the trash, whose read-only view shows the same images.
+   */
   readAttachment(id: number, name: string): Promise<IpcResult<{ data: Uint8Array; contentType: string }>>
+  /** Moves an active issue into the archive, with its attachment folder (spec 8.8). */
+  archiveIssue(id: number): Promise<IpcResult<null>>
+  /** Brings an archived issue back to the board. Validated first; see `restoreFromTrash`. */
+  unarchiveIssue(request: ReturnIssueRequest): Promise<IpcResult<IssueDetail>>
+  /** Moves an issue into the trash, from the board or from the archive (spec 8.10). */
+  trashIssue(request: TrashIssueRequest): Promise<IpcResult<null>>
+  /**
+   * Brings a trashed issue back to the board. Nothing moves until everything is in order: a status
+   * or a priority that no longer exists is answered with `VALIDATION_ERROR` and the field in the
+   * details, and the request is made again with a replacement (spec 8.10).
+   */
+  restoreFromTrash(request: ReturnIssueRequest): Promise<IpcResult<IssueDetail>>
+  /** Removes a trashed issue with its attachments, its history, and its drafts (spec 8.11). */
+  deletePermanently(id: number): Promise<IpcResult<null>>
+  emptyTrash(): Promise<IpcResult<EmptyTrashResult>>
+  /** The archived or the trashed issues, read from their files now (spec 5.1). */
+  listStored(location: StoredLocation): Promise<IpcResult<StoredIssue[]>>
+  getStored(request: StoredIssueRequest): Promise<IpcResult<StoredIssueDetail>>
+  trashUsage(): Promise<IpcResult<TrashUsage>>
+  /**
+   * Archives the completed issues whose waiting period is over (spec 8.9), each as an ordinary
+   * archive operation with the source `automatic`. Issues named as unsaved, and issues with an
+   * emergency draft on disk, stay on the board.
+   */
+  archiveCompleted(request: ArchiveCompletedRequest): Promise<IpcResult<ArchiveCompletedResult>>
   /** Keeps unsaved text against a crash. Changes no issue file and creates no revision. */
   saveDraft(request: SaveDraftRequest): Promise<IpcResult<null>>
   discardDraft(request: DiscardDraftRequest): Promise<IpcResult<null>>
@@ -174,7 +208,7 @@ type Draft = { -readonly [K in keyof IssueEdit]: IssueEdit[K] }
 /** One issue file on its way from what is on disk to what the operation wants there. */
 interface Rewrite {
   readonly id: number
-  readonly current: { readonly document: IssueDocument; readonly mtimeMs: number }
+  readonly current: LoadedIssue
   readonly next: IssueDocument
   readonly events: readonly RevisionEvent[]
 }
@@ -198,7 +232,13 @@ export function createSession(parts: SessionParts): WorkspaceSession {
   const index = new Map<number, IndexedIssue>(parts.issues.map((issue) => [issue.summary.id, issue]))
   let problems = [...parts.problems]
   let nextId = parts.state.nextId
-  let pending: { transaction: PendingTransaction; journal: Journal; ids: readonly number[] } | null = null
+  let pending: {
+    transaction: PendingTransaction
+    journal: Journal
+    ids: readonly number[]
+    /** The lists that the change, once it is through, will have changed. */
+    stored: readonly StoredLocation[]
+  } | null = null
   let stopped: CoreError | null = null
   let closed = false
   let tail: Promise<unknown> = Promise.resolve()
@@ -399,7 +439,7 @@ export function createSession(parts: SessionParts): WorkspaceSession {
       if (error instanceof TransactionConflict) {
         throw new CoreError(
           "ISSUE_CONFLICT",
-          `"${error.path}" was changed by another program just now. Nothing was saved.`,
+          `"${error.path}" was changed by another program just now. Nothing was changed.`,
           { details: { path: error.path } },
         )
       }
@@ -418,7 +458,14 @@ export function createSession(parts: SessionParts): WorkspaceSession {
       preservedIn: `${WORKSPACE_PATHS.transactions}/${outcome.journal.id}`,
     }
     if (outcome.status === "blocked") {
-      pending = { transaction, journal: outcome.journal, ids }
+      const touches = (directory: string): boolean =>
+        steps.some((step) =>
+          (step.op === "put" ? [step.target] : step.op === "move" ? [step.from, step.to] : [step.path]).some((path) =>
+            path.startsWith(`${directory}/`),
+          ),
+        )
+      const stored = (["archive", "trash"] as const).filter((location) => touches(WORKSPACE_PATHS[location]))
+      pending = { transaction, journal: outcome.journal, ids, stored }
       throw new CoreError(
         "OPERATION_PENDING",
         `The change is recorded but could not be completed: ${outcome.error.message}. Retry when the file is free.`,
@@ -442,6 +489,7 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     next: Uint8Array,
     events: readonly RevisionEvent[],
     source: RevisionSource,
+    relocation?: Relocation,
   ): Promise<PlannedStep[]> {
     const steps: PlannedStep[] = []
     const head = await readHead(fs, id)
@@ -461,7 +509,16 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     }
     // The issue file comes before its revision: it is the path other programs may touch, so a surprise
     // there stops the transaction before anything about it is added to the history.
-    steps.push({ op: "put", target: issuePath(id), data: next, before: current?.version ?? null })
+    if (relocation === undefined || current === null) {
+      steps.push({ op: "put", target: issuePath(id), data: next, before: current?.version ?? null })
+    } else {
+      // The new file is in place before the old one goes, so the issue is never without a file. A
+      // step of a journal must not undo an earlier one, which rules out moving the file and then
+      // writing over it: applied a second time after a crash, the move would not know its result.
+      steps.push({ op: "put", target: relocation.to, data: next, before: null })
+      steps.push({ op: "remove", path: relocation.from, entry: { kind: "file", hash: current.version } })
+      steps.push(...relocation.between)
+    }
     steps.push(...revision(next, environment.now(), source, events))
     return steps
   }
@@ -523,12 +580,16 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     return rewrites
   }
 
+  function rewriteSteps(rewrite: Rewrite): Promise<PlannedStep[]> {
+    const { document, mtimeMs } = rewrite.current
+    const current = { bytes: document.bytes, version: document.version, mtimeMs }
+    return issueSteps(rewrite.id, current, rewrite.next.bytes, rewrite.events, "application")
+  }
+
   async function commitRewrites(operation: string, rewrites: readonly Rewrite[]): Promise<void> {
     const steps: PlannedStep[] = []
     for (const rewrite of rewrites) {
-      const { document, mtimeMs } = rewrite.current
-      const current = { bytes: document.bytes, version: document.version, mtimeMs }
-      steps.push(...(await issueSteps(rewrite.id, current, rewrite.next.bytes, rewrite.events, "application")))
+      steps.push(...(await rewriteSteps(rewrite)))
     }
     await commit(
       operation,
@@ -1083,11 +1144,21 @@ export function createSession(parts: SessionParts): WorkspaceSession {
 
   async function readAttachment(id: number, name: string): Promise<{ data: Uint8Array; contentType: string }> {
     const contentType = inlineImageType(name)
-    await load(id)
-    if (contentType === null || !(attachmentCache.get(id)?.has(name) ?? false)) {
+    // An ID is in one place only, so the place of the issue says where its attachments are.
+    const location = index.has(id) ? null : await storedLocationOf(fs, id)
+    let directory = attachmentDirectory(id)
+    let names: ReadonlySet<string>
+    if (location === null) {
+      await load(id)
+      names = attachmentCache.get(id) ?? new Set()
+    } else {
+      directory = storedAttachmentDirectory(location, id)
+      names = await attachmentNamesIn(fs, directory)
+    }
+    if (contentType === null || !names.has(name)) {
       throw new CoreError("VALIDATION_ERROR", `Issue ${id} has no attachment "${name}" that can be shown.`)
     }
-    return { data: await fs.readFile(`${attachmentDirectory(id)}/${name}`), contentType }
+    return { data: await fs.readFile(`${directory}/${name}`), contentType }
   }
 
   async function drafts(): Promise<EmergencyDraft[]> {
@@ -1173,17 +1244,76 @@ export function createSession(parts: SessionParts): WorkspaceSession {
       )
     }
     await finishTransaction(fs, pending.journal.id)
-    const { ids } = pending
+    const { ids, stored } = pending
     pending = null
     for (const id of ids) {
+      // An issue that the change took off the board is not found, and leaves the index right here.
       const loaded = await load(id).catch(() => null)
       if (loaded !== null) {
         nextId = Math.max(nextId, id + 1)
         remember(loaded.document, loaded.mtimeMs)
+      } else {
+        attachmentCache.delete(id)
       }
+    }
+    for (const location of stored) {
+      emit({ type: "stored-changed", location })
     }
     return null
   }
+
+  const lifecycle = createLifecycle({
+    fs,
+    environment,
+    config,
+    assertWritable,
+    isWritable: () => stopped === null && pending === null,
+    load: (id) => load(id),
+    activeIssues: summaries,
+    columnOf,
+    categoryOf,
+    completionFor,
+    completed: (document, mtimeMs, edit) => completed(document, mtimeMs, edit, true),
+    edited,
+    issueSteps: (id, current, next, events, source, relocation) =>
+      issueSteps(
+        id,
+        { bytes: current.document.bytes, version: current.document.version, mtimeMs: current.mtimeMs },
+        next,
+        events,
+        source,
+        relocation,
+      ),
+    async rankChanges(others) {
+      const rewrites = await rankRewrites(others)
+      const steps: PlannedStep[] = []
+      for (const rewrite of rewrites) {
+        steps.push(...(await rewriteSteps(rewrite)))
+      }
+      return {
+        ids: rewrites.map((rewrite) => rewrite.id),
+        steps,
+        remember() {
+          for (const rewrite of rewrites) {
+            remember(rewrite.next, environment.now())
+          }
+        },
+      }
+    },
+    commit,
+    async adopt(document) {
+      // The attachment folder came back with the issue; its Warning is judged against what is there.
+      attachmentCache.set(document.fields.id, await attachmentNames(fs, document.fields.id))
+      return remember(document, environment.now())
+    },
+    forget(id) {
+      attachmentCache.delete(id)
+      if (index.delete(id)) {
+        emit({ type: "issue-removed", id })
+      }
+    },
+    emit,
+  })
 
   // Our own writes are reported here too. The look that follows finds the content the index already
   // has and says nothing (spec 11.4). Changes below `.napkid/` and to unrelated files are not followed.
@@ -1237,6 +1367,16 @@ export function createSession(parts: SessionParts): WorkspaceSession {
     importAttachment: (id, file) => enqueue(() => importAttachment(id, file)),
     deleteAttachment: (id, name) => enqueue(() => deleteAttachment(id, name)),
     readAttachment: (id, name) => enqueue(() => readAttachment(id, name)),
+    archiveIssue: (id) => enqueue(() => lifecycle.archive(id)),
+    unarchiveIssue: (request) => enqueue(() => lifecycle.unarchive(request)),
+    trashIssue: (request) => enqueue(() => lifecycle.trash(request)),
+    restoreFromTrash: (request) => enqueue(() => lifecycle.restoreFromTrash(request)),
+    deletePermanently: (id) => enqueue(() => lifecycle.deletePermanently(id)),
+    emptyTrash: () => enqueue(lifecycle.emptyTrash),
+    listStored: (location) => enqueue(() => lifecycle.list(location)),
+    getStored: (request) => enqueue(() => lifecycle.get(request)),
+    trashUsage: () => enqueue(lifecycle.usage),
+    archiveCompleted: (request) => enqueue(() => lifecycle.archiveCompleted(request)),
     listDrafts: () => enqueue(drafts),
     saveDraft: (request) => enqueue(() => saveDraft(request)),
     discardDraft: (request) => enqueue(() => discardDraft(request)),

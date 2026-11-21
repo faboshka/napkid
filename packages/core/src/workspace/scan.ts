@@ -99,17 +99,18 @@ export async function readIssueFile(
 }
 
 /**
- * Where else an issue ID is in use: another file in the root that stands for it, or a file in the
- * archive or the trash. `null` when the canonical file is the only one (spec 5.3).
+ * Where else an issue ID is in use: another file that stands for it, in the root, in the archive, or
+ * in the trash. `ownPath` is the file that is asked about. `null` when it is the only one (spec 5.3).
  */
-export async function findDuplicate(fs: FileSystem, id: number, ownName: string): Promise<string | null> {
+export async function findDuplicate(fs: FileSystem, id: number, ownPath: string): Promise<string | null> {
   for (const directory of ["", WORKSPACE_PATHS.archive, WORKSPACE_PATHS.trash]) {
     for (const entry of await listIfPresent(fs, directory)) {
       const name = parseIssueFileName(entry.name)
       const isFile = entry.kind === "file" || entry.kind === "symlink"
       const same = (name.kind === "canonical" || name.kind === "non-canonical") && name.id === id
-      if (same && isFile && !(directory === "" && entry.name === ownName)) {
-        return directory === "" ? entry.name : `${directory}/${entry.name}`
+      const path = directory === "" ? entry.name : `${directory}/${entry.name}`
+      if (same && isFile && path !== ownPath) {
+        return path
       }
     }
   }
@@ -152,6 +153,10 @@ export function describeIssue(document: IssueDocument, summary: IssueSummary): I
       text: update.text,
       hash: update.hash,
     })),
+    archivedAt: document.fields.archivedAt,
+    unarchivedAt: document.fields.unarchivedAt,
+    trashedAt: document.fields.trashedAt,
+    restoredAt: document.fields.restoredAt,
   }
 }
 

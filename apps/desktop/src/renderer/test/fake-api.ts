@@ -20,6 +20,7 @@ import {
   type IssueUpdate,
   inlineImageType,
   type IssuesChangedEvent,
+  type LifecycleChangedEvent,
   type MoveIssueRequest,
   type NapkidApi,
   type OpenRecentRequestedEvent,
@@ -28,10 +29,14 @@ import {
   type Preferences,
   type RecentWorkspace,
   type RestoreRevisionRequest,
+  type ReturnIssueRequest,
   type Revision,
   type RevisionEvent,
   type SaveDraftRequest,
   type SetPreferenceRequest,
+  type StoredIssue,
+  type StoredIssueDetail,
+  type StoredLocation,
   type ThemeChangedEvent,
   type ThemePreference,
   type WorkspaceConfig,
@@ -93,6 +98,11 @@ export interface FakeWorkspace {
   readonly attachments?: Readonly<Record<number, readonly string[]>>
   /** The history of each issue, oldest first. An issue without an entry has one revision: its creation. */
   readonly revisions?: Readonly<Record<number, readonly Revision[]>>
+  /** The issues in the archive and in the trash. Their descriptions, updates, and attachments are given like those of active issues. */
+  readonly archived?: readonly IssueSummary[]
+  readonly trashed?: readonly IssueSummary[]
+  /** Files in the archive or in the trash that cannot be read as issues. */
+  readonly unusable?: Readonly<Partial<Record<StoredLocation, readonly StoredIssue[]>>>
 }
 
 /** An update for tests. */
@@ -125,6 +135,8 @@ export interface FakeApi {
   readonly deleteAttachmentRequests: AttachmentRequest[]
   readonly revealAttachmentRequests: AttachmentRequest[]
   readonly restoreRequests: RestoreRevisionRequest[]
+  /** Every lifecycle call that changes something, with its request, in order. */
+  readonly lifecycleRequests: Array<{ call: string; request: unknown }>
   /** The addresses handed to `openExternalLink`. */
   readonly linkRequests: string[]
   readonly revealRequests: number[]
@@ -169,6 +181,10 @@ export interface FakeApi {
   /** Puts a broken issue file back exactly as it was. */
   repairIssue(id: number): void
   changeProblems(problems: readonly WorkspaceProblem[]): void
+  /** The issues the next automatic archiving finds due. */
+  makeDue(ids: readonly number[]): void
+  /** The IDs in the archive and in the trash. */
+  stored(location: StoredLocation): number[]
   issues(): IssueSummary[]
   description(id: number): string
   drafts(): EmergencyDraft[]
@@ -215,6 +231,8 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   const revealAttachmentRequests: AttachmentRequest[] = []
   const restoreRequests: RestoreRevisionRequest[] = []
   const attachmentListeners = new Set<(event: AttachmentsChangedEvent) => void>()
+  const lifecycleListeners = new Set<(event: LifecycleChangedEvent) => void>()
+  const lifecycleRequests: Array<{ call: string; request: unknown }> = []
   const calls: string[] = []
 
   let recent: RecentWorkspace[] = [...(options.recent ?? [])]
@@ -238,6 +256,13 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     `${region.issueId}:${region.type}:${region.updateId ?? ""}`
   /** Issues whose file has become a Problem: the reason, and the issue as it was. */
   const broken = new Map<number, { message: string; issue: IssueSummary }>()
+  const NOW = "2026-11-12T10:00:00Z"
+  const stored: Record<StoredLocation, Map<number, IssueSummary>> = { archive: new Map(), trash: new Map() }
+  let unusable: Partial<Record<StoredLocation, readonly StoredIssue[]>> = {}
+  /** The lifecycle times of each issue that has any (spec 6.2). */
+  const times = new Map<number, Pick<IssueDetail, "archivedAt" | "unarchivedAt" | "trashedAt" | "restoredAt">>()
+  const NO_TIMES = { archivedAt: null, unarchivedAt: null, trashedAt: null, restoredAt: null }
+  let due: number[] = []
 
   function openFake(workspace: FakeWorkspace, name: string): void {
     const base = defaultWorkspaceConfig(workspace.name ?? name)
@@ -250,6 +275,17 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     updates.clear()
     attachmentNames.clear()
     revisions.clear()
+    times.clear()
+    due = []
+    unusable = workspace.unusable ?? {}
+    stored.archive = new Map((workspace.archived ?? []).map((entry) => [entry.id, entry]))
+    stored.trash = new Map((workspace.trashed ?? []).map((entry) => [entry.id, entry]))
+    for (const id of stored.archive.keys()) {
+      times.set(id, { ...NO_TIMES, archivedAt: "2026-11-10T08:00:00Z" })
+    }
+    for (const id of stored.trash.keys()) {
+      times.set(id, { ...NO_TIMES, trashedAt: "2026-11-11T08:00:00Z" })
+    }
     for (const [id, text] of Object.entries(workspace.descriptions ?? {})) {
       descriptions.set(Number(id), normalize(text))
     }
@@ -293,7 +329,12 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   }
   const detail = (summary: IssueSummary): IssueDetail => {
     const text = descriptions.get(summary.id) ?? ""
-    return { ...summary, description: { text, hash: fakeHash(text) }, updates: [...(updates.get(summary.id) ?? [])] }
+    return {
+      ...summary,
+      description: { text, hash: fakeHash(text) },
+      updates: [...(updates.get(summary.id) ?? [])],
+      ...(times.get(summary.id) ?? NO_TIMES),
+    }
   }
   /** The files of an issue as the list call describes them. */
   const listed = (id: number): Attachment[] => {
@@ -547,6 +588,119 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     )
   }
 
+  const tellLifecycle = (location: StoredLocation): void => {
+    for (const listener of lifecycleListeners) {
+      listener({ location })
+    }
+  }
+  const rows = (location: StoredLocation): StoredIssue[] =>
+    [
+      ...[...stored[location].values()].map((entry) => ({
+        id: entry.id,
+        name: `${String(entry.id).padStart(6, "0")}.md`,
+        title: entry.title,
+        status: entry.status,
+        archivedAt: times.get(entry.id)?.archivedAt ?? null,
+        trashedAt: times.get(entry.id)?.trashedAt ?? null,
+        problem: null,
+      })),
+      ...(unusable[location] ?? []),
+    ].sort((a, b) => a.id - b.id)
+
+  /** Takes an issue off the board, or from the archive into the trash, as the core does. */
+  function sendAway(id: number, from: "board" | "archive", to: StoredLocation): IpcResult<null> {
+    let moved: IssueSummary
+    if (from === "board") {
+      const found = find(id)
+      if (!found.ok) {
+        return found.result
+      }
+      moved = found.issue
+      issues = issues.filter((entry) => entry.id !== id)
+    } else {
+      const found = stored.archive.get(id)
+      if (found === undefined) {
+        return err("ISSUE_NOT_FOUND", `Issue ${id} is not in the archive.`)
+      }
+      moved = found
+      stored.archive.delete(id)
+    }
+    stored[to].set(id, { ...moved, version: nextVersion(), updatedAt: NOW })
+    times.set(id, { ...(times.get(id) ?? NO_TIMES), [to === "archive" ? "archivedAt" : "trashedAt"]: NOW })
+    historyOf(id).push(
+      snapshotOf(id, historyOf(id).length + 1, [{ type: to === "archive" ? "archived" : "trashed" }], NOW),
+    )
+    if (from === "board") {
+      tellIssues({ type: "removed", id })
+    } else {
+      tellLifecycle("archive")
+    }
+    tellLifecycle(to)
+    return ok(null)
+  }
+
+  /** Brings an issue back to the board, with the checks of spec 8.10. */
+  function bringBack(request: ReturnIssueRequest, from: StoredLocation): IpcResult<IssueDetail> {
+    const found = stored[from].get(request.id)
+    if (found === undefined || config === null) {
+      return err("ISSUE_NOT_FOUND", `Issue ${request.id} is not in the ${from}.`)
+    }
+    const hasStatus = (status: string): boolean =>
+      config?.statuses.options.some((option) => option.id === status) === true
+    const hasPriority = (priority: string | null): boolean =>
+      priority === null || config?.priorities.options.some((option) => option.id === priority) === true
+    const status = hasStatus(found.status) ? found.status : request.status
+    if (status === undefined || !hasStatus(status)) {
+      return err(
+        "VALIDATION_ERROR",
+        `The status "${status ?? found.status}" of issue ${request.id} is not a status of this workspace. Choose one to bring the issue back with.`,
+        { field: "status", value: status ?? found.status },
+      )
+    }
+    const priority = hasPriority(found.priority) ? found.priority : request.priority
+    if (priority === undefined || !hasPriority(priority)) {
+      return err(
+        "VALIDATION_ERROR",
+        `The priority "${priority ?? found.priority}" of issue ${request.id} is not a priority of this workspace. Choose one, or none.`,
+        { field: "priority", value: priority ?? found.priority },
+      )
+    }
+    stored[from].delete(request.id)
+    const back = { ...found, status, priority, version: nextVersion(), updatedAt: NOW }
+    issues = [...issues, back]
+    times.set(request.id, {
+      ...(times.get(request.id) ?? NO_TIMES),
+      archivedAt: null,
+      trashedAt: null,
+      [from === "archive" ? "unarchivedAt" : "restoredAt"]: NOW,
+    })
+    historyOf(request.id).push(
+      snapshotOf(
+        request.id,
+        historyOf(request.id).length + 1,
+        [{ type: from === "archive" ? "unarchived" : "restored_from_trash" }],
+        NOW,
+      ),
+    )
+    tellIssues({ type: "added", id: request.id, version: back.version })
+    tellLifecycle(from)
+    return ok(detail(back))
+  }
+
+  function forgetTrashed(id: number): void {
+    stored.trash.delete(id)
+    times.delete(id)
+    descriptions.delete(id)
+    updates.delete(id)
+    attachmentNames.delete(id)
+    revisions.delete(id)
+    for (const [key, draft] of drafts) {
+      if (draft.issueId === id) {
+        drafts.delete(key)
+      }
+    }
+  }
+
   function restoreRevision(request: RestoreRevisionRequest): IpcResult<IssueDetail> {
     const found = find(request.id)
     if (!found.ok) {
@@ -603,6 +757,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     deleteAttachmentRequests,
     revealAttachmentRequests,
     restoreRequests,
+    lifecycleRequests,
     linkRequests,
     revealRequests,
     copyPathRequests,
@@ -715,6 +870,10 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
         listener()
       }
     },
+    makeDue: (ids) => {
+      due = [...ids]
+    },
+    stored: (location) => [...stored[location].keys()].sort((a, b) => a - b),
     issues: sorted,
     description: (id) => descriptions.get(id) ?? "",
     drafts: () => [...drafts.values()],
@@ -919,6 +1078,96 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
           restoreRequests.push(request)
           return answer("restoreRevision", () => restoreRevision(request))
         },
+      },
+      lifecycle: {
+        archive: (request) => {
+          lifecycleRequests.push({ call: "archive", request })
+          return answer("archive", () => sendAway(request.id, "board", "archive"))
+        },
+        unarchive: (request) => {
+          lifecycleRequests.push({ call: "unarchive", request })
+          return answer("unarchive", () => bringBack(request, "archive"))
+        },
+        trash: (request) => {
+          lifecycleRequests.push({ call: "trash", request })
+          return answer("trash", () => sendAway(request.id, request.from, "trash"))
+        },
+        restoreFromTrash: (request) => {
+          lifecycleRequests.push({ call: "restoreFromTrash", request })
+          return answer("restoreFromTrash", () => bringBack(request, "trash"))
+        },
+        deletePermanently: (request) => {
+          lifecycleRequests.push({ call: "deletePermanently", request })
+          return answer("deletePermanently", () => {
+            const listed = rows("trash").some((row) => row.id === request.id)
+            if (!listed) {
+              return err("ISSUE_NOT_FOUND", `Issue ${request.id} is not in the trash.`)
+            }
+            forgetTrashed(request.id)
+            unusable = { ...unusable, trash: (unusable.trash ?? []).filter((row) => row.id !== request.id) }
+            tellLifecycle("trash")
+            return ok(null)
+          })
+        },
+        emptyTrash: () => {
+          lifecycleRequests.push({ call: "emptyTrash", request: undefined })
+          return answer("emptyTrash", () => {
+            const ids = [...stored.trash.keys()]
+            for (const id of ids) {
+              forgetTrashed(id)
+            }
+            if (ids.length > 0) {
+              tellLifecycle("trash")
+            }
+            return ok({ deleted: ids.length })
+          })
+        },
+        listArchived: () => answer("listArchived", () => (config === null ? closed() : ok(rows("archive")))),
+        listTrashed: () => answer("listTrashed", () => (config === null ? closed() : ok(rows("trash")))),
+        get: (request) =>
+          answer("getStored", (): IpcResult<StoredIssueDetail> => {
+            const found = stored[request.location].get(request.id)
+            if (found === undefined) {
+              return err("ISSUE_NOT_FOUND", `Issue ${request.id} is not in the ${request.location}.`)
+            }
+            return ok({
+              location: request.location,
+              issue: detail(found),
+              attachments: [...(attachmentNames.get(request.id) ?? [])].sort(),
+              revisions: historyOf(request.id).length,
+            })
+          }),
+        getTrashUsage: () =>
+          answer("getTrashUsage", () => {
+            const ids = [...stored.trash.keys()]
+            const attachmentBytes = ids.reduce((total, id) => total + (attachmentNames.get(id) ?? []).length * 2048, 0)
+            const markdownBytes = ids.length * 512
+            const historyBytes = ids.length * 4096
+            return ok({
+              count: ids.length,
+              markdownBytes,
+              historyBytes,
+              attachmentBytes,
+              totalBytes: markdownBytes + historyBytes + attachmentBytes,
+            })
+          }),
+        archiveCompleted: (request) => {
+          lifecycleRequests.push({ call: "archiveCompleted", request })
+          return answer("archiveCompleted", () => {
+            if (config === null) {
+              return closed()
+            }
+            const archived = due.filter(
+              (id) => !request.unsaved.includes(id) && issues.some((entry) => entry.id === id),
+            )
+            due = due.filter((id) => !archived.includes(id))
+            for (const id of archived) {
+              sendAway(id, "board", "archive")
+            }
+            return ok({ archived })
+          })
+        },
+        onChanged: subscribe(lifecycleListeners),
       },
       recovery: {
         listDrafts: () =>

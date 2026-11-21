@@ -238,6 +238,18 @@ export function Metadata({ id, detail, config, disabled }: FieldProps) {
             <dd>{formatTime(detail.completedAt)}</dd>
           </>
         )}
+        {detail.unarchivedAt !== null && (
+          <>
+            <dt className="text-muted-foreground">Unarchived</dt>
+            <dd>{formatTime(detail.unarchivedAt)}</dd>
+          </>
+        )}
+        {detail.restoredAt !== null && (
+          <>
+            <dt className="text-muted-foreground">Restored from trash</dt>
+            <dd>{formatTime(detail.restoredAt)}</dd>
+          </>
+        )}
       </dl>
       {detail.warnings.length > 0 && (
         <ul aria-label="Warnings" className="flex flex-col gap-1 text-xs text-destructive">

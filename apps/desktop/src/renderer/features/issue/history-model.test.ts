@@ -23,6 +23,11 @@ describe("activity wording (spec 9.4)", () => {
     expect(words({ type: "update_deleted", updateId: "u" })).toBe("Update deleted")
     expect(words({ type: "update_restored", updateId: "u" })).toBe("Update restored")
     expect(words({ type: "revision_restored", revision: 4 })).toBe("Restored to revision 4")
+    expect(words({ type: "archived" })).toBe("Archived")
+    expect(words({ type: "archived" }, "automatic")).toBe("Archived automatically")
+    expect(words({ type: "unarchived" })).toBe("Brought back from the archive")
+    expect(words({ type: "trashed" })).toBe("Moved to the trash")
+    expect(words({ type: "restored_from_trash" })).toBe("Restored from the trash")
     expect(words({ type: "unknown", name: "issue_archived" })).toBe("Changed (issue_archived)")
   })
 

@@ -65,6 +65,7 @@ function harness() {
     onIssuesChanged: (event: IssuesChangedEvent) => events.push(`${event.type}:${event.id}`),
     onProblemsChanged: () => events.push("problems"),
     onAttachmentsChanged: (event) => events.push(`attachments:${event.id}`),
+    onLifecycleChanged: (event) => events.push(`lifecycle:${event.location}`),
     onStopped: (event) => stopped.push(event),
   })
   return {
@@ -471,6 +472,69 @@ describe("workspace controller", () => {
     expect(data(await h.controller.listRevisions(1))).toHaveLength(3)
   })
 
+  it("moves issues through archive and trash in the open workspace, and says which list changed (spec 8.7)", async () => {
+    const { controller, choose, events, folder } = harness()
+    data(await controller.create({ token: (await choose(path("w", "alpha")))?.token ?? "", name: "Alpha" }))
+    data(await controller.createIssue({ title: "One", status: "done" }))
+    data(await controller.createIssue({ title: "Two" }))
+    events.length = 0
+
+    expect(data(await controller.archiveIssue(1))).toBeNull()
+    expect(events).toEqual(["removed:1", "lifecycle:archive"])
+    expect(data(await controller.listStored("archive")).map((row) => [row.id, row.title])).toEqual([[1, "One"]])
+    const archived = data(await controller.getStored({ id: 1, location: "archive" }))
+    expect(archived).toMatchObject({ location: "archive", attachments: [], revisions: 2, issue: { title: "One" } })
+    // What crosses to the page names no folder (spec 14.4).
+    expect(JSON.stringify(archived)).not.toContain(path("w"))
+
+    events.length = 0
+    expect(data(await controller.unarchiveIssue({ id: 1 })).unarchivedAt).not.toBeNull()
+    expect(events).toEqual(["added:1", "lifecycle:archive"])
+
+    events.length = 0
+    data(await controller.trashIssue({ id: 2, from: "board" }))
+    expect(events).toEqual(["removed:2", "lifecycle:trash"])
+    expect(data(await controller.getTrashUsage())).toMatchObject({ count: 1, attachmentBytes: 0 })
+    expect(data(await controller.listStored("trash")).map((row) => row.id)).toEqual([2])
+    expect(data(await controller.restoreFromTrash({ id: 2 })).restoredAt).not.toBeNull()
+    data(await controller.trashIssue({ id: 2, from: "board" }))
+    data(await controller.trashIssue({ id: 1, from: "board" }))
+    events.length = 0
+    expect(data(await controller.deletePermanently(2))).toBeNull()
+    expect(data(await controller.emptyTrash())).toEqual({ deleted: 1 })
+    expect(events).toEqual(["lifecycle:trash", "lifecycle:trash"])
+    expect(await folder(path("w", "alpha")).stat(".napkid/history/000001")).toBeNull()
+    expect(data(await controller.createIssue({ title: "Three" })).id).toBe(3)
+  })
+
+  it("archives completed issues only when asked, and only those that are due (spec 8.9)", async () => {
+    const { controller, choose } = harness()
+    data(await controller.create({ token: (await choose(path("w", "alpha")))?.token ?? "", name: "Alpha" }))
+    data(await controller.createIssue({ title: "Just finished", status: "done" }))
+    // Completed a moment ago: nothing is due, whatever the window says about unsaved text.
+    expect(data(await controller.archiveCompleted({ unsaved: [] }))).toEqual({ archived: [] })
+    expect(controller.listActive()).toMatchObject({ ok: true, data: [{ id: 1 }] })
+  })
+
+  it("answers the lifecycle calls without a workspace like every other call", async () => {
+    const { controller } = harness()
+    const answers = [
+      await controller.archiveIssue(1),
+      await controller.unarchiveIssue({ id: 1 }),
+      await controller.trashIssue({ id: 1, from: "board" }),
+      await controller.restoreFromTrash({ id: 1 }),
+      await controller.deletePermanently(1),
+      await controller.emptyTrash(),
+      await controller.listStored("archive"),
+      await controller.getStored({ id: 1, location: "trash" }),
+      await controller.getTrashUsage(),
+      await controller.archiveCompleted({ unsaved: [] }),
+    ]
+    for (const answer of answers) {
+      expect(answer).toMatchObject({ ok: false, error: { code: "WORKSPACE_NOT_FOUND" } })
+    }
+  })
+
   it("answers the attachment and history calls without a workspace like every other call", async () => {
     const h = harness()
     for (const result of [
@@ -503,6 +567,7 @@ describe("workspace controller", () => {
       onIssuesChanged: () => undefined,
       onProblemsChanged: () => undefined,
       onAttachmentsChanged: () => undefined,
+      onLifecycleChanged: () => undefined,
       onStopped: () => undefined,
     })
     const choice = data(await controller.chooseFolder())

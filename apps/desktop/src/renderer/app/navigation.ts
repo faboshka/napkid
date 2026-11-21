@@ -1,7 +1,8 @@
 import type { EmergencyDraft } from "@napkid/contracts"
 import { dirtyIssues, type IssueStore, isDirty, unsavedRegions } from "@/stores/issue-store"
+import type { LifecycleStore } from "@/stores/lifecycle-store"
 import type { PromptStore } from "@/stores/prompt-store"
-import { issueOfTab, issueTab, type UiStore } from "@/stores/ui-store"
+import { issueOfTab, issueTab, isViewTab, type UiStore } from "@/stores/ui-store"
 import type { WorkspaceStore } from "@/stores/workspace-store"
 
 /**
@@ -29,6 +30,11 @@ export interface Navigation {
   currentIssue(): number | null
   /** Puts a recovered draft into the editor of its issue and shows it. False when the issue cannot be edited. */
   recover(draft: EmergencyDraft): Promise<boolean>
+  /**
+   * Takes an issue off the board, into the archive or the trash (spec 8.7), after asking what to do
+   * with text of it that is not saved. A failure is shown in the view of the issue.
+   */
+  sendAway(id: number, to: "archive" | "trash"): Promise<void>
 }
 
 export interface NavigationStores {
@@ -36,9 +42,10 @@ export interface NavigationStores {
   readonly issues: IssueStore
   readonly workspace: WorkspaceStore
   readonly prompts: PromptStore
+  readonly lifecycle: LifecycleStore
 }
 
-export function createNavigation({ ui, issues, workspace, prompts }: NavigationStores): Navigation {
+export function createNavigation({ ui, issues, workspace, prompts, lifecycle }: NavigationStores): Navigation {
   const dirty = (id: number): boolean => isDirty(issues.getState().entries[id])
 
   function isShown(id: number): boolean {
@@ -147,12 +154,12 @@ export function createNavigation({ ui, issues, workspace, prompts }: NavigationS
     },
 
     async closeActiveTab() {
-      const { activeTab, closeProblemsTab } = ui.getState()
+      const { activeTab, closeViewTab } = ui.getState()
       const id = issueOfTab(activeTab)
       if (id !== null) {
         await this.closeTab(id)
-      } else if (activeTab === "problems") {
-        closeProblemsTab()
+      } else if (isViewTab(activeTab)) {
+        closeViewTab(activeTab)
       }
     },
 
@@ -181,6 +188,19 @@ export function createNavigation({ ui, issues, workspace, prompts }: NavigationS
         releaseIfUnused(draft.issueId)
       }
       return recovered
+    },
+
+    async sendAway(id, to) {
+      if (!(await settleUnsaved([id]))) {
+        return
+      }
+      const result =
+        to === "archive" ? await lifecycle.getState().archive(id) : await lifecycle.getState().trash(id, "board")
+      if (!result.ok) {
+        // The reason belongs where the user asked for it; the lifecycle views have their own place for it.
+        lifecycle.getState().dismissError()
+        issues.getState().fail(id, result.error.message)
+      }
     },
   }
 }

@@ -90,6 +90,10 @@ Implement Markdown workspace export.
         hash: contentHash("Implement Markdown workspace export."),
       },
       updates: [],
+      archivedAt: null,
+      unarchivedAt: null,
+      trashedAt: null,
+      restoredAt: null,
     } satisfies IssueDetail)
     expect(await revisions(fs, "000001")).toEqual([
       {
@@ -104,8 +108,16 @@ Implement Markdown workspace export.
     ])
     expect(JSON.parse(await readText(fs, ".napkid/state.json")).next_id).toBe(2)
     expect(session.listActive()).toEqual(
-      [{ ...issue, description: undefined, updates: undefined }].map(
-        ({ description: _d, updates: _u, ...summary }) => summary,
+      [issue].map(
+        ({
+          description: _d,
+          updates: _u,
+          archivedAt: _a,
+          unarchivedAt: _ua,
+          trashedAt: _t,
+          restoredAt: _r,
+          ...summary
+        }) => summary,
       ),
     )
     expect(events).toEqual([{ type: "issue-added", id: 1, version: issue.version }])

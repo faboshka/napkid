@@ -102,6 +102,15 @@ external edit, the first change of a hand-written file, a move that rebalances a
 editing, deleting, and restoring an update, restoring a revision, and adding and deleting an
 attachment, where the issue file must stay as it is.
 
+`workspace/lifecycle-crash.test.ts` does the same for archive and trash, with a sweep of its own:
+there the whole workspace is compared, attachments, history, archive, and trash included, each issue
+must be in one place only, and drafts of other issues must survive. It covers archiving with
+attachments (scenario F), archiving over an external edit, unarchiving, coming back to a column
+that has to be given new ranks, moving to the trash from the board and from the archive, restoring,
+a permanent deletion, Empty Trash, and an automatic archive. Two more tests stop the process right
+after the commit point of an archive: one shows that the next opening finishes it, the other that
+the workspace stays closed for editing when it cannot be finished, with nothing lost.
+
 The complete sweep runs in memory. `integration/real-directory.test.ts` repeats it for creating an
 issue on a real directory, with one state per call, because every flush waits for the drive.
 
@@ -119,7 +128,9 @@ the retries of a blocked rename. They need the Windows sharing rules and run onl
 file needs a privilege on Windows that not every account has; that test skips itself there when the
 link cannot be created, and the same rule is tested through a directory junction, which needs none.
 The test of links in an attachment folder is built the same way: the folder as a junction on every
-system, a linked file where the account may create one.
+system, a linked file where the account may create one. A third Windows-only test holds an attached
+file open while its issue is archived: the folder cannot be renamed, the move waits as a pending
+operation, and Retry finishes it once the file is free.
 
 ## End-to-end tests
 
@@ -153,7 +164,11 @@ Things to know when writing one:
   `e2e/attachments.spec.ts` makes the same dialog return files, and answers the question about a
   large file.
 - `e2e/issue-view.ts` holds what the tests of the issue view share: where things are on screen and
-  on disk, and the collector of page errors.
+  on disk, the collector of page errors, and a valid image of one pixel.
+- A text that holds the time it was made at is made once and kept. A test that builds it a second
+  time to compare with gets another second now and then, and fails one run in four.
+- A role with a name matches every element whose name contains it. `Issue 1` also finds
+  `Issue 1, archived`; say `exact: true` where that matters.
 - A dropped file has to have a path, and a test cannot make one in the page. `dropFromDisk` in
   `e2e/attachments.spec.ts` puts real files into a file input of its own with Playwright and drops
   those. A pasted image is made in the page and has no path, as a screenshot in the clipboard has

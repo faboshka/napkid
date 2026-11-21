@@ -33,6 +33,8 @@ export type RevisionEvent =
     }
   /** The issue was set back to what an earlier revision holds; that revision is named. */
   | { readonly type: "revision_restored"; readonly revision: number }
+  /** The issue file moved between the board, the archive, and the trash (spec 8.7). */
+  | { readonly type: "archived" | "unarchived" | "trashed" | "restored_from_trash" }
 
 export const REVISION_META_VERSION = 1
 
@@ -67,6 +69,12 @@ export async function newestRevision(fs: FileSystem, id: number): Promise<number
     }
   }
   return newest
+}
+
+/** How many revisions the history of an issue holds. Reads no file. */
+export async function revisionCount(fs: FileSystem, id: number): Promise<number> {
+  const entries = await listIfPresent(fs, historyDirectory(id))
+  return entries.filter((entry) => entry.kind === "file" && SNAPSHOT_NAME.test(entry.name)).length
 }
 
 const MetadataSchema = z.object({

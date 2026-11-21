@@ -986,6 +986,12 @@ stateDiagram-v2
 - Status is preserved through every transition. While an issue is trashed its status has no meaning.
 - Every transition creates a revision and sets `updated_at`.
 - A transition on an issue with an unsaved draft first asks what to do with the draft.
+- The new file is written before the old one is removed, so an issue is never without a file. A file
+  that was edited outside the app is first recorded as it was found (9.3).
+- A transition is refused, with nothing changed, when the place the issue file or its attachment
+  directory would go to is taken, or when what stands where the attachment directory belongs is not
+  a directory. Nothing is merged, replaced, or followed (INV-1, INV-10).
+- Move to trash says where the issue is taken from: the board or the archive.
 
 ### 8.8 Archive
 
@@ -994,8 +1000,14 @@ stateDiagram-v2
 - Unarchiving is one click with no dialog in the normal case. A valid archived issue that lacks a newly
   required field returns to the board with a Warning. Corruption or an ID collision is reported and
   nothing is overwritten or repaired automatically.
+- An archived issue is judged like a trashed one when it comes back (8.10): a status or a priority
+  that no longer exists is replaced by the user in the same dialog, and the issue stays archived
+  until then. Configuration changes made in the app keep archived issues in step (7.7), so this
+  happens only after `config.yaml` was edited outside the app.
 - Archived issues are kept indefinitely and can be moved to trash.
 - The Archive view lists archived issues (ID, title, status, archived date) and loads details on demand.
+  A file there that cannot be read as the issue its name stands for is listed with the reason and
+  offers no action (INV-13).
 
 ### 8.9 Completion and automatic archiving
 
@@ -1016,6 +1028,13 @@ when it was completed. Evaluation runs after a workspace opens and then hourly w
 runs while the app is closed. Each automatic archive is an ordinary archive operation whose revision has
 source `automatic`. The UI shows a non-blocking notice with the count and a link to the Archive view.
 
+- The window asks for the evaluation, because only it knows which issues are being edited. The main
+  process decides what is due, with its own clock. An issue counts as having an unsaved draft while
+  one of its texts is in Write mode, changed or not, and while an emergency draft of it is on disk.
+- An issue that cannot be archived, for example because of what stands where its attachment
+  directory belongs, is left on the board and tried again the next time; the others are archived.
+- Nothing is evaluated while a committed change waits for a blocked file (10.4).
+
 ### 8.10 Trash
 
 - Trash holds issues the user removed on purpose, from the board or from the archive.
@@ -1024,6 +1043,9 @@ source `automatic`. The UI shows a non-blocking notice with the count and a link
 - The Trash view lists ID, title, and trashed date, and offers Restore, Delete permanently, and Empty
   Trash. It shows storage use (count, Markdown, history, attachments, total), computed when the view
   opens or is refreshed, never from the board.
+- A file in the trash that cannot be read as the issue its name stands for is listed with the reason.
+  It cannot be restored. It can be deleted permanently when its file name is the canonical one, which
+  says whose attachments and history go with it.
 
 Restore validates before moving anything. The issue stays in trash until restore can be committed.
 
@@ -1034,6 +1056,16 @@ Restore validates before moving anything. The issue stays in trash until restore
 | Priority no longer exists | The user chooses a replacement or clears it |
 | A newly required field has no value | Restored, with a Warning (same rule as unarchive) |
 
+- "The same ID" covers the archive too: an issue is in one place only. "Unsafe attachment paths"
+  are: something that is not a directory where the trashed attachment directory belongs, and
+  anything at all where it would go.
+- A replacement is used only for a value that no longer exists. A status or priority that still
+  exists is kept, whatever the request says. When both are gone the dialog asks for one after the
+  other. A priority of a workspace whose priority field is switched off is neither judged nor touched.
+- The revision of the restore records a replaced value as a `field_changed` event beside
+  `restored_from_trash`. An issue that enters a completed status this way gets its completion time
+  then (8.9).
+
 ### 8.11 Permanent deletion
 
 - Only from trash, only after explicit confirmation that names what will be lost. Empty Trash deletes
@@ -1041,6 +1073,13 @@ Restore validates before moving anything. The issue stays in trash until restore
 - Removes the issue file, its attachment directory, its history directory, and its drafts, as one
   transaction. After a crash the deletion is completed, never half-done.
 - The ID is not reused.
+- The issue file is removed last. If the user gives up on a deletion that cannot be finished (10.5),
+  the issue is still listed in the trash and can be deleted again.
+- Empty Trash is one transaction for every trashed issue: all of it or none. It is refused as a
+  whole when one issue cannot be deleted safely.
+- Only what napkid put there is removed. A symbolic link in the trash, or in place of a directory
+  that would be deleted, is never followed and never removed; the second refuses the deletion.
+  A link inside an attachment directory goes with the directory, and what it points at stays.
 
 ---
 
@@ -1454,7 +1493,12 @@ puts it down; Enter is left for opening.
   the user discards it.
 - Attachments list (8.6). Files dropped on the issue view or pasted into it are attached.
 - History: Activity and Versions (section 9), closed until the user opens it.
-- Archived and trashed issues show a read-only view with Unarchive or Restore.
+- Archived and trashed issues show a read-only view with Unarchive or Restore: the fields, the
+  lifecycle times, the description, the updates, the names of the attachments, and the number of
+  revisions. Attached images are shown as on the board. The same view takes the place of an issue
+  in a panel or a tab when that issue is archived or trashed, by the user or automatically.
+- Archive and Move to trash are offered while the issue file can be changed. Move to trash asks
+  nothing: the trash is the way back.
 
 ### 12.6 Editor and preview
 
@@ -1475,7 +1519,9 @@ puts it down; Enter is left for opening.
 
 ### 12.8 Archive, Trash, Settings, Problems
 
-- Archive (8.8) and Trash (8.10) are lists with their actions; details load on demand.
+- Archive (8.8) and Trash (8.10) are lists with their actions; details load on demand. A list is
+  read from disk when its tab is shown and on Refresh, and nothing of it is kept while the tab is
+  not on screen. The newest entry is first.
 - Settings has two parts. Workspace: name, statuses, priorities, field modes and visibility, tags
   (rename, merge), archiving, configuration history (list, preview, restore). Application: theme.
 - Problems: see 11.6.
@@ -1574,7 +1620,7 @@ Illustrative; the final API is small, typed, and organized by feature.
 | app | getInfo, getPreferences, setPreference, openExternalLink, openLogFolder, setCloseGuard, answerCloseRequest |
 | workspace | create, open, close, listRecent, getConfig, updateConfig, refresh, getProblems |
 | issues | listActive, get, create, applyChange (fields, description, and updates), move, reveal, copyPath |
-| lifecycle | archive, unarchive, trash, restoreFromTrash, deletePermanently, emptyTrash, listArchived, listTrashed, getTrashUsage |
+| lifecycle | archive, unarchive, trash, restoreFromTrash, deletePermanently, emptyTrash, listArchived, listTrashed, get (an archived or trashed issue in full), getTrashUsage, archiveCompleted (8.9) |
 | history | listRevisions, getRevision, restoreRevision |
 | configHistory | list, get, restore |
 | tags | list, rename, merge |
@@ -1584,8 +1630,9 @@ Illustrative; the final API is small, typed, and organized by feature.
 ### 13.3 Events
 
 The main process notifies the renderer about: issue added, changed, or removed from the active index;
-the attachments of an issue changed; problems changed; configuration changed; recovery state changed;
-automatic archiving done; theme changed. Events name the affected resource and carry its current version. The renderer treats them as
+the attachments of an issue changed; the archive or the trash changed; problems changed;
+configuration changed; recovery state changed; theme changed. Automatic archiving has no event: the
+window asks for it and the answer says what was archived (8.9). Events name the affected resource and carry its current version. The renderer treats them as
 prompts to update, not as the authoritative data. Two more events ask the window to do something that
 may need a question about unsaved content first: the user wants to close the window, and the menu asks
 for a recent workspace.

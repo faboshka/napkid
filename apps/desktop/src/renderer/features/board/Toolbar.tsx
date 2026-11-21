@@ -1,6 +1,6 @@
-import { CircleAlert, Filter, Plus, RefreshCw, X } from "lucide-react"
+import { Archive, CircleAlert, Filter, Plus, RefreshCw, Trash2, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { useUi, useWorkspace } from "@/app/stores"
+import { useLifecycle, useUi, useWorkspace } from "@/app/stores"
 import { Button } from "@/components/ui/button"
 import { Input, Select } from "@/components/ui/input"
 import { isArranged, knownTags, NO_VALUE, type SortKey } from "./model"
@@ -21,12 +21,13 @@ function Choice(props: { label: string; checked: boolean; onChange: () => void }
   )
 }
 
-/** The toolbar of the board (spec 12.2): new issue, quick find, filters, sort, refresh, problems, workspace. */
+/** The toolbar of the board (spec 12.2): new issue, quick find, filters, sort, archive, trash, problems, refresh, workspace. */
 export function Toolbar({ onCloseWorkspace }: { onCloseWorkspace: () => void }) {
   const config = useWorkspace((state) => state.workspace?.config)
   const issues = useWorkspace((state) => state.issues)
   const problemCount = useWorkspace((state) => state.problems.length)
   const refresh = useWorkspace((state) => state.refresh)
+  const reloadStored = useLifecycle((state) => state.reload)
   const ui = useUi((state) => state)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const find = useRef<HTMLInputElement>(null)
@@ -102,13 +103,29 @@ export function Toolbar({ onCloseWorkspace }: { onCloseWorkspace: () => void }) 
           </Button>
         )}
         <span className="flex-1" />
+        <Button variant="ghost" size="sm" onClick={() => ui.showTab("archive")}>
+          <Archive aria-hidden="true" />
+          Archive
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => ui.showTab("trash")}>
+          <Trash2 aria-hidden="true" />
+          Trash
+        </Button>
         {problemCount > 0 && (
           <Button variant="outline" size="sm" onClick={() => ui.showTab("problems")}>
             <CircleAlert aria-hidden="true" className="text-destructive" />
             Problems ({problemCount})
           </Button>
         )}
-        <Button variant="outline" size="sm" onClick={() => void refresh()}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            // Refresh looks at the folder anew: the board, and the archive and the trash where they show.
+            void refresh()
+            reloadStored()
+          }}
+        >
           <RefreshCw aria-hidden="true" />
           Refresh
         </Button>

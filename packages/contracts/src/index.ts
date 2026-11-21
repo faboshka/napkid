@@ -44,6 +44,7 @@ export {
   OpenWorkspaceRequestSchema,
   attachmentCalls,
   historyCalls,
+  lifecycleCalls,
   type RecentWorkspace,
   RecentWorkspaceSchema,
   recoveryCalls,
@@ -109,6 +110,30 @@ export {
   RevisionSourceSchema,
 } from "./history"
 export type { IpcCall } from "./ipc/call"
+export {
+  type ArchiveCompletedRequest,
+  ArchiveCompletedRequestSchema,
+  type ArchiveCompletedResult,
+  ArchiveCompletedResultSchema,
+  type EmptyTrashResult,
+  EmptyTrashResultSchema,
+  type LifecycleChangedEvent,
+  LifecycleChangedEventSchema,
+  type ReturnIssueRequest,
+  ReturnIssueRequestSchema,
+  type StoredIssue,
+  type StoredIssueDetail,
+  StoredIssueDetailSchema,
+  type StoredIssueRequest,
+  StoredIssueRequestSchema,
+  StoredIssueSchema,
+  type StoredLocation,
+  StoredLocationSchema,
+  type TrashIssueRequest,
+  TrashIssueRequestSchema,
+  type TrashUsage,
+  TrashUsageSchema,
+} from "./lifecycle"
 export { IPC_CHANNELS, IPC_EVENTS } from "./ipc/channels"
 export { err, type IpcError, IpcErrorSchema, type IpcResult, ok } from "./ipc/result"
 export {

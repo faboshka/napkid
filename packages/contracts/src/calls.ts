@@ -12,6 +12,17 @@ import {
   MoveTargetSchema,
   WorkspaceProblemSchema,
 } from "./issues"
+import {
+  ArchiveCompletedRequestSchema,
+  ArchiveCompletedResultSchema,
+  EmptyTrashResultSchema,
+  ReturnIssueRequestSchema,
+  StoredIssueDetailSchema,
+  StoredIssueRequestSchema,
+  StoredIssueSchema,
+  TrashIssueRequestSchema,
+  TrashUsageSchema,
+} from "./lifecycle"
 import { DiscardDraftRequestSchema, EmergencyDraftSchema, SaveDraftRequestSchema } from "./recovery"
 import { WorkspaceConfigSchema } from "./workspace"
 
@@ -176,6 +187,54 @@ export const historyCalls = {
     channel: IPC_CHANNELS.historyRestoreRevision,
     request: RestoreRevisionRequestSchema,
     response: IssueDetailSchema,
+  },
+} as const satisfies Record<string, IpcCall<unknown, unknown>>
+
+/** Archive and trash (spec 8.7 to 8.11). */
+export const lifecycleCalls = {
+  archive: { channel: IPC_CHANNELS.lifecycleArchive, request: IssueRequestSchema, response: Nothing },
+  unarchive: {
+    channel: IPC_CHANNELS.lifecycleUnarchive,
+    request: ReturnIssueRequestSchema,
+    response: IssueDetailSchema,
+  },
+  trash: { channel: IPC_CHANNELS.lifecycleTrash, request: TrashIssueRequestSchema, response: Nothing },
+  restoreFromTrash: {
+    channel: IPC_CHANNELS.lifecycleRestoreFromTrash,
+    request: ReturnIssueRequestSchema,
+    response: IssueDetailSchema,
+  },
+  /** Removes a trashed issue with its attachments, its history, and its drafts. It cannot be undone. */
+  deletePermanently: {
+    channel: IPC_CHANNELS.lifecycleDeletePermanently,
+    request: IssueRequestSchema,
+    response: Nothing,
+  },
+  emptyTrash: {
+    channel: IPC_CHANNELS.lifecycleEmptyTrash,
+    request: z.undefined(),
+    response: EmptyTrashResultSchema,
+  },
+  listArchived: {
+    channel: IPC_CHANNELS.lifecycleListArchived,
+    request: z.undefined(),
+    response: z.array(StoredIssueSchema),
+  },
+  listTrashed: {
+    channel: IPC_CHANNELS.lifecycleListTrashed,
+    request: z.undefined(),
+    response: z.array(StoredIssueSchema),
+  },
+  get: { channel: IPC_CHANNELS.lifecycleGet, request: StoredIssueRequestSchema, response: StoredIssueDetailSchema },
+  getTrashUsage: {
+    channel: IPC_CHANNELS.lifecycleGetTrashUsage,
+    request: z.undefined(),
+    response: TrashUsageSchema,
+  },
+  archiveCompleted: {
+    channel: IPC_CHANNELS.lifecycleArchiveCompleted,
+    request: ArchiveCompletedRequestSchema,
+    response: ArchiveCompletedResultSchema,
   },
 } as const satisfies Record<string, IpcCall<unknown, unknown>>
 

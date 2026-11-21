@@ -51,6 +51,10 @@ flowchart TD
   session --> scan
   session --> file["issues/issue-file.ts: parse, edit, self-check"]
   session --> history["history/revisions.ts"]
+  session --> lifecycle["workspace/lifecycle.ts: archive, trash, delete"]
+  lifecycle --> stored["workspace/stored.ts: the archive and trash folders"]
+  lifecycle --> file
+  stored --> scan
   session --> recovery
   scan --> file
   file --> frontmatter["issues/frontmatter.ts: YAML ranges"]
@@ -67,9 +71,9 @@ flowchart TD
 | `errors/` | `CoreError`: a stable code (spec 13.4) and a message that is safe to show. |
 | `persistence/` | The `FileSystem` interface with its path rules (INV-10) and three adapters; the durable single-file write; hashing; the redo journal with recovery. |
 | `markdown/` | Line splitting, code fences, markers, the regions of a body, the content check W4. |
-| `issues/` | File name and ID rules, frontmatter reading and editing, the issue file as a whole with its updates, classification against the configuration, rank generation, and the names and references of attachments. |
+| `issues/` | File name and ID rules, frontmatter reading and editing, the issue file as a whole with its updates, classification against the configuration, rank generation, the names and references of attachments, and the rule for when a completed issue is archived automatically. |
 | `history/` | Revision files and their metadata: writing, listing, and reading with the hash verified. |
-| `workspace/` | Paths, configuration loading, `state.json`, lock, scan, session, create and open, the attachment folders, and the emergency drafts. |
+| `workspace/` | Paths, configuration loading, `state.json`, lock, scan, session, create and open, the attachment folders, the emergency drafts, and archive and trash: `stored.ts` reads the two folders and plans the steps that move or delete what is in them, `lifecycle.ts` holds the transitions and uses the session through a narrow interface. |
 | `testing/` | What other packages may import for their tests: the in-memory and the fault-plan filesystem. |
 | `test-support/` | Helpers of the core's own tests. Not exported. |
 
@@ -114,11 +118,23 @@ sequenceDiagram
   against everything that is there, and a deletion is one removal. Neither goes through the journal.
   A crash leaves the file there whole or not at all
   ([ADR 0018](adr/0018-attachments-protocol-and-import.md)).
+- A lifecycle transition (spec 8.7) is one transaction, like every change: the issue file is written
+  at its new place with its lifecycle times, removed at the old one, its attachment folder is moved,
+  and a revision is added. The new file is in place before the old one goes. A permanent deletion is
+  one transaction of removals, with the issue file last, and Empty Trash is one transaction for all
+  of it ([ADR 0021](adr/0021-lifecycle-transactions.md)).
+- The archive and the trash are not in the index. They are read when a list or an issue of them is
+  asked for, and judged then (spec 5.1, 11.1). The session tells its listeners which of the two
+  changed.
+- Automatic archiving (spec 8.9) is a call like any other. The rule is a pure function of the file
+  and the configuration; the run archives what is due, one ordinary archive operation per issue,
+  and leaves out the issues it is told are being edited and those with an emergency draft on disk.
 - Decisions: [0006](adr/0006-frontmatter-edits-by-source-range.md) (editing),
   [0007](adr/0007-durable-writes.md) (durable writes), [0008](adr/0008-redo-journal.md) (journal),
   [0009](adr/0009-workspace-lock.md) (lock), [0010](adr/0010-reading-hand-written-files.md) (reading
   rules), [0011](adr/0011-rank-generation.md) (ranks),
-  [0020](adr/0020-updates-and-restoring-a-revision.md) (updates and restoring).
+  [0020](adr/0020-updates-and-restoring-a-revision.md) (updates and restoring),
+  [0021](adr/0021-lifecycle-transactions.md) (archive and trash).
 
 ## Processes
 
@@ -157,7 +173,7 @@ Electron lives in a module that does not import Electron:
 | `security/harden.ts` | Applies the above to the session and to every page (Electron glue). |
 | `ipc/ipc-handler.ts` | Wraps an operation for IPC: sender check, request validation, result envelope. |
 | `preferences-store.ts` | Application preferences in the user-data directory, written durably: the theme and the recent workspaces. |
-| `workspace-controller.ts` | The one open workspace: opens and closes sessions of the core, keeps the folders the user picked and the recent list, and turns session events into events for the window. It is also the only place that turns an issue ID or the name of an attachment into an absolute path, for Reveal in file manager and Copy file path, and the only place that reads a file from outside the workspace, when one is attached. |
+| `workspace-controller.ts` | The one open workspace: opens and closes sessions of the core, keeps the folders the user picked and the recent list, hands the calls of every group to the session, and turns session events into events for the window. It is also the only place that turns an issue ID or the name of an attachment into an absolute path, for Reveal in file manager and Copy file path, and the only place that reads a file from outside the workspace, when one is attached. |
 | `external-links.ts` | The whole path of a link from a click to the browser: check, question, hand-over (spec 14.6). |
 | `close-guard.ts` | Holds a closing window back while the page has unsaved text, and lets go when the page cannot answer. |
 | `menu.ts` | The application menu as a template. |
@@ -191,6 +207,7 @@ The groups so far (`packages/contracts/src/app.ts` and `calls.ts`):
 | `issues` | `listActive`, `get`, `create`, `applyChange`, `move`, `reveal`, `copyPath` | an issue was added, changed, or removed, with the version of its file |
 | `attachments` | `list`, `choose`, `importFiles`, `delete`, `reveal` | the files of an issue changed |
 | `history` | `listRevisions`, `getRevision`, `restoreRevision` | - |
+| `lifecycle` | `archive`, `unarchive`, `trash`, `restoreFromTrash`, `deletePermanently`, `emptyTrash`, `listArchived`, `listTrashed`, `get`, `getTrashUsage`, `archiveCompleted` | the archive or the trash changed |
 | `recovery` | `listDrafts`, `saveDraft`, `discardDraft` | - |
 
 Two rules shape them:
@@ -257,11 +274,15 @@ without touching globals.
 | `stores/workspace-store.ts` | The open workspace as the window knows it: configuration, recent list, issue summaries, Problems, the last failure, and the order of the cards while a move is on its way to disk. A projection: the core is authoritative, and the store asks again when told that something changed. |
 | `stores/ui-store.ts` | What the window shows and how: the tabs and which one shows, the issue in the side panel and its width, quick find, filters, sort, collapsed columns. Session-only, and reset when another workspace opens. |
 | `stores/issue-store.ts` | The issues that a panel or a tab shows, by ID: the issue as last read, whether its file is still available, one draft per text that is being edited (the description, each update, the update being written), the files and the revisions once a view has asked for them, and the last failure. It decides what a change on disk means for a draft (spec 11.5), writes and removes the emergency drafts, holds the drafts found after a crash, and knows where the cursor was last, so that a reference to an attachment goes there. |
+| `stores/lifecycle-store.ts` | Archive and trash: the rows of each list and the storage use of the trash while their tab is on screen, the archived or trashed issues that a view shows in full, the last failure, and the issues that were archived automatically and not yet acknowledged. Nothing is kept for a view that is closed. |
 | `stores/prompt-store.ts` | The question that waits for an answer, with a queue behind it. Code outside React asks through it and gets a promise. |
 
 `app/navigation.ts` ties the stores together for everything that moves between views or could lose
-unsaved text: opening an issue in the panel or a tab, closing either, closing the workspace, and the
-question that comes first (spec 12.9). No store knows another.
+unsaved text: opening an issue in the panel or a tab, closing either, closing the workspace,
+archiving or trashing an issue, and the question that comes first (spec 12.9). No store knows
+another. `app/App.tsx` asks for automatic archiving when a workspace has opened and every hour
+after that, with the issues that are in Write mode: only the window knows those
+([ADR 0021](adr/0021-lifecycle-transactions.md)).
 
 | Feature | Holds |
 |---|---|
@@ -270,6 +291,7 @@ question that comes first (spec 12.9). No store knows another.
 | `features/problems` | The banner and the Problems tab, with Retry and Choose status. |
 | `features/theme` | The theme switcher. |
 | `features/issue` | The issue view, shown by the side panel and by a tab: title and status, the fields, the description, the updates, the attachments, and the history. `MarkdownRegion.tsx` is one text with Preview and Write, its conflict notice, and Save and Cancel; the description, every update, and the new update are each one. `MarkdownEditor.tsx` is CodeMirror in a shadow tree ([ADR 0015](adr/0015-editor-in-a-shadow-tree.md)); `MarkdownPreview.tsx` renders Markdown under the safety rules of spec 14.4 and 14.6 and shows attached images. `History.tsx` has Activity and Versions; `history-model.ts` puts revisions into words; `DiffView.tsx` is the difference between two revisions ([ADR 0019](adr/0019-difference-view.md)). |
+| `features/lifecycle` | The Archive tab and the Trash tab (`StoredLists.tsx`), the read-only view of an archived or trashed issue with the way back, the dialog that asks for a replacement status or priority, the confirmation before a permanent deletion (`StoredIssue.tsx`), and the notice after automatic archiving. The issue view shows the read-only view in place of an issue that has left the board for the archive or the trash. |
 | `features/recovery` | The banner that offers drafts found after a crash. |
 | `features/prompts` | The dialog for the question that is waiting. |
 

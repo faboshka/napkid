@@ -59,6 +59,14 @@ export function describeEvent(
       return "Update restored"
     case "revision_restored":
       return `Restored to revision ${event.revision}`
+    case "archived":
+      return info.source === "automatic" ? "Archived automatically" : "Archived"
+    case "unarchived":
+      return "Brought back from the archive"
+    case "trashed":
+      return "Moved to the trash"
+    case "restored_from_trash":
+      return "Restored from the trash"
     case "unknown":
       return `Changed (${event.name})`
   }

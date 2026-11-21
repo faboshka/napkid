@@ -186,6 +186,49 @@ describe("W2: changing a field edits the file in place", () => {
     expect(edited(source, { priority: null })).toBe(source.replace("priority: high # bumped\n", ""))
   })
 
+  it("sets and removes the lifecycle times, each in its place in the standard order (spec 8.7)", () => {
+    const at = (day: number) => `2026-11-${day}T10:00:00Z`
+    const archived = edited(PLAIN, { archivedAt: at(12), updatedAt: at(12) })
+    expect(archived).toBe(
+      PLAIN.replace('rank: "V"\n', `rank: "V"\nupdated_at: "${at(12)}"\narchived_at: "${at(12)}"\n`),
+    )
+    const trashed = edited(archived, { trashedAt: at(13), updatedAt: at(13) })
+    expect(trashed).toBe(
+      PLAIN.replace(
+        'rank: "V"\n',
+        `rank: "V"\nupdated_at: "${at(13)}"\narchived_at: "${at(12)}"\ntrashed_at: "${at(13)}"\n`,
+      ),
+    )
+    // Back from the trash: both marks go, and the time of the return is kept.
+    const restored = edited(trashed, { trashedAt: null, archivedAt: null, restoredAt: at(14), updatedAt: at(14) })
+    expect(restored).toBe(
+      PLAIN.replace('rank: "V"\n', `rank: "V"\nupdated_at: "${at(14)}"\nrestored_at: "${at(14)}"\n`),
+    )
+    const unarchived = edited(archived, { archivedAt: null, unarchivedAt: at(15), updatedAt: at(15) })
+    expect(unarchived).toBe(
+      PLAIN.replace('rank: "V"\n', `rank: "V"\nupdated_at: "${at(15)}"\nunarchived_at: "${at(15)}"\n`),
+    )
+    expect(parse(unarchived).fields).toMatchObject({ archivedAt: null, unarchivedAt: at(15), trashedAt: null })
+  })
+
+  it("leaves the rest of a file alone when a lifecycle time is set: comments, unknown keys, the body", () => {
+    const source = file(
+      "# head",
+      "id: 42",
+      "title: Old   # the short name",
+      "status: todo",
+      "rank: V",
+      "source_id: JIRA-7",
+      'completed_at: "2026-11-01T00:00:00Z"',
+    )
+    expect(edited(source, { archivedAt: "2026-11-12T10:00:00Z" })).toBe(
+      source.replace(
+        'completed_at: "2026-11-01T00:00:00Z"\n',
+        'completed_at: "2026-11-01T00:00:00Z"\narchived_at: "2026-11-12T10:00:00Z"\n',
+      ),
+    )
+  })
+
   it("fills an empty value in front of its comment", () => {
     const source = file(
       "id: 42",

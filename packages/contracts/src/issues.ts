@@ -94,6 +94,11 @@ export const IssueDetailSchema = IssueSummarySchema.extend({
     hash: HashSchema,
   }),
   updates: z.array(IssueUpdateSchema),
+  /** The lifecycle times the file holds besides the completion time (spec 6.2, 12.5). */
+  archivedAt: TimestampSchema.nullable(),
+  unarchivedAt: TimestampSchema.nullable(),
+  trashedAt: TimestampSchema.nullable(),
+  restoredAt: TimestampSchema.nullable(),
 })
 export type IssueDetail = z.infer<typeof IssueDetailSchema>
 

@@ -120,9 +120,14 @@ describe("issue contracts", () => {
       version: HASH,
       description: { text: "", hash: HASH },
       updates: [{ id: "u", at: "2026-11-12T09:00:00Z", editedAt: null, deletedAt: null, text: "t", hash: HASH }],
+      archivedAt: null,
+      unarchivedAt: "2026-11-12T09:00:00Z",
+      trashedAt: null,
+      restoredAt: null,
     }
     expect(IssueDetailSchema.parse(detail)).toEqual(detail)
     expect(IssueDetailSchema.safeParse({ ...detail, path: "/absolute" }).success).toBe(false)
+    expect(IssueDetailSchema.safeParse({ ...detail, restoredAt: "yesterday" }).success).toBe(false)
     expect(WorkspaceProblemSchema.parse({ path: "000001.md", code: "symlink", message: "m" })).toEqual({
       path: "000001.md",
       code: "symlink",

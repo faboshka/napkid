@@ -1,10 +1,9 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, truncate, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { crc32, deflateSync } from "node:zlib"
 import type { Locator, Page } from "@playwright/test"
 import { expect, type RunningApp } from "./app"
-import { attachmentFolder, issuePath, issueText, openPanel, pageErrors } from "./issue-view"
+import { attachmentFolder, issuePath, issueText, openPanel, pageErrors, png } from "./issue-view"
 import { createIssue, createWorkspace, test as base } from "./workspace"
 
 // Attachments against real workspaces on disk (spec 8.6, 14.4; spec 21, Phase 4).
@@ -18,28 +17,6 @@ const test = base.extend<{ sources: string }>({
     await rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
   },
 })
-
-/** A valid PNG image of one pixel. */
-function png(): Buffer {
-  const chunk = (type: string, data: Buffer): Buffer => {
-    const body = Buffer.concat([Buffer.from(type, "latin1"), data])
-    const length = Buffer.alloc(4)
-    length.writeUInt32BE(data.length)
-    const check = Buffer.alloc(4)
-    check.writeUInt32BE(crc32(body))
-    return Buffer.concat([length, body, check])
-  }
-  const header = Buffer.alloc(13)
-  header.writeUInt32BE(1, 0)
-  header.writeUInt32BE(1, 4)
-  header.set([8, 6, 0, 0, 0], 8)
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk("IHDR", header),
-    chunk("IDAT", deflateSync(Buffer.from([0, 255, 0, 0, 255]))),
-    chunk("IEND", Buffer.alloc(0)),
-  ])
-}
 
 const attachmentsOf = (view: Locator): Locator => view.getByRole("region", { name: "Attachments" })
 const descriptionOf = (view: Locator): Locator => view.getByRole("region", { name: "Description" })

@@ -10,7 +10,8 @@ export type { PendingTransaction } from "./persistence/transaction"
 export { createNodeEnvironment, type Environment } from "./workspace/environment"
 export type { WorkspaceLockedDetails } from "./workspace/lock"
 export { workspaceDirectory } from "./workspace/node-workspace"
-export type { WorkspaceEvent, WorkspaceSession } from "./workspace/session"
+export type { WorkspaceEvent } from "./workspace/events"
+export type { WorkspaceSession } from "./workspace/session"
 export {
   createWorkspace,
   type DirectoryInspection,

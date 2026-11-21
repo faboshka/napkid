@@ -21,8 +21,10 @@ workspace/
     history/000001/            revisions of issue 1
       000001.md                  snapshot
       000001.json                metadata
-    archive/                   archived issues (Phase 5)
-    trash/                     trashed issues (Phase 5)
+    archive/                   archived issues
+      000042.md
+      attachments/000042/        its attachments
+    trash/                     trashed issues, in the same form
     recovery/
       transactions/            journals and staged content of interrupted operations
       staging/                 single files on their way into place
@@ -236,6 +238,39 @@ it sees in any file name in the root, the archive, or the trash, or in any direc
 history. A missing or unreadable file is rebuilt that way, with a new `workspace_id` if the old one is
 lost.
 
+## Archive and trash
+
+An archived issue is its issue file in `.napkid/archive/`, a trashed one in `.napkid/trash/`. The
+file is the same file, under the same name, with one more time in its frontmatter. Its attachment
+folder goes with it and keeps its place relative to the file: `.napkid/archive/attachments/<id>/`
+beside `.napkid/archive/<id>.md`. A reference in the text therefore stays valid wherever the issue
+is, and an archived issue can be read in any Markdown tool. The history does not move: it is in
+`.napkid/history/<id>/` for every issue, wherever the issue is.
+
+| Move | Files | Frontmatter |
+|---|---|---|
+| Archive | root to `archive/` | `archived_at` is set |
+| Unarchive | `archive/` to root | `archived_at` is removed, `unarchived_at` is set |
+| Move to trash | root or `archive/` to `trash/` | `trashed_at` is set; `archived_at` stays if it was there |
+| Restore | `trash/` to root | `trashed_at` and `archived_at` are removed, `restored_at` is set |
+
+- Every move also sets `updated_at` and adds a revision with the event `archived`, `unarchived`,
+  `trashed`, or `restored_from_trash`. An issue that napkid archived on its own has the source
+  `automatic` in that revision. Status and `rank` are not changed by a move away from the board.
+- An issue that comes back keeps its `rank` when no issue in its column has it, and goes to the top
+  of the column otherwise. A status or a priority that the configuration no longer has is replaced
+  by what the user chooses then, and the revision records that as a `field_changed` event.
+- An ID is in one place only. A file in the root whose ID is also in the archive or in the trash is
+  a Problem (`duplicate-id`), and napkid moves no issue to a place where its file name or its
+  attachment folder already exists.
+- Deleting a trashed issue for good removes `.napkid/trash/<id>.md`, its attachment folder there,
+  `.napkid/history/<id>/`, and its drafts. Its ID is not given to another issue: `next_id` in
+  `state.json` only grows.
+- napkid lists and moves only files under their canonical names. A file in these folders that it
+  cannot read as the issue its name stands for is listed with the reason and is not repaired. A
+  symbolic link there is never followed, moved, or removed. Other programs are not meant to change
+  these folders; what is found in them is judged when it is used.
+
 ## History
 
 Every change napkid commits to an issue adds a revision: `.napkid/history/<id>/<revision>.md`, a full
@@ -260,7 +295,7 @@ copy of the issue file, and `<revision>.json`:
 | `revision` | Counts from 1 per issue. File names pad it to six digits. |
 | `timestamp` | When the change was committed. For source `external`: the modification time of the file. |
 | `source` | `application`, `external`, `automatic`, or `migration`. |
-| `events` | What changed. Written so far: `issue_created`, `external_change`, `description_changed`, `field_changed` with `field`, `from`, `to`, `rank_changed` with `from` and `to`, `update_added`, `update_edited`, `update_deleted`, `update_restored`, each with `update_id`, and `revision_restored` with `revision`, the number of the revision that was restored. The lifecycle types of spec 9.2 arrive with their features. An event of a type napkid does not know is shown by its name. |
+| `events` | What changed. Written so far: `issue_created`, `external_change`, `description_changed`, `field_changed` with `field`, `from`, `to`, `rank_changed` with `from` and `to`, `update_added`, `update_edited`, `update_deleted`, `update_restored`, each with `update_id`, `revision_restored` with `revision`, the number of the revision that was restored, and `archived`, `unarchived`, `trashed`, and `restored_from_trash`, which carry nothing else. An event of a type napkid does not know is shown by its name. |
 | `content_hash` | `sha256:` and the SHA-256 of the snapshot bytes in lowercase hex. |
 
 Revisions are never changed. A snapshot that no longer has its `content_hash`, and a revision whose

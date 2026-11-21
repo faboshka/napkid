@@ -2,6 +2,7 @@ import type { NapkidApi } from "@napkid/contracts"
 import { createContext, type ReactNode, useContext } from "react"
 import { useStore } from "zustand"
 import type { IssueStore, IssueStoreState } from "@/stores/issue-store"
+import type { LifecycleStore, LifecycleStoreState } from "@/stores/lifecycle-store"
 import type { PromptState, PromptStore } from "@/stores/prompt-store"
 import type { UiState, UiStore } from "@/stores/ui-store"
 import type { WorkspaceStore, WorkspaceStoreState } from "@/stores/workspace-store"
@@ -12,6 +13,7 @@ export interface Stores {
   readonly workspace: WorkspaceStore
   readonly ui: UiStore
   readonly issues: IssueStore
+  readonly lifecycle: LifecycleStore
   readonly prompts: PromptStore
   readonly navigation: Navigation
 }
@@ -41,6 +43,10 @@ export function useUi<T>(selector: (state: UiState) => T): T {
 
 export function useIssues<T>(selector: (state: IssueStoreState) => T): T {
   return useStore(useStores().issues, selector)
+}
+
+export function useLifecycle<T>(selector: (state: LifecycleStoreState) => T): T {
+  return useStore(useStores().lifecycle, selector)
 }
 
 export function usePrompts<T>(selector: (state: PromptState) => T): T {
