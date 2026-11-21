@@ -209,7 +209,9 @@ test("asks before it copies a file of more than 100 MB, and copies nothing when 
   await expect(editor).toContainText("[small.txt](attachments/000001/small.txt)")
   await expect(editor).not.toContainText("recording")
   await descriptionOf(view).getByRole("button", { name: "Save" }).click()
-  await expect.poll(() => issueText(folder)).toContain("[small.txt](attachments/000001/small.txt)\n")
+  // Back in Preview: the app has the answer to the save, not only the file.
+  await expect(descriptionOf(view).getByRole("radio", { name: "Preview" })).toBeChecked()
+  expect(await issueText(folder)).toContain("[small.txt](attachments/000001/small.txt)\n")
   expect(await issueText(folder)).not.toContain("recording")
 })
 

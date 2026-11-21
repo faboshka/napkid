@@ -13,7 +13,7 @@ criteria are defined in [spec section 21](spec.md#21-development-phases).
 | 3 | Editing and navigation | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 4 | Updates, attachments, history | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 5 | Archive and trash | Done. Merged; every job green on Windows, macOS, and Linux. |
-| 6 | Configuration | Built and verified on macOS. Committed and pushed on the branch `add-configuration`; what CI showed is not recorded yet. |
+| 6 | Configuration | Built and verified on macOS. On the branch `add-configuration`, in a pull request. There the `e2e` job on Windows failed once, in the cleanup after one test, for a reason in the test fixtures (see [Outside the phases](#outside-the-phases)); what the other jobs showed is not recorded yet. |
 | 7 | Hardening and release | Not started |
 
 ## Phase 0 - Foundation
@@ -571,6 +571,7 @@ Not run: nothing of this phase is committed or pushed.
 | The packaged smoke test knows the groups of the preload API | Fixed in Phase 3. It still expected the single group of Phase 0 and had been failing since Phase 2 without being run. It passes on macOS, with the groups of Phases 4 to 6 added. |
 | Try again for a change that waits for a file (spec 10.4) | Built on 2026-11-21 on the owner's word, after Phase 6 and before Phase 7 ([note](notes/2026-11-21-try-again-for-a-waiting-change.md)). Verified on macOS, and committed with Phase 6; what CI showed is not recorded yet. |
 | A shortcut pressed on the button of a card was lost ([note](notes/2026-11-21-shortcut-lost-on-the-button-of-a-card.md)) | Fixed on 2026-11-21, on the branch of Phase 6, after its commit. Found through the `e2e` job on macOS, which failed twice on pushes to `main`, one of them the push of Phase 4, at the same step of `issue.spec.ts`, while the pull requests were green. The fault is shown and fixed; that it is what failed in CI was not reproduced locally and is to be confirmed on `main`. Not committed; CI has not run. |
+| The end-to-end fixtures removed the workspace under the running app ([note](notes/2026-11-21-workspace-removed-under-the-running-app.md)) | Fixed on 2026-11-21, in the fixtures and two tests; the app is unchanged. Found through the `e2e` job on Windows on the pull request of Phase 6: the steps of one test passed, and the cleanup after it ran until the test was out of time. The cause was replayed on macOS; that it is what happened on Windows is to be confirmed by the pull request. Not committed. |
 
 What was run for the Try again, on macOS, on 2026-11-21: `pnpm check` (2474 tests, the 3 Windows-only
 ones skipped), `pnpm test:coverage` (floors passed, 92.6% of lines), `pnpm test:e2e` (48 tests, one
@@ -589,6 +590,16 @@ new, the 3 Windows-only ones skipped), `pnpm test:coverage` (floors passed, 92.6
 macOS, on the pull request if the macOS jobs run there and on `main`. If the first test of
 `issue.spec.ts` fails again at its Ctrl/Cmd+W, the explanation in the note is wrong, and the
 output the job keeps (`e2e-results-macos-15`) is the next thing to read.
+
+What was run for the fixtures, on macOS, on 2026-11-21: `pnpm check` (2477 tests, the 3 Windows-only
+ones skipped), `pnpm test:e2e` (48 tests, two complete runs, and `updates.spec.ts` with
+`attachments.spec.ts` five times in a row), and gitleaks over the history and a copy of the tree.
+Two things were tried with a test written for the purpose and removed again: the workspace folder
+is still there when the app ends, and a test that ends with unsaved text fails after eleven seconds
+with the new message and leaves no process. Coverage, packaging, and the packaged smoke test were
+not run again: the app has not changed since they last passed. To confirm after the push: `e2e` on
+Windows. If a test there fails with "The app was still open", its name says where to look; if the
+cleanup still runs out of time, the explanation in the note is wrong.
 
 Still to do on GitHub, unless it is done: in the branch rule for `main`, require the status check
 `required` and take the single jobs off the list.

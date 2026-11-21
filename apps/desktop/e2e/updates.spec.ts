@@ -167,6 +167,8 @@ test("scenario B: an update changed on both sides is a conflict; both versions s
   await item.getByRole("button", { name: "Save my version" }).click()
   await expect(item).toContainText("The common start. My addition.")
   await expect(item.getByRole("alert")).toBeHidden()
+  // The update is out of the editor again: the app has the answer to the save, not only the file.
+  await expect(item.getByRole("button", { name: "Edit" })).toBeVisible()
   await expect
     .poll(async () => (await blocksIn(folder)).map((block) => block.text))
     .toEqual(["The common start. My addition."])

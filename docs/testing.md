@@ -208,9 +208,15 @@ Things to know when writing one:
 - The editor is addressed by its role and name; Playwright looks into its shadow tree. An assertion
   on text "in the panel" also matches text in the editor, so wait for the mode to be Preview before
   reading a file that a save should have changed.
+- The app is closed before its workspace folder is removed: `launch` in `e2e/workspace.ts` names
+  `folder`, so the folder is set up first and taken down last. A folder that goes while the app has
+  it open makes a change that is still being written fail, and the app then holds on to the text
+  and asks before it closes ([note](notes/2026-11-21-workspace-removed-under-the-running-app.md)).
 - An app with unsaved text asks before it closes. The fixture gives an app ten seconds to close on
-  request when a test ends and then ends its process, so a test that stops in that state fails for
-  its own reason and not by hanging.
+  request when a test ends and then ends it with everything it started, as after a crash. A test
+  that had failed keeps its own reason; one that had passed fails with this one. So a test ends
+  with everything saved or discarded, and one that saves text as its last step waits for the window
+  to show it, not only for the file.
 - A crash is `endAbruptly(app)`, followed by `launch({ afterAnotherInstance: true })` on the same
   user-data directory. On Windows, ending one process leaves the processes it started, which keep
   files of the profile open, so `endAbruptly` ends the whole tree there. And the app allows one
