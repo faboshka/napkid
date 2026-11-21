@@ -13,7 +13,7 @@ criteria are defined in [spec section 21](spec.md#21-development-phases).
 | 3 | Editing and navigation | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 4 | Updates, attachments, history | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 5 | Archive and trash | Done. Merged; every job green on Windows, macOS, and Linux. |
-| 6 | Configuration | Built and verified on macOS. Not committed yet; CI has not run. |
+| 6 | Configuration | Built and verified on macOS. Committed and pushed on the branch `add-configuration`; what CI showed is not recorded yet. |
 | 7 | Hardening and release | Not started |
 
 ## Phase 0 - Foundation
@@ -569,9 +569,10 @@ Not run: nothing of this phase is committed or pushed.
 |---|---|
 | One required check for the `ci` workflow ([ci.md](ci.md#the-required-check)) | Merged. Its script was run locally against sample results: it passes only when every needed job passed. |
 | The packaged smoke test knows the groups of the preload API | Fixed in Phase 3. It still expected the single group of Phase 0 and had been failing since Phase 2 without being run. It passes on macOS, with the groups of Phases 4 to 6 added. |
-| Try again for a change that waits for a file (spec 10.4) | Built on 2026-11-21 on the owner's word, after Phase 6 and before Phase 7 ([note](notes/2026-11-21-try-again-for-a-waiting-change.md)). Verified on macOS, on the same working tree as Phase 6. Not committed; CI has not run. |
+| Try again for a change that waits for a file (spec 10.4) | Built on 2026-11-21 on the owner's word, after Phase 6 and before Phase 7 ([note](notes/2026-11-21-try-again-for-a-waiting-change.md)). Verified on macOS, and committed with Phase 6; what CI showed is not recorded yet. |
+| A shortcut pressed on the button of a card was lost ([note](notes/2026-11-21-shortcut-lost-on-the-button-of-a-card.md)) | Fixed on 2026-11-21, on the branch of Phase 6, after its commit. Found through the `e2e` job on macOS, which failed twice on pushes to `main`, one of them the push of Phase 4, at the same step of `issue.spec.ts`, while the pull requests were green. The fault is shown and fixed; that it is what failed in CI was not reproduced locally and is to be confirmed on `main`. Not committed; CI has not run. |
 
-What was run for the last row, on macOS, on 2026-11-21: `pnpm check` (2474 tests, the 3 Windows-only
+What was run for the Try again, on macOS, on 2026-11-21: `pnpm check` (2474 tests, the 3 Windows-only
 ones skipped), `pnpm test:coverage` (floors passed, 92.6% of lines), `pnpm test:e2e` (48 tests, one
 of them new, two complete runs, and the new one five times in a row), `pnpm package` with
 `pnpm smoke:packaged`, gitleaks over the history and a copy of the tree, `pnpm deps:audit`, and 20
@@ -579,6 +580,15 @@ deliberate defects, of which 19 were caught and one showed code that did its wor
 removed. To confirm after the push: `e2e` on Linux runs `waiting.spec.ts`, which takes the write
 permission from a folder; on Windows that test skips itself, and the banner is to be tried by hand
 (Phase 5, hand test 3, and Phase 6, hand test 8).
+
+What was run for the lost shortcut, on macOS, on 2026-11-21: `pnpm check` (2477 tests, three of them
+new, the 3 Windows-only ones skipped), `pnpm test:coverage` (floors passed, 92.6% of lines),
+`pnpm test:e2e` (48 tests, two complete runs, and `issue.spec.ts` five times in a row),
+`pnpm package` with `pnpm smoke:packaged`, gitleaks over the history and a copy of the tree,
+`pnpm deps:audit`, and two deliberate defects, both caught. To confirm after the push: `e2e` on
+macOS, on the pull request if the macOS jobs run there and on `main`. If the first test of
+`issue.spec.ts` fails again at its Ctrl/Cmd+W, the explanation in the note is wrong, and the
+output the job keeps (`e2e-results-macos-15`) is the next thing to read.
 
 Still to do on GitHub, unless it is done: in the branch rule for `main`, require the status check
 `required` and take the single jobs off the list.

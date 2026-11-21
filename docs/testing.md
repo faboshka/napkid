@@ -216,6 +216,11 @@ Things to know when writing one:
   files of the profile open, so `endAbruptly` ends the whole tree there. And the app allows one
   instance per profile: for a moment after the old one is gone, a new one still leaves at once. The
   option starts the app until it stays.
+- A key goes to the element that has the focus, and an element that a click has just hidden keeps
+  the focus until the window has drawn again. A shortcut pressed right after such a click can arrive
+  at the hidden element, so nothing on the way from there to the window may stop it
+  ([note](notes/2026-11-21-shortcut-lost-on-the-button-of-a-card.md)). In a component test the focus
+  leaves a hidden element at once; a test that needs the key there sends it there with `fireEvent`.
 - A key name is not a key press. `Shift+z` holds Shift and sends the key of an unshifted `z`, which
   no keyboard does; the editor reads that as Ctrl+Z. Write the key that the keyboard would send:
   `Shift+Z`.

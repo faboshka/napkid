@@ -1,5 +1,5 @@
 import type { EmergencyDraft } from "@napkid/contracts"
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 import { App } from "@/app/App"
@@ -145,6 +145,52 @@ describe("side panel and issue tabs (spec 12.3, 12.4)", () => {
     await user.click(within(await card(1)).getByRole("button", { name: "Open issue 1 in a tab" }))
     await user.click(screen.getByRole("button", { name: "Close #1 First" }))
     await waitFor(() => expect(tabs()).toEqual([]))
+  })
+
+  it("closes a tab with Ctrl+W that goes to the button of a card which opened the tab", async () => {
+    const { user } = renderApp()
+    const open = within(await card(2)).getByRole("button", { name: "Open issue 2 in a tab" })
+    await user.click(open)
+    expect(selectedTab()).toBe("#2 Second")
+
+    // In the app the board is out of sight now, and the button keeps the focus until the window has
+    // drawn again: a key pressed before that goes to the button. Here the focus leaves at once, so
+    // the key is sent to the button by hand.
+    fireEvent.keyDown(open, { key: "w", ctrlKey: true })
+
+    await waitFor(() => expect(tabs()).toEqual([]))
+    expect(selectedTab()).toBe("Board")
+  })
+
+  it("lets the shortcuts of the window through while the button of a card has the focus (spec 12.10)", async () => {
+    const { user } = renderApp()
+    const open = within(await card(1)).getByRole("button", { name: "Open issue 1 in a tab" })
+
+    open.focus()
+    await user.keyboard("{Control>}f{/Control}")
+    expect(screen.getByRole("searchbox", { name: "Quick find" })).toHaveFocus()
+
+    open.focus()
+    await user.keyboard("{Control>}n{/Control}")
+    expect(await screen.findByRole("dialog", { name: "New issue" })).toBeVisible()
+  })
+
+  it("opens the tab with Enter or Space on the button of a card: no drag starts and no panel opens", async () => {
+    for (const key of ["{Enter}", " "]) {
+      const { user } = renderApp()
+      within(await card(2))
+        .getByRole("button", { name: "Open issue 2 in a tab" })
+        .focus()
+
+      await user.keyboard(key)
+
+      expect(selectedTab()).toBe("#2 Second")
+      // A card that is picked up with the keyboard says so.
+      expect(document.querySelector('[aria-pressed="true"]')).toBeNull()
+      await user.click(screen.getByRole("tab", { name: "Board" }))
+      expect(screen.queryByRole("complementary")).not.toBeInTheDocument()
+      cleanup()
+    }
   })
 
   it("lets the width of the panel be changed with the keyboard", async () => {
