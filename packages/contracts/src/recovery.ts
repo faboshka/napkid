@@ -48,3 +48,31 @@ export const DiscardDraftRequestSchema = z.discriminatedUnion("type", [
   z.strictObject({ issueId: IssueIdSchema, type: z.literal("update"), updateId: UpdateIdSchema.nullable() }),
 ])
 export type DiscardDraftRequest = z.infer<typeof DiscardDraftRequestSchema>
+
+/**
+ * A change that was interrupted and that the app cannot finish by itself (spec 10.5). A workspace
+ * that holds one does not open; the `WORKSPACE_RECOVERY_REQUIRED` error carries this as its details.
+ * Every path is relative to the workspace.
+ */
+export const InterruptedChangeSchema = z.strictObject({
+  id: z.string().min(1),
+  /** A short name of what was being done. `unknown` when the record of the change cannot be read. */
+  operation: z.string(),
+  /**
+   * `blocked`: a file could not be reached, and trying again may help. `unexpected-state`: a file is
+   * neither what it was before the change nor what the change makes of it. `unreadable-journal`: the
+   * record of the change itself cannot be read.
+   */
+  reason: z.enum(["blocked", "unexpected-state", "unreadable-journal"]),
+  /** The path that stopped it. */
+  path: z.string(),
+  message: z.string(),
+  /** Every path the change touches, in order. Empty when its record cannot be read. */
+  paths: z.array(z.string()),
+  /** Where the content it was going to write is kept. */
+  preservedIn: z.string(),
+})
+export type InterruptedChange = z.infer<typeof InterruptedChangeSchema>
+
+/** Where a change that is given up goes, with what it was going to write (spec 10.5). */
+export const SET_ASIDE_PATH = ".napkid/recovery/set-aside"

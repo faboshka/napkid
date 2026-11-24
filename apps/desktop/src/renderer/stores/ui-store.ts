@@ -1,3 +1,4 @@
+import { PANEL_WIDTH_MIN } from "@napkid/contracts"
 import { createStore, type StoreApi } from "zustand/vanilla"
 import { type BoardSort, type BoardView, MANUAL_ORDER, NO_VALUE } from "@/features/board/model"
 
@@ -19,7 +20,7 @@ export function issueOfTab(tab: TabId): number | null {
   return tab.startsWith("issue:") ? Number(tab.slice("issue:".length)) : null
 }
 
-export const PANEL_MIN_WIDTH = 320
+export const PANEL_MIN_WIDTH = PANEL_WIDTH_MIN
 export const PANEL_DEFAULT_WIDTH = 480
 
 /** What the window shows and how (spec 12.14). Session-only: none of it is stored anywhere (spec 12.7). */

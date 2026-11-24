@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect } from "./app"
@@ -186,6 +186,136 @@ test("scenario R: a status set to an unknown value outside the app is a Problem 
   expect(await titles(page, "In Progress")).toEqual(["Will be blocked"])
   expect(await readFile(path, "utf8")).toContain("status: in-progress\n")
   await expect(banner).toBeHidden()
+})
+
+test("takes a file that needs attention to an editor and to the file manager, and hands the page no path", async ({
+  launch,
+  folder,
+}) => {
+  const app = await launch()
+  const { page } = app
+  await createWorkspace(app, folder, "Attention")
+  await createIssue(page, "Fine")
+  // Neither the editor nor the file manager is really started in a test.
+  await app.electron.evaluate(({ shell }) => {
+    const seen = { opened: [] as string[], revealed: [] as string[] }
+    Object.assign(globalThis, { napkidShell: seen })
+    shell.openPath = (path: string) => {
+      seen.opened.push(path)
+      return Promise.resolve("")
+    }
+    shell.showItemInFolder = (path: string) => {
+      seen.revealed.push(path)
+    }
+  })
+  const broken = join(folder, "000007.md")
+  await writeFile(broken, "Written by hand, without a frontmatter.\n")
+
+  const banner = page.getByRole("region", { name: "Workspace problems" })
+  await banner.getByRole("button", { name: "View problems" }).click()
+  const entry = page.getByRole("listitem", { name: "000007.md" })
+  await expect(entry).toContainText("No frontmatter")
+  await entry.getByRole("button", { name: "Open in editor" }).click()
+  await entry.getByRole("button", { name: "Reveal in file manager" }).click()
+  const seen = () =>
+    app.electron.evaluate(
+      () => (globalThis as unknown as { napkidShell: { opened: string[]; revealed: string[] } }).napkidShell,
+    )
+  await expect.poll(seen).toEqual({ opened: [broken], revealed: [broken] })
+  await expect(entry.getByRole("alert")).toHaveCount(0)
+
+  // The page can name only a file that the list holds, and no answer carries a path.
+  const answers = await page.evaluate(async () => [
+    await window.napkid.workspace.openProblem({ path: "000001.md" }),
+    await window.napkid.workspace.revealProblem({ path: "../000007.md" }),
+    await window.napkid.workspace.openProblem({ path: "000007.md" }),
+    await window.napkid.workspace.revealProblem({ path: "000007.md" }),
+  ])
+  expect(answers).toMatchObject([
+    { ok: false, error: { code: "INVALID_PATH" } },
+    { ok: false, error: { code: "INVALID_PATH" } },
+    { ok: true, data: { opened: true, message: "" } },
+    { ok: true, data: null },
+  ])
+  expect(JSON.stringify(answers)).not.toContain(folder)
+  expect((await seen()).opened).toEqual([broken, broken])
+
+  // Put right in the editor, the file is an issue again without anything being asked of the app.
+  await writeFile(broken, issueFile(7, "Put right outside"))
+  await expect(page.getByText("Every file in this workspace is fine.")).toBeVisible()
+  await page.getByRole("tab", { name: "Board" }).click()
+  expect(await titles(page, "Todo")).toEqual(["Put right outside"])
+})
+
+test("looks at the workspace again when the window gets the focus (spec 11.3)", async ({ launch, folder }) => {
+  const app = await launch()
+  const { page } = app
+  await createWorkspace(app, folder, "Focus")
+  await writeFile(
+    join(folder, "000007.md"),
+    // Complete but for the file it refers to, so that the missing file is the one thing to warn about.
+    issueFile(7, "Written by hand", 'rank: "V"\n').replace(
+      "Written in another editor.",
+      "[Report](attachments/000007/report.pdf)",
+    ),
+  )
+  const card = page.getByRole("button", { name: /^Issue 7:/ })
+  await expect(card).toContainText("Warning")
+
+  // The folders of the attachments are not watched, so nobody tells the app that the file came.
+  await mkdir(join(folder, "attachments", "000007"), { recursive: true })
+  await writeFile(join(folder, "attachments", "000007", "report.pdf"), "A report.")
+  // A pause, for once: long enough for a look that a watcher would cause, to show that none comes.
+  await page.waitForTimeout(1000)
+  await expect(card).toContainText("Warning")
+
+  await app.electron.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0]?.emit("focus")
+  })
+  await expect(card).not.toContainText("Warning")
+})
+
+test("closes a workspace whose folder is no longer there, says that the folder is gone, and opens it again once it is back", async ({
+  launch,
+  folder,
+}) => {
+  const app = await launch()
+  const { page } = app
+  // The workspace is reached through a link in the path above it, and the link is what is taken away:
+  // the path leads nowhere then, as after a rename in the file manager or with a drive that was pulled
+  // out. The folder itself is not renamed, because Windows renames no folder while a program holds
+  // something inside it open, and the app watches `.napkid`.
+  const kept = join(folder, "kept", "workspace")
+  await mkdir(kept, { recursive: true })
+  const way = join(folder, "way")
+  await symlink(join(folder, "kept"), way, "junction")
+  await createWorkspace(app, join(way, "workspace"), "Moving")
+  await createIssue(page, "Stays in its folder")
+
+  await rm(way)
+  await page.getByRole("button", { name: "Refresh" }).click()
+  await expect(page.getByRole("button", { name: "Create workspace" })).toBeVisible()
+  await expect(page.getByRole("tab", { name: "Board" })).toHaveCount(0)
+  // One message, and it says what happened.
+  await expect(page.getByRole("alert")).toHaveText([
+    /The folder of this workspace is gone or cannot be reached\. The workspace has been closed here\./,
+  ])
+  // Nothing was made where the folder had been, and nothing is missing where it is.
+  expect(await stat(way).catch(() => null)).toBeNull()
+  expect((await readdir(kept)).sort()).toEqual([".napkid", "000001.md"])
+
+  // INV-14: the folder is back, as a drive is that was plugged in again, with the lock the app could
+  // not remove from it. The app that left it opens the workspace at once and asks nothing (spec 10.8).
+  await symlink(join(folder, "kept"), way, "junction")
+  await page
+    .getByRole("navigation", { name: "Recent workspaces" })
+    .getByRole("button", { name: /^Moving/ })
+    .click()
+  await expect(page.getByRole("tab", { name: "Board" })).toBeVisible()
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await expect(page.getByRole("button", { name: /^Issue 1:/ })).toBeVisible()
+  await createIssue(page, "Made after the folder came back")
+  expect((await readdir(kept)).sort()).toEqual([".napkid", "000001.md", "000002.md"])
 })
 
 test("shows what other programs do: edits, new files, deletions, and broken files; archive and trash stay off the board", async ({

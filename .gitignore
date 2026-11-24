@@ -7,6 +7,8 @@ dist/
 out/
 release/
 *.tsbuildinfo
+# Made anew for every package from the inventory of the dependencies (pnpm notices)
+apps/desktop/build/THIRD-PARTY-NOTICES.txt
 
 # Coverage and test reports
 coverage/

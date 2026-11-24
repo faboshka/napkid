@@ -239,7 +239,7 @@ const FIELD_NAMES = {
   "set-tags": "tags",
 } as const
 
-type StopCode = "WORKSPACE_LOCK_LOST" | "WORKSPACE_RECOVERY_REQUIRED"
+type StopCode = "WORKSPACE_LOCK_LOST" | "WORKSPACE_RECOVERY_REQUIRED" | "WORKSPACE_NOT_FOUND"
 type Draft = { -readonly [K in keyof IssueEdit]: IssueEdit[K] }
 
 /** One issue file on its way from what is on disk to what the operation wants there. */
@@ -346,10 +346,39 @@ export function createSession(parts: SessionParts): { session: WorkspaceSession;
     }
   }
 
+  /** Whether the folder of the workspace is not there any more. A look that fails says nothing. */
+  async function folderIsGone(): Promise<boolean> {
+    try {
+      return (await fs.stat("")) === null
+    } catch {
+      return false
+    }
+  }
+
+  function gone(): CoreError {
+    return new CoreError(
+      "WORKSPACE_NOT_FOUND",
+      "The folder of this workspace is gone or cannot be reached. It has been closed here.",
+    )
+  }
+
+  /**
+   * The lock is not ours any more (spec 10.8). When it is missing because the whole folder is missing,
+   * nobody took it, and saying that another napkid did would send the user looking for one.
+   */
+  async function lockLost(error: CoreError): Promise<{ error: CoreError; code: StopCode }> {
+    return (await folderIsGone())
+      ? { error: gone(), code: "WORKSPACE_NOT_FOUND" }
+      : { error, code: "WORKSPACE_LOCK_LOST" }
+  }
+
   const stopRefreshing = environment.repeat(LOCK_REFRESH_INTERVAL_MS, () => {
-    lock.refresh().catch((error: unknown) => {
+    lock.refresh().catch(async (error: unknown) => {
       if (error instanceof CoreError && error.code === "WORKSPACE_LOCK_LOST" && stopped === null) {
-        halt(error, "WORKSPACE_LOCK_LOST")
+        const lost = await lockLost(error)
+        if (stopped === null) {
+          halt(lost.error, lost.code)
+        }
       } else if (stopped === null) {
         environment.log("warn", `The workspace lock could not be refreshed: ${String(error)}`)
       }
@@ -494,7 +523,8 @@ export function createSession(parts: SessionParts): { session: WorkspaceSession;
               await lock.verify()
             } catch (error) {
               if (error instanceof CoreError && error.code === "WORKSPACE_LOCK_LOST") {
-                stop(error, "WORKSPACE_LOCK_LOST")
+                const lost = await lockLost(error)
+                stop(lost.error, lost.code)
               }
               throw error
             }
@@ -1153,6 +1183,10 @@ export function createSession(parts: SessionParts): { session: WorkspaceSession;
 
   /** Brings the configuration and the index in line with the disk (spec 7.10, 11.3). */
   async function reconcile(): Promise<null> {
+    // A folder that is gone is not an empty workspace: it is said, and nothing is made of it (INV-13).
+    if (await folderIsGone()) {
+      stop(gone(), "WORKSPACE_NOT_FOUND")
+    }
     const file = await configuration.lookAtFile()
     // Another configuration judges every issue differently, also the ones whose files did not change.
     await look(file.rescan ? new Map() : index)
@@ -1475,22 +1509,58 @@ export function createSession(parts: SessionParts): { session: WorkspaceSession;
       void enqueue(reconcile)
     })
   }
-  const unwatchRoot = fs.watchDirectory?.("", (name) => {
-    if (!closed && stopped === null && (name === null || parseIssueFileName(name).kind !== "not-a-candidate")) {
-      lookSoon()
-    }
-  })
   // Of everything below `.napkid/`, only the configuration is another program's to change (spec 11.2).
   const configName = WORKSPACE_PATHS.config.slice(WORKSPACE_PATHS.internal.length + 1)
-  const unwatchConfig = fs.watchDirectory?.(WORKSPACE_PATHS.internal, (name) => {
-    if (!closed && stopped === null && (name === null || name === configName)) {
-      lookSoon()
+  const watches: Array<{
+    readonly path: string
+    readonly follows: (name: string) => boolean
+    stop: (() => void) | null
+  }> = [
+    { path: "", follows: (name) => parseIssueFileName(name).kind !== "not-a-candidate", stop: null },
+    { path: WORKSPACE_PATHS.internal, follows: (name) => name === configName, stop: null },
+  ]
+
+  /** Starts the watchers that are not running. One that cannot be started is left for the next time. */
+  function watch(): void {
+    for (const entry of watches) {
+      // A look can still be under way when the workspace stops; nothing is started for it then.
+      if (entry.stop !== null || stopped !== null) {
+        continue
+      }
+      try {
+        entry.stop =
+          fs.watchDirectory?.(
+            entry.path,
+            (name) => {
+              if (!closed && stopped === null && (name === null || entry.follows(name))) {
+                lookSoon()
+              }
+            },
+            () => {
+              // What happened around the end of a watcher was not reported: look once (spec 11.3). It
+              // is started again by the next look the user causes, not by this one, so that a folder
+              // that cannot be watched does not keep the app looking at it without end.
+              entry.stop = null
+              if (!closed && stopped === null) {
+                lookSoon()
+              }
+            },
+          ) ?? null
+      } catch (error) {
+        environment.log(
+          "warn",
+          `"${entry.path === "" ? "The workspace folder" : entry.path}" cannot be watched: ${String(error)}`,
+        )
+      }
     }
-  })
+  }
+  watch()
 
   function stopWatching(): void {
-    unwatchRoot?.()
-    unwatchConfig?.()
+    for (const entry of watches) {
+      entry.stop?.()
+      entry.stop = null
+    }
     cancelReconcile?.()
     cancelReconcile = null
   }
@@ -1525,7 +1595,13 @@ export function createSession(parts: SessionParts): { session: WorkspaceSession;
         const request: IssueChange = { type: "set-status", value: status, seen: document.fields.status }
         return change(id, request, { allowUnknownStatus: true })
       }),
-    refresh: () => enqueue(reconcile),
+    refresh: () =>
+      enqueue(async () => {
+        await reconcile()
+        // The window got the focus, or the user asked: a watcher that ended is started again.
+        watch()
+        return null
+      }),
     listRevisions: (id) => enqueue(() => revisionsOf(id)),
     getRevision: (id, number) => enqueue(() => revision(id, number)),
     restoreRevision: (request) => enqueue(() => restore(request)),

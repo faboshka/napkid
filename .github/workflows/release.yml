@@ -1,0 +1,58 @@
+name: release
+
+# For a version tag: builds the artifacts on every system, runs the packaged smoke test on each, and
+# makes a draft release that holds them. A person reads the draft and publishes it; nothing is
+# published from here (spec 16.3, 19.3). Everything but the draft is the `package` workflow, which
+# also runs for every pull request, so that this one has little left to fail on.
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: package
+    uses: ./.github/workflows/package.yml
+    with:
+      tag: ${{ github.ref_name }}
+    permissions:
+      contents: read
+      # The job that puts the files together takes the artifacts of this run.
+      actions: read
+
+  draft:
+    name: draft release
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      # To make the draft. Nothing else in the repository's workflows may write.
+      contents: write
+      # To take the files that `package` put together.
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Take the files of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}
+        run: gh run download "${RUN}" --name release-assets --dir "${RUNNER_TEMP}/assets"
+
+      - name: Make the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          gh release create "${TAG}" \
+            --draft \
+            --verify-tag \
+            --title "napkid ${VERSION}" \
+            --notes-file "docs/releases/${VERSION}.md" \
+            "${RUNNER_TEMP}"/assets/*

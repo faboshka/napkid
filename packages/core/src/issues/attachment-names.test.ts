@@ -93,13 +93,13 @@ describe("attachment references (spec 8.6, INV-12)", () => {
     expect(attachmentReference(1234567, "report.pdf")).toBe("[report.pdf](attachments/1234567/report.pdf)")
   })
 
-  it("is an image for what is shown inline and a link for everything else, SVG included", () => {
-    for (const name of ["a.png", "a.PNG", "a.jpg", "a.jpeg", "a.gif", "a.webp"]) {
+  it("is an image for what is shown inline, an SVG among them, and a link for everything else", () => {
+    for (const name of ["a.png", "a.PNG", "a.jpg", "a.jpeg", "a.gif", "a.webp", "a.svg"]) {
       expect(inlineImageType(name), name).not.toBeNull()
       expect(attachmentReference(1, name).startsWith("!["), name).toBe(true)
     }
     expect(inlineImageType("photo.JPG")).toBe("image/jpeg")
-    for (const name of ["drawing.svg", "report.pdf", "notes.md", "page.html", "README", ".png"]) {
+    for (const name of ["report.pdf", "notes.md", "page.html", "README", ".png", "drawing.svg.html"]) {
       expect(inlineImageType(name), name).toBeNull()
       expect(attachmentReference(1, name).startsWith("["), name).toBe(true)
     }

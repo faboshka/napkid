@@ -12,8 +12,10 @@
 | [dependencies.md](dependencies.md) | Production dependencies: purpose and license. |
 | [adr/](adr/README.md) | Decision records. |
 | [notes/](notes/) | Dated notes: problems met, investigations, spike results. |
+| [user/](user/README.md) | User documentation: installing, working with the app, what to do when something is in the way. |
+| [releases/](releases/) | The notes of each release, one file for each version. The release workflow publishes them. |
 
-Documents are created when they have content. `user/` arrives with the release (Phase 7).
+Documents are created when they have content.
 
 Rules for everything in this directory are in [spec section 20](spec.md#20-documentation): ASCII
 characters only, mermaid for diagrams, the current state only, one fact in one place.

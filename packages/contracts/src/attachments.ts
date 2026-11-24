@@ -47,13 +47,19 @@ export function attachmentDirectory(issueId: number): string {
   return `attachments/${String(issueId).padStart(6, "0")}`
 }
 
-/** File types the app shows inline. An SVG is left out on purpose: it can carry script. */
+/**
+ * File types the app shows inline, always as an image element and never in any other way.
+ *
+ * An SVG can carry script, links, and references to other files. Used as an image, none of it has
+ * any effect: the runtime draws the picture and runs, follows, and loads nothing (ADR 0025).
+ */
 const INLINE_IMAGE_TYPES: Readonly<Record<string, string>> = {
   png: "image/png",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
   gif: "image/gif",
   webp: "image/webp",
+  svg: "image/svg+xml",
 }
 
 /** The content type of an attachment that is shown inline, or `null` for one that is only linked. */

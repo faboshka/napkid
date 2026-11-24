@@ -18,15 +18,21 @@ describe("attachments (spec 8.6, 14.4)", () => {
     expect(attachmentDirectory(1234567)).toBe("attachments/1234567")
   })
 
-  it("shows only raster images inline, by extension in any case, and never an SVG", () => {
+  it("shows images inline by their extension, in any case, and nothing that is not an image", () => {
     expect(inlineImageType("shot.png")).toBe("image/png")
     expect(inlineImageType("photo.JPG")).toBe("image/jpeg")
     expect(inlineImageType("photo.jpeg")).toBe("image/jpeg")
     expect(inlineImageType("moving.gif")).toBe("image/gif")
     expect(inlineImageType("small.webp")).toBe("image/webp")
     expect(inlineImageType("archive.tar.png")).toBe("image/png")
-    // An SVG can carry script, so it is a link like any other file.
-    expect(inlineImageType("drawing.svg")).toBeNull()
+    // An SVG is a picture like the others: as an image, what it carries beside the picture has no effect.
+    expect(inlineImageType("drawing.svg")).toBe("image/svg+xml")
+    expect(inlineImageType("Drawing.SVG")).toBe("image/svg+xml")
+    // The last extension decides, so a page is not shown because its name has an image in it.
+    expect(inlineImageType("drawing.svg.html")).toBeNull()
+    expect(inlineImageType("page.html")).toBeNull()
+    expect(inlineImageType("page.xhtml")).toBeNull()
+    expect(inlineImageType("drawing.svgz")).toBeNull()
     expect(inlineImageType("notes.txt")).toBeNull()
     expect(inlineImageType("png")).toBeNull()
     expect(inlineImageType(".png")).toBeNull()

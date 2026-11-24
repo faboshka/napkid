@@ -362,7 +362,9 @@ with LF line endings.
 
 `.napkid/lock` is JSON: `format`, `instance_id`, `host`, `pid`, `app_version`, `acquired_at`,
 `refreshed_at`. It exists while napkid has the workspace open and is rewritten every ten seconds. It is
-safe to delete when no napkid instance has the workspace open. Other programs do not take it.
+safe to delete when no napkid instance has the workspace open. Other programs do not take it. A
+folder that is moved, copied, or unplugged while it is open keeps the file; napkid deals with it
+the next time the folder is opened.
 
 ## Recovery
 

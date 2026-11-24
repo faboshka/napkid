@@ -162,6 +162,39 @@ export function describeFileSystemContract(name: string, create: () => Promise<C
       expect(await fs.list("")).toEqual([])
     })
 
+    it("cannot watch a folder that is not there, and says that it is not there", async () => {
+      const { fs } = await create()
+      const watchDirectory = fs.watchDirectory?.bind(fs)
+      if (watchDirectory === undefined) {
+        return
+      }
+      let ended = 0
+      const attempt = async () =>
+        watchDirectory(
+          "missing",
+          () => undefined,
+          () => {
+            ended += 1
+          },
+        )
+      expect(await failure(attempt())).toBe("not-found")
+      // A watcher that never started has nothing to end.
+      expect(ended).toBe(0)
+
+      await fs.makeDir("present")
+      const stop = watchDirectory(
+        "present",
+        () => undefined,
+        () => {
+          ended += 1
+        },
+      )
+      stop()
+      // Stopping twice is harmless, and stopping is not the watcher ending by itself.
+      stop()
+      expect(ended).toBe(0)
+    })
+
     it("INV-10 reports a symbolic link without following it, and refuses to work through one", async () => {
       const { fs, addSymlink } = await create()
       await fs.makeDir("real")

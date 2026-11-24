@@ -16,6 +16,10 @@ type Node =
 export interface MemoryFileSystem extends FileSystem {
   /** Places a symbolic link, which no call of the interface can create. */
   addSymlink(path: string): void
+  /** The directories that are being watched, one entry for each watcher. */
+  watched(): string[]
+  /** Ends the watchers of a directory, the way the system does when it takes a watcher back. */
+  endWatchers(directory: string): void
   /** An independent copy, for running several continuations from one state. */
   clone(): MemoryFileSystem
 }
@@ -35,7 +39,7 @@ export function createMemoryFileSystem(options: MemoryFileSystemOptions = {}): M
 
 function build(nodes: Map<string, Node>, options: MemoryFileSystemOptions): MemoryFileSystem {
   let ticks = 0
-  const watchers = new Set<{ directory: string; listener: (name: string | null) => void }>()
+  const watchers = new Set<{ directory: string; listener: (name: string | null) => void; onEnd: () => void }>()
   /** Tells the watchers about a path, the way a real directory reports the entry that is in it. */
   const changed = (path: string): void => {
     for (const { directory, listener } of watchers) {
@@ -197,8 +201,11 @@ function build(nodes: Map<string, Node>, options: MemoryFileSystemOptions): Memo
       changed(path)
     },
 
-    watchDirectory(directory, listener) {
-      const watcher = { directory, listener }
+    watchDirectory(directory, listener, onEnd) {
+      if (lookup(directory)?.kind !== "directory") {
+        throw new FileSystemError("not-found", directory)
+      }
+      const watcher = { directory, listener, onEnd }
       watchers.add(watcher)
       return () => {
         watchers.delete(watcher)
@@ -207,6 +214,17 @@ function build(nodes: Map<string, Node>, options: MemoryFileSystemOptions): Memo
 
     addSymlink(path) {
       nodes.set(path, { kind: "symlink", mtimeMs: now() })
+    },
+
+    watched: () => [...watchers].map((watcher) => watcher.directory),
+
+    endWatchers(directory) {
+      for (const watcher of [...watchers]) {
+        if (watcher.directory === directory) {
+          watchers.delete(watcher)
+          watcher.onEnd()
+        }
+      }
     },
 
     clone() {

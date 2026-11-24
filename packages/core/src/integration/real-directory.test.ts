@@ -204,6 +204,56 @@ describe("watching a real directory (spec 11.2, P4)", () => {
   }, 60_000)
 })
 
+describe("a workspace folder that goes away while it is open (spec 11.3)", () => {
+  it("INV-13 closes the workspace with the reason at the next look, and writes nothing on the way", async () => {
+    // The folder is reached through a link in the path above it, and the link is what is taken away:
+    // the path leads nowhere then, as after a rename in the file manager or with a drive that was
+    // pulled out. The folder itself is not renamed here, because Windows renames no folder while a
+    // program holds something inside it open, and the session watches `.napkid`.
+    const base = await temporaryDirectory()
+    const kept = join(base, "kept", "workspace")
+    await mkdir(kept, { recursive: true })
+    const way = join(base, "way")
+    await symlink(join(base, "kept"), way, "junction")
+    const root = join(way, "workspace")
+    const fs = await workspaceDirectory(root, environment())
+    expectOk(await createWorkspace(fs, environment(), { name: "On disk" }))
+    // What a running napkid remembers of its locks, for when the folder comes back (below).
+    const formerLocks = new Set<string>()
+    const session = expectOk(await openWorkspace(fs, environment(), { formerLocks }))
+    expectOk(await session.createIssue({ title: "Here" }))
+    const before = await snapshot(fs)
+    const events: string[] = []
+    session.on((event) => events.push(event.type === "closed" ? `closed: ${event.code}` : event.type))
+
+    // The link goes, and what it led to stays.
+    await rm(way)
+    const refused = expectError(await session.refresh(), "WORKSPACE_NOT_FOUND")
+    expect(refused.message).toBe("The folder of this workspace is gone or cannot be reached. It has been closed here.")
+    expect(events).toEqual(["closed: WORKSPACE_NOT_FOUND"])
+    expectError(await session.createIssue({ title: "Nowhere" }), "WORKSPACE_NOT_FOUND")
+    await session.close()
+
+    // Nothing was made where the folder had been, and the folder is what it was.
+    expect(await stat(way).catch(() => null)).toBeNull()
+    expect(await snapshot(createNodeFileSystem(kept))).toEqual(before)
+
+    // INV-14: the folder is back, with the lock that could not be removed from it: a moment old, and
+    // naming this process, which is running. A napkid that does not remember the lock is refused.
+    await symlink(join(base, "kept"), way, "junction")
+    const stranger = await openWorkspace(await workspaceDirectory(root, environment()), environment())
+    expect(expectError(stranger, "WORKSPACE_LOCKED").message).toBe("This workspace is open in another napkid window.")
+    // The napkid that left it takes it back and is asked nothing (spec 10.8).
+    const again = expectOk(
+      await openWorkspace(await workspaceDirectory(root, environment()), environment(), { formerLocks }),
+    )
+    expect(again.listActive().map((issue) => issue.title)).toEqual(["Here"])
+    expectOk(await again.createIssue({ title: "Back" }))
+    await again.close()
+    expect(await stat(join(kept, ".napkid", "lock")).catch(() => null)).toBeNull()
+  })
+})
+
 describe("scenario I: symbolic links inside a workspace (INV-10)", () => {
   it("refuses to work through a link that points outside, and touches nothing there", async () => {
     const { root, fs } = await realWorkspace()

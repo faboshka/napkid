@@ -118,11 +118,22 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # Everything of a release but the release, on every system: the artifacts, the packaged smoke test,
+  # and the complete set of files. It runs here so that a release does not fail on the day it is
+  # needed. It always builds on all three systems; the macOS switch does not apply (docs/ci.md).
+  package:
+    name: package
+    uses: ./.github/workflows/package.yml
+    permissions:
+      contents: read
+      # The job that puts the files together takes the artifacts of this run.
+      actions: read
+
   # The one check that the branch rule on GitHub names (docs/ci.md). It passes only when every job in
   # `needs` passed, on every system the job ran on. To require another job, add it to `needs`.
   required:
     name: required
-    needs: [static, test, e2e]
+    needs: [static, test, e2e, package]
     # Without this the job is skipped as soon as a needed job fails or the run is cancelled, and GitHub
     # counts a skipped required check as passed.
     if: always()

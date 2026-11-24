@@ -19,6 +19,8 @@ export const IPC_CHANNELS = {
   workspaceGetConfigUsage: "workspace:getConfigUsage",
   workspaceUpdateConfig: "workspace:updateConfig",
   workspaceRetryPending: "workspace:retryPending",
+  workspaceOpenProblem: "workspace:openProblem",
+  workspaceRevealProblem: "workspace:revealProblem",
   configHistoryList: "configHistory:list",
   configHistoryGet: "configHistory:get",
   configHistoryRestore: "configHistory:restore",

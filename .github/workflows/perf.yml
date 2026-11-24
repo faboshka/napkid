@@ -1,0 +1,40 @@
+name: perf
+
+# Generates the reference workspace of spec section 15, measures, and puts the numbers into the
+# summary of the run. Started by hand. It reports, and gates nothing.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  perf:
+    name: perf
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+
+      # The runner image forbids the unprivileged user namespaces the Chromium sandbox is built on.
+      # The restriction is lifted on the runner; the sandbox itself stays on (spec 16.2).
+      - name: Allow the Chromium sandbox
+        run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Performance smoke test
+        run: xvfb-run --auto-servernum pnpm perf
+        env:
+          NAPKID_PERF_REPORT: ${{ runner.temp }}/perf-report.md
+
+      - name: Put the numbers into the summary
+        if: always()
+        run: |
+          if [ -f "${RUNNER_TEMP}/perf-report.md" ]; then
+            cat "${RUNNER_TEMP}/perf-report.md" >> "${GITHUB_STEP_SUMMARY}"
+          else
+            echo "The performance smoke test wrote no report." >> "${GITHUB_STEP_SUMMARY}"
+          fi

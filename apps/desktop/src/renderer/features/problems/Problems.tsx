@@ -88,6 +88,55 @@ function ChooseStatus({ problem }: { problem: WorkspaceProblem }) {
   )
 }
 
+/** What can be done about a file from here (spec 11.6): look again, or take it to where it can be fixed. */
+function FileActions({ path, link }: { path: string; link: boolean }) {
+  const refresh = useWorkspace((state) => state.refresh)
+  const openProblem = useWorkspace((state) => state.openProblem)
+  const revealProblem = useWorkspace((state) => state.revealProblem)
+  const [trouble, setTrouble] = useState<string | null>(null)
+
+  async function open() {
+    const result = await openProblem(path)
+    setTrouble(result.ok ? (result.data.opened ? null : result.data.message) : result.error.message)
+  }
+
+  async function reveal() {
+    const result = await revealProblem(path)
+    setTrouble(result.ok ? null : result.error.message)
+  }
+
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      <Button variant="outline" size="sm" onClick={() => void refresh()}>
+        Retry
+      </Button>
+      {/* A link is never followed, so it is not handed to a program that would follow it (INV-10). */}
+      {!link && (
+        <Button variant="outline" size="sm" onClick={() => void open()}>
+          Open in editor
+        </Button>
+      )}
+      <Button variant="outline" size="sm" onClick={() => void reveal()}>
+        Reveal in file manager
+      </Button>
+      {trouble !== null && (
+        <span role="alert" className="text-sm text-destructive">
+          {trouble}
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** The Problems by file, in the order they came: a file can have more than one. */
+function byFile(problems: readonly WorkspaceProblem[]): Array<{ path: string; problems: WorkspaceProblem[] }> {
+  const files = new Map<string, WorkspaceProblem[]>()
+  for (const problem of problems) {
+    files.set(problem.path, [...(files.get(problem.path) ?? []), problem])
+  }
+  return [...files].map(([path, found]) => ({ path, problems: found }))
+}
+
 /** The files that napkid cannot manage, with what is wrong with each (spec 11.6). */
 export function ProblemsView() {
   const problems = useWorkspace((state) => state.problems)
@@ -99,7 +148,7 @@ export function ProblemsView() {
           Workspace problems
         </h2>
         <Button variant="outline" size="sm" onClick={() => void refresh()}>
-          Retry
+          Check the workspace again
         </Button>
       </div>
       {problems.length === 0 ? (
@@ -111,21 +160,29 @@ export function ProblemsView() {
             Retry.
           </p>
           <ul className="flex flex-col gap-3">
-            {problems.map((problem) => (
-              <li key={`${problem.path}:${problem.code}`} className="rounded-md border p-3">
-                <div className="flex flex-wrap items-baseline gap-x-3">
-                  <code className="text-sm font-semibold">{problem.path}</code>
-                  <span className="text-xs font-medium text-destructive">{CATEGORIES[problem.code]}</span>
-                  {problem.line !== undefined && (
-                    <span className="text-xs text-muted-foreground">Line {problem.line}</span>
-                  )}
-                </div>
-                <p dir="auto" className="mt-1 text-sm">
-                  {problem.message}
-                </p>
-                {problem.code === "status-unknown" && <ChooseStatus problem={problem} />}
-              </li>
-            ))}
+            {byFile(problems).map((file) => {
+              const unknownStatus = file.problems.find((problem) => problem.code === "status-unknown")
+              return (
+                <li key={file.path} aria-label={file.path} className="rounded-md border p-3">
+                  <code className="text-sm font-semibold">{file.path}</code>
+                  {file.problems.map((problem) => (
+                    <div key={problem.code} className="mt-2">
+                      <div className="flex flex-wrap items-baseline gap-x-3">
+                        <span className="text-xs font-medium text-destructive">{CATEGORIES[problem.code]}</span>
+                        {problem.line !== undefined && (
+                          <span className="text-xs text-muted-foreground">Line {problem.line}</span>
+                        )}
+                      </div>
+                      <p dir="auto" className="mt-1 text-sm">
+                        {problem.message}
+                      </p>
+                    </div>
+                  ))}
+                  {unknownStatus !== undefined && <ChooseStatus problem={unknownStatus} />}
+                  <FileActions path={file.path} link={file.problems.some((problem) => problem.code === "symlink")} />
+                </li>
+              )
+            })}
           </ul>
         </>
       )}

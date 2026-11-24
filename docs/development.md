@@ -34,17 +34,23 @@ is more than one command is a small Node.js program in `scripts/`, so that no sh
 | `pnpm test:e2e` | Build, then run the end-to-end tests against the built app (Playwright). |
 | `pnpm check:deps` | The architecture test of the package boundaries. Part of `pnpm test`. |
 | `pnpm check:docs` | Fail on a non-ASCII character in `README.md` or `docs/`. |
-| `pnpm package` | Build, then create the distributable artifacts for the current OS in `apps/desktop/release`. |
-| `pnpm smoke:packaged` | Launch the packaged build for this machine and check what it reports. |
+| `pnpm package` | Build, write the third-party notices, then create the distributable artifacts for the current OS in `apps/desktop/release`. |
+| `pnpm smoke:packaged` | Run the packaged build for this machine through the [packaged smoke test](testing.md#packaged-smoke-test). |
+| `pnpm notices` | Write `apps/desktop/build/THIRD-PARTY-NOTICES.txt` from the installed production dependencies ([dependencies.md](dependencies.md#third-party-notices)). Part of `pnpm package`. |
+| `pnpm icons` | Render the icon pictures from `apps/desktop/build/icon.svg`. Run it after the drawing changed, and commit the pictures. |
+| `pnpm perf` | Build, then run the [performance smoke test](testing.md#performance-smoke-test). It reports and gates nothing. |
 | `pnpm deps:audit` / `pnpm deps:licenses` | Vulnerability audit / license list of production dependencies. |
 
 More on the tests in [testing.md](testing.md), on packaging in
 [ADR 0002](adr/0002-packaging-and-bundling.md).
 
-On macOS, `pnpm dev` and the end-to-end tests show "Electron" as the name of the application menu.
-macOS takes that name from the bundle that is running, which in both cases is the Electron runtime
-in `node_modules`, and the code of the app cannot change it. The packaged app is its own bundle,
-named by `productName` in `apps/desktop/package.json`.
+On macOS, `pnpm dev` and the end-to-end tests show "Electron" as the name of the application menu,
+and the icon of Electron in the Dock. macOS takes both from the bundle that is running, which in
+both cases is the Electron runtime in `node_modules`, and the code of the app cannot change the
+name. The packaged app is its own bundle, named by `productName` in `apps/desktop/package.json`,
+and the packaging step is what gives it the icon of napkid. Windows and Linux show the icon of
+Electron during development and in the tests for the same reason. To see the app with its own icon,
+run `pnpm package` and start the build in `apps/desktop/release`.
 
 ## TypeScript
 

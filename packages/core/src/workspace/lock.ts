@@ -25,18 +25,43 @@ const LockRecordSchema = z.object({
 })
 export type LockRecord = z.infer<typeof LockRecordSchema>
 
+/**
+ * The locks that this process held and has let go of (spec 10.8). A process keeps one of these for as
+ * long as it runs and hands it to every lock it takes. An ID gets in when its instance lets go, so a
+ * lock that is found with one of them is held by nobody.
+ */
+export interface FormerLocks {
+  has(instanceId: string): boolean
+  add(instanceId: string): unknown
+}
+
 export type LockJudgement =
   /** The holder is gone. The lock is taken over without asking. */
   | { readonly kind: "stale" }
+  /** This process left it behind, in a folder that went away or was copied. It is taken back without asking. */
+  | { readonly kind: "own" }
   /** The holder is alive. The workspace cannot be opened. */
   | { readonly kind: "held" }
   /** Nobody can tell. The user has to confirm a takeover, knowing the risk. */
   | { readonly kind: "unknown" }
 
 /** Judges an existing lock (the table of spec 10.8). */
-export function judgeLock(record: LockRecord | null, environment: Environment): LockJudgement {
+export function judgeLock(
+  record: LockRecord | null,
+  environment: Environment,
+  formerLocks?: FormerLocks,
+): LockJudgement {
   if (record === null) {
     return { kind: "unknown" }
+  }
+  // Checked before anything else: this process is running and may have refreshed the lock a moment
+  // ago, which would otherwise read as "held by another window".
+  if (
+    record.host === environment.hostName &&
+    record.pid === environment.processId &&
+    formerLocks?.has(record.instance_id) === true
+  ) {
+    return { kind: "own" }
   }
   const refreshed = Date.parse(record.refreshed_at)
   const fresh = Number.isFinite(refreshed) && environment.now() - refreshed < LOCK_FRESH_MS
@@ -111,6 +136,8 @@ function holderOf(record: LockRecord): LockHolder {
 export interface AcquireOptions {
   /** The token of a `WORKSPACE_LOCKED` error whose takeover the user confirmed. */
   readonly confirmTakeover?: string
+  /** What this process remembers of its locks. Without it, no lock that is found counts as its own. */
+  readonly formerLocks?: FormerLocks
 }
 
 /**
@@ -150,9 +177,15 @@ export async function acquireLock(
       await writeFileDurable(fs, WORKSPACE_PATHS.lock, encode(record()), { token: environment.randomId() })
     },
     async release() {
-      const current = await readLock(fs)
-      if (current !== null && current !== "absent" && current.instance_id === instanceId) {
-        await fs.remove(WORKSPACE_PATHS.lock)
+      try {
+        const current = await readLock(fs)
+        if (current !== null && current !== "absent" && current.instance_id === instanceId) {
+          await fs.remove(WORKSPACE_PATHS.lock)
+        }
+      } finally {
+        // Whatever became of the file, this instance uses the lock no more. Should the file turn up
+        // again, in a folder that had gone away or in a copy of it, it is nobody's.
+        options.formerLocks?.add(instanceId)
       }
     },
   }
@@ -170,7 +203,7 @@ export async function acquireLock(
     if (existing === "absent") {
       continue
     }
-    const judgement = judgeLock(existing, environment)
+    const judgement = judgeLock(existing, environment, options.formerLocks)
     const token = existing?.instance_id ?? UNREADABLE
     if (judgement.kind === "held" || (judgement.kind === "unknown" && options.confirmTakeover !== token)) {
       const sameHost = existing?.host === environment.hostName
@@ -189,9 +222,11 @@ export async function acquireLock(
     }
     environment.log(
       "warn",
-      judgement.kind === "stale"
-        ? `Took over the lock of process ${existing?.pid}, which is no longer running.`
-        : "Took over the workspace lock after confirmation by the user.",
+      judgement.kind === "own"
+        ? "Took back the lock that this napkid had left on the workspace."
+        : judgement.kind === "stale"
+          ? `Took over the lock of process ${existing?.pid}, which is no longer running.`
+          : "Took over the workspace lock after confirmation by the user.",
     )
     // Replacing the file in one step, then reading it back: of two instances doing this at the same
     // moment, the one whose record is gone again finds out here or at its first write.

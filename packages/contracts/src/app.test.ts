@@ -3,6 +3,9 @@ import {
   AppInfoSchema,
   appCalls,
   EXTERNAL_LINK_MAX_LENGTH,
+  PANEL_WIDTH_MAX,
+  PANEL_WIDTH_MIN,
+  PreferencesSchema,
   SetPreferenceRequestSchema,
   ThemePreferenceSchema,
 } from "./app"
@@ -48,6 +51,33 @@ describe("app.setPreference request", () => {
     expect(SetPreferenceRequestSchema.safeParse({ key: "fontSize", value: 12 }).success).toBe(false)
     expect(SetPreferenceRequestSchema.safeParse({ key: "theme", value: "purple" }).success).toBe(false)
     expect(SetPreferenceRequestSchema.safeParse({ key: "theme", value: "dark", extra: true }).success).toBe(false)
+  })
+
+  it("accepts a width for the side panel that a panel can have, and no other (spec 12.13)", () => {
+    const width = (value: unknown) => SetPreferenceRequestSchema.safeParse({ key: "panelWidth", value }).success
+    expect(width(PANEL_WIDTH_MIN)).toBe(true)
+    expect(width(640)).toBe(true)
+    expect(width(PANEL_WIDTH_MAX)).toBe(true)
+    expect(width(PANEL_WIDTH_MIN - 1)).toBe(false)
+    expect(width(PANEL_WIDTH_MAX + 1)).toBe(false)
+    expect(width(640.5)).toBe(false)
+    expect(width("640")).toBe(false)
+    expect(width(null)).toBe(false)
+    // The value of one preference is not taken for another.
+    expect(SetPreferenceRequestSchema.safeParse({ key: "panelWidth", value: "dark" }).success).toBe(false)
+    expect(SetPreferenceRequestSchema.safeParse({ key: "theme", value: 640 }).success).toBe(false)
+    expect(SetPreferenceRequestSchema.safeParse({ key: "panelWidth", value: 640, extra: true }).success).toBe(false)
+  })
+})
+
+describe("the preferences the window reads", () => {
+  it("hold the theme and the width of the side panel, which is null until the user gave it one", () => {
+    expect(PreferencesSchema.parse({ theme: "dark", panelWidth: null })).toEqual({ theme: "dark", panelWidth: null })
+    expect(PreferencesSchema.safeParse({ theme: "dark", panelWidth: 640 }).success).toBe(true)
+    expect(PreferencesSchema.safeParse({ theme: "dark" }).success).toBe(false)
+    expect(PreferencesSchema.safeParse({ theme: "dark", panelWidth: 10 }).success).toBe(false)
+    // Where the window is on the screen is the main process's to know.
+    expect(PreferencesSchema.safeParse({ theme: "dark", panelWidth: null, window: {} }).success).toBe(false)
   })
 })
 

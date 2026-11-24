@@ -1,6 +1,8 @@
 import type { IssueSummary } from "@napkid/contracts"
 import { describe, expect, it } from "vitest"
 import { createFaultFileSystem } from "../persistence/fault-file-system"
+import { type FileSystem, FileSystemError } from "../persistence/file-system"
+import type { MemoryFileSystem } from "../persistence/memory-file-system"
 import {
   expectError,
   expectOk,
@@ -304,6 +306,39 @@ describe("reconciliation (spec 11.3 to 11.5)", () => {
     expect(expectOk(await session.createIssue({ title: "After" })).id).toBe(8)
   })
 
+  it("takes back an issue whose file another program deleted, when its newest revision is copied into the root (docs/user/other-programs.md)", async () => {
+    const { fs, session } = await newWorkspace()
+    const issue = expectOk(await session.createIssue({ title: "Deleted outside", tags: ["kept"] }))
+    expectOk(await session.applyChange(issue.id, { type: "add-update", text: "Still here." }))
+    expectOk(await session.importAttachment(issue.id, { name: "note.txt", data: new Uint8Array([1, 2, 3]) }))
+    const history = ".napkid/history/000001"
+    const revisions = async () => (await fs.list(history)).map((entry) => entry.name).sort()
+    const before = await revisions()
+
+    await fs.remove("000001.md")
+    expectOk(await session.refresh())
+    expect(session.listActive()).toEqual([])
+    expect(session.problems()).toEqual([])
+    // Nothing of the history went with the file.
+    expect(await revisions()).toEqual(before)
+
+    const newest = before.filter((name) => name.endsWith(".md")).at(-1) as string
+    await writeExternally(fs, "000001.md", await readText(fs, `${history}/${newest}`))
+    expectOk(await session.refresh())
+    expect(session.listActive().map((entry) => `${entry.id} ${entry.title}`)).toEqual(["1 Deleted outside"])
+    expect(session.listActive().flatMap((entry) => entry.warnings)).toEqual([])
+    const back = expectOk(await session.getIssue(1))
+    expect(back.tags).toEqual(["kept"])
+    expect(back.updates.map((update) => update.text)).toEqual(["Still here."])
+    expect(expectOk(await session.listAttachments(1)).map((attachment) => attachment.name)).toEqual(["note.txt"])
+
+    // The file is the newest revision again, so the next change is one revision, and none for the
+    // file "as found" (INV-6, spec 9.3).
+    expectOk(await session.applyChange(1, { type: "set-title", value: "Back", seen: "Deleted outside" }))
+    expect(await revisions()).toHaveLength(before.length + 2)
+    expect(expectOk(await session.listRevisions(1)).map((revision) => revision.source)).not.toContain("external")
+  })
+
   it("ignores the app's own writes (spec 11.4)", async () => {
     const { session } = await newWorkspace({ files: { "000001.md": issueText(1) } })
     expectOk(await session.createIssue({ title: "Mine" }))
@@ -371,5 +406,296 @@ describe("reconciliation (spec 11.3 to 11.5)", () => {
     await writeExternally(fs, "000003.md", ranked(3, "X"))
     await environment.elapse()
     expect(session.listActive()).toHaveLength(2)
+  })
+
+  it("looks once when the watcher of the root ends, and watches again when the workspace is refreshed (spec 11.3)", async () => {
+    const { fs, environment, session } = await newWorkspace({ files: { "000001.md": issueText(1) } })
+    const events: WorkspaceEvent[] = []
+    session.on((event) => events.push(event))
+    expect(fs.watched().sort()).toEqual(["", ".napkid"])
+
+    // The system takes the watcher back. What happens around that moment is told by nobody, and is
+    // found by the look that the end of the watcher causes.
+    fs.endWatchers("")
+    await writeExternally(fs, "000002.md", ranked(2, "W"))
+    expect(events).toEqual([])
+    await environment.elapse()
+    expect(events.map((event) => event.type)).toEqual(["issue-added"])
+
+    // That look does not start the watcher again: a folder that cannot be watched would otherwise
+    // be looked at without end. Until the next look the user causes, the root is not watched.
+    expect(fs.watched()).toEqual([".napkid"])
+    await writeExternally(fs, "000003.md", ranked(3, "X"))
+    await environment.elapse()
+    expect(session.listActive()).toHaveLength(2)
+
+    // The window gets the focus, or the user chooses Refresh: what was missed is found, and the
+    // root is watched again.
+    expectOk(await session.refresh())
+    expect(session.listActive()).toHaveLength(3)
+    expect(fs.watched().sort()).toEqual(["", ".napkid"])
+    await writeExternally(fs, "000004.md", ranked(4, "Y"))
+    await environment.elapse()
+    expect(session.listActive()).toHaveLength(4)
+
+    await session.close()
+    expect(fs.watched()).toEqual([])
+    expectError(await session.refresh(), "WORKSPACE_NOT_FOUND")
+    expect(fs.watched()).toEqual([])
+  })
+
+  it("watches the configuration again after its watcher ended (spec 7.10, 11.3)", async () => {
+    const { fs, environment, session } = await newWorkspace()
+    const events: WorkspaceEvent[] = []
+    session.on((event) => events.push(event))
+    const renamed = async (name: string) =>
+      writeExternally(
+        fs,
+        ".napkid/config.yaml",
+        (await readText(fs, ".napkid/config.yaml")).replace(/name: .*/, `name: ${name}`),
+      )
+
+    fs.endWatchers(".napkid")
+    await environment.elapse()
+    expect(fs.watched()).toEqual([""])
+    await renamed("Second")
+    await environment.elapse()
+    expect(session.config().workspace.name).toBe("Test")
+
+    expectOk(await session.refresh())
+    expect(session.config().workspace.name).toBe("Second")
+    expect(fs.watched().sort()).toEqual(["", ".napkid"])
+    events.length = 0
+    await renamed("Third")
+    await environment.elapse()
+    expect(session.config().workspace.name).toBe("Third")
+    expect(events.map((event) => event.type)).toEqual(["config-changed"])
+  })
+
+  it("opens and works when the system has no watcher to give, says so in the log, and asks again on a refresh", async () => {
+    const { fs, environment, session } = await newWorkspace({ files: { "000001.md": issueText(1) } })
+    await session.close()
+    let refuse = true
+    const unwatchable = new Proxy(fs, {
+      get(target, key, receiver) {
+        if (key === "watchDirectory" && refuse) {
+          return (path: string) => {
+            throw new FileSystemError("permission-denied", path)
+          }
+        }
+        return Reflect.get(target, key, receiver) as unknown
+      },
+    })
+    const opened = expectOk(await openWorkspace(unwatchable, environment))
+    expect(fs.watched()).toEqual([])
+    expect(environment.logs.filter((line) => line.includes("cannot be watched"))).toHaveLength(2)
+    expectOk(await opened.applyChange(1, { type: "set-title", value: "Still works", seen: "Issue 1" }))
+
+    // Nothing is watched, so a change by another program waits for a look.
+    await writeExternally(fs, "000002.md", ranked(2, "W"))
+    await environment.elapse()
+    expect(opened.listActive()).toHaveLength(1)
+    expectOk(await opened.refresh())
+    expect(opened.listActive()).toHaveLength(2)
+    expect(fs.watched()).toEqual([])
+
+    refuse = false
+    expectOk(await opened.refresh())
+    expect(fs.watched().sort()).toEqual(["", ".napkid"])
+    await opened.close()
+  })
+})
+
+describe("a look that meets trouble (spec 11.3)", () => {
+  it("starts no watcher for a workspace that stopped while it was being looked at", async () => {
+    const { fs, environment, session } = await newWorkspace({ files: { "000001.md": issueText(1) } })
+    await session.close()
+    let duringTheLook: (() => Promise<void>) | null = null
+    const hooked = new Proxy(fs, {
+      get(target, key, receiver) {
+        const value = Reflect.get(target, key, receiver) as unknown
+        if (key !== "list") {
+          return value
+        }
+        return async (path: string) => {
+          const run = duringTheLook
+          duringTheLook = null
+          await run?.()
+          return target.list(path)
+        }
+      },
+    })
+    const opened = expectOk(await openWorkspace(hooked, environment))
+    const events: WorkspaceEvent[] = []
+    opened.on((event) => events.push(event))
+    fs.endWatchers("")
+    await environment.elapse()
+    expect(fs.watched()).toEqual([".napkid"])
+
+    // While the next look reads the folder, another napkid takes the workspace over.
+    const lock = await readText(fs, ".napkid/lock")
+    duringTheLook = async () => {
+      await writeExternally(fs, ".napkid/lock", lock.replace(/"instance_id": "[^"]+"/, '"instance_id": "another"'))
+      await environment.tick()
+    }
+    await opened.refresh()
+    expect(events).toEqual([{ type: "closed", code: "WORKSPACE_LOCK_LOST" }])
+    expect(fs.watched()).toEqual([])
+  })
+
+  it("does not take a folder that cannot be looked at for one that is gone: the workspace stays open", async () => {
+    const { fs, environment, session } = await newWorkspace({ files: { "000001.md": issueText(1) } })
+    await session.close()
+    let denied = false
+    const guarded = new Proxy(fs, {
+      get(target, key, receiver) {
+        const value = Reflect.get(target, key, receiver) as unknown
+        if (!denied || (key !== "stat" && key !== "list")) {
+          return value
+        }
+        return async (path: string) => {
+          throw new FileSystemError("permission-denied", path)
+        }
+      },
+    })
+    const opened = expectOk(await openWorkspace(guarded, environment))
+    const events: WorkspaceEvent[] = []
+    opened.on((event) => events.push(event))
+
+    denied = true
+    expectError(await opened.refresh(), "PERMISSION_DENIED")
+    // The configuration cannot be read either, which is a Problem. The workspace is not closed.
+    expect(events.map((event) => event.type)).toEqual(["problems-changed"])
+    expect(opened.listActive().map((issue) => issue.title)).toEqual(["Issue 1"])
+
+    // The folder can be looked at again, and the same workspace goes on.
+    denied = false
+    await writeExternally(fs, "000002.md", ranked(2, "W"))
+    expectOk(await opened.refresh())
+    expect(opened.listActive()).toHaveLength(2)
+    expect(opened.problems()).toEqual([])
+    await opened.close()
+  })
+})
+
+/** A workspace folder that can go away as a whole, the way a drive that is pulled out does. */
+function vanishable(inner: MemoryFileSystem): { fs: FileSystem; vanish(): void; comeBack(): void } {
+  let gone = false
+  const fs = new Proxy(inner, {
+    get(target, key, receiver) {
+      const value = Reflect.get(target, key, receiver) as unknown
+      if (!gone || typeof value !== "function" || key === "watchDirectory") {
+        return value
+      }
+      return key === "stat"
+        ? async () => null
+        : async (path: string) => {
+            throw new FileSystemError("not-found", path)
+          }
+    },
+  })
+  return {
+    fs,
+    vanish() {
+      gone = true
+    },
+    comeBack() {
+      gone = false
+    },
+  }
+}
+
+describe("a workspace folder that goes away (spec 11.3)", () => {
+  const GONE = "The folder of this workspace is gone or cannot be reached. It has been closed here."
+
+  it("INV-13 closes the workspace and says that the folder is gone, at the next look", async () => {
+    const { fs, environment, session } = await newWorkspace({ files: { "000001.md": issueText(1) } })
+    await session.close()
+    const folder = vanishable(fs)
+    const opened = expectOk(await openWorkspace(folder.fs, environment))
+    const events: WorkspaceEvent[] = []
+    opened.on((event) => events.push(event))
+
+    folder.vanish()
+    fs.endWatchers("")
+    await environment.elapse()
+    // Not an empty board, and not a list of issues that left: the workspace is closed, with the reason.
+    expect(events).toEqual([{ type: "closed", code: "WORKSPACE_NOT_FOUND" }])
+    expect(fs.watched()).toEqual([])
+    expect(environment.timers).toBe(0)
+    for (const result of [
+      await opened.refresh(),
+      await opened.createIssue({ title: "x" }),
+      await opened.applyChange(1, { type: "set-title", value: "x", seen: "Issue 1" }),
+    ]) {
+      expect(expectError(result, "WORKSPACE_NOT_FOUND").message).toBe(GONE)
+    }
+    // Back where it was, the folder is as it was left: nothing was written on the way out.
+    folder.comeBack()
+    expect(await readText(fs, "000001.md")).toBe(issueText(1))
+  })
+
+  it("says that the folder is gone, not that another napkid took the workspace, when the lock is found missing", async () => {
+    const { fs, environment, session } = await newWorkspace({ files: { "000001.md": issueText(1) } })
+    await session.close()
+    const folder = vanishable(fs)
+    const opened = expectOk(await openWorkspace(folder.fs, environment))
+    const events: WorkspaceEvent[] = []
+    opened.on((event) => events.push(event))
+
+    // No watcher says anything, as when a folder is renamed on Windows. The lock is what notices.
+    folder.vanish()
+    await environment.tick()
+    expect(events).toEqual([{ type: "closed", code: "WORKSPACE_NOT_FOUND" }])
+    expect(expectError(await opened.createIssue({ title: "x" }), "WORKSPACE_NOT_FOUND").message).toBe(GONE)
+  })
+
+  it("says so as well when a change is the first to find the folder gone", async () => {
+    const { fs, environment, session } = await newWorkspace({ files: { "000001.md": issueText(1) } })
+    await session.close()
+    // Only the lock is out of reach here: the change gets as far as its commit point.
+    let gone = false
+    const half = new Proxy(fs, {
+      get(target, key, receiver) {
+        const value = Reflect.get(target, key, receiver) as unknown
+        if (!gone || (key !== "stat" && key !== "readFile")) {
+          return value
+        }
+        return key === "stat"
+          ? async (path: string) => (path === "" ? null : target.stat(path))
+          : async (path: string) => {
+              if (path === ".napkid/lock") {
+                throw new FileSystemError("not-found", path)
+              }
+              return target.readFile(path)
+            }
+      },
+    })
+    const opened = expectOk(await openWorkspace(half, environment))
+    const events: WorkspaceEvent[] = []
+    opened.on((event) => events.push(event))
+    gone = true
+    expect(
+      expectError(
+        await opened.applyChange(1, { type: "set-title", value: "x", seen: "Issue 1" }),
+        "WORKSPACE_NOT_FOUND",
+      ).message,
+    ).toBe(GONE)
+    expect(events).toEqual([{ type: "closed", code: "WORKSPACE_NOT_FOUND" }])
+    gone = false
+    expect(await readText(fs, "000001.md")).toBe(issueText(1))
+  })
+
+  it("still says that the lock was taken when the folder is there and the lock is another one's (spec 10.8)", async () => {
+    const { fs, environment, session } = await newWorkspace({ files: { "000001.md": issueText(1) } })
+    const events: WorkspaceEvent[] = []
+    session.on((event) => events.push(event))
+    await writeExternally(
+      fs,
+      ".napkid/lock",
+      (await readText(fs, ".napkid/lock")).replace(/"instance_id": "[^"]+"/, '"instance_id": "another"'),
+    )
+    await environment.tick()
+    expect(events).toEqual([{ type: "closed", code: "WORKSPACE_LOCK_LOST" }])
   })
 })

@@ -28,16 +28,16 @@ describe("preferences store", () => {
 
   it("keeps a written preference across a reopen", async () => {
     const first = await openPreferencesStore(directory)
-    await first.write({ theme: "dark" })
-    expect(first.current()).toEqual({ theme: "dark" })
+    await first.write({ theme: "dark", panelWidth: null })
+    expect(first.current()).toEqual({ theme: "dark", panelWidth: null })
 
     const second = await openPreferencesStore(directory)
-    expect(second.current()).toEqual({ theme: "dark" })
+    expect(second.current()).toEqual({ theme: "dark", panelWidth: null })
   })
 
   it("writes a readable, versioned file and leaves no temporary file behind", async () => {
     const store = await openPreferencesStore(directory)
-    await store.write({ theme: "light" })
+    await store.write({ theme: "light", panelWidth: null })
     expect(JSON.parse(await readFile(filePath(), "utf8"))).toEqual({ format: 1, theme: "light" })
     expect(await readFile(filePath(), "utf8")).toMatch(/\}\n$/)
     expect(await readdir(directory)).toEqual(["preferences.json"])
@@ -46,8 +46,8 @@ describe("preferences store", () => {
   it("creates the directory when it does not exist yet", async () => {
     const nested = join(directory, "not", "yet", "there")
     const store = await openPreferencesStore(nested)
-    await store.write({ theme: "dark" })
-    expect((await openPreferencesStore(nested)).current()).toEqual({ theme: "dark" })
+    await store.write({ theme: "dark", panelWidth: null })
+    expect((await openPreferencesStore(nested)).current()).toEqual({ theme: "dark", panelWidth: null })
   })
 
   it("falls back to the defaults for a file that is not valid, without touching it", async () => {
@@ -61,18 +61,18 @@ describe("preferences store", () => {
 
   it("reads a valid value even when the file has keys it does not know", async () => {
     await writeFile(filePath(), JSON.stringify({ format: 1, theme: "dark", somethingNewer: true }))
-    expect((await openPreferencesStore(directory)).current()).toEqual({ theme: "dark" })
+    expect((await openPreferencesStore(directory)).current()).toEqual({ theme: "dark", panelWidth: null })
   })
 
   it("applies concurrent writes in order, so the last one wins", async () => {
     const store = await openPreferencesStore(directory)
     await Promise.all([
-      store.write({ theme: "light" }),
-      store.write({ theme: "dark" }),
-      store.write({ theme: "system" }),
+      store.write({ theme: "light", panelWidth: null }),
+      store.write({ theme: "dark", panelWidth: null }),
+      store.write({ theme: "system", panelWidth: null }),
     ])
-    expect(store.current()).toEqual({ theme: "system" })
-    expect((await openPreferencesStore(directory)).current()).toEqual({ theme: "system" })
+    expect(store.current()).toEqual({ theme: "system", panelWidth: null })
+    expect((await openPreferencesStore(directory)).current()).toEqual({ theme: "system", panelWidth: null })
   })
 
   it("INV-4: reports a failed write, keeps the previous value, and accepts later writes", async () => {
@@ -81,21 +81,21 @@ describe("preferences store", () => {
       failures: [{ operation: "rename", path: "preferences.json", reason: "busy", times: 1 }],
     })
     const store = await openPreferencesStore(directory, files)
-    await store.write({ theme: "dark" }).catch(() => undefined)
-    await store.write({ theme: "dark" })
+    await store.write({ theme: "dark", panelWidth: null }).catch(() => undefined)
+    await store.write({ theme: "dark", panelWidth: null })
 
     const blocked = createFaultFileSystem(createNodeFileSystem(directory), {
       failures: [{ operation: "rename", path: "preferences.json", reason: "busy", times: 1 }],
     })
     const second = await openPreferencesStore(directory, blocked)
-    await expect(second.write({ theme: "light" })).rejects.toMatchObject({ reason: "busy" })
-    expect(second.current()).toEqual({ theme: "dark" })
-    expect((await openPreferencesStore(directory)).current()).toEqual({ theme: "dark" })
+    await expect(second.write({ theme: "light", panelWidth: null })).rejects.toMatchObject({ reason: "busy" })
+    expect(second.current()).toEqual({ theme: "dark", panelWidth: null })
+    expect((await openPreferencesStore(directory)).current()).toEqual({ theme: "dark", panelWidth: null })
     expect(await readdir(directory)).toEqual(["preferences.json"])
 
-    await second.write({ theme: "light" })
-    expect(second.current()).toEqual({ theme: "light" })
-    expect((await openPreferencesStore(directory)).current()).toEqual({ theme: "light" })
+    await second.write({ theme: "light", panelWidth: null })
+    expect(second.current()).toEqual({ theme: "light", panelWidth: null })
+    expect((await openPreferencesStore(directory)).current()).toEqual({ theme: "light", panelWidth: null })
   })
 
   it("keeps the recent workspaces next to the theme, newest first, at most ten, and only in the main process", async () => {
@@ -107,11 +107,11 @@ describe("preferences store", () => {
       lastOpenedAt: "2026-11-12T09:00:00Z",
     }))
     await store.writeRecent(entries)
-    await store.write({ theme: "dark" })
+    await store.write({ theme: "dark", panelWidth: null })
     expect(store.recent()).toHaveLength(10)
 
     const reopened = await openPreferencesStore(directory)
-    expect(reopened.current()).toEqual({ theme: "dark" })
+    expect(reopened.current()).toEqual({ theme: "dark", panelWidth: null })
     expect(reopened.recent().map((entry) => entry.name)).toEqual(entries.slice(0, 10).map((entry) => entry.name))
     await reopened.writeRecent([])
     expect(JSON.parse(await readFile(filePath(), "utf8"))).toEqual({ format: 1, theme: "dark" })
@@ -120,15 +120,71 @@ describe("preferences store", () => {
   it("drops a damaged recent list without losing the theme", async () => {
     await writeFile(filePath(), JSON.stringify({ format: 1, theme: "dark", recent: [{ path: 5 }, "x"] }))
     const store = await openPreferencesStore(directory)
-    expect(store.current()).toEqual({ theme: "dark" })
+    expect(store.current()).toEqual({ theme: "dark", panelWidth: null })
     expect(store.recent()).toEqual([])
+  })
+
+  it("keeps the width of the side panel and the place of the window across a reopen (spec 12.13)", async () => {
+    const first = await openPreferencesStore(directory)
+    expect(first.windowState()).toBeNull()
+    const window = { width: 1400, height: 900, x: 60, y: 40, maximized: false }
+    await first.write({ theme: "dark", panelWidth: 640 })
+    await first.writeWindowState(window)
+    expect(first.windowState()).toEqual(window)
+    expect(JSON.parse(await readFile(filePath(), "utf8"))).toEqual({
+      format: 1,
+      theme: "dark",
+      panelWidth: 640,
+      window,
+    })
+
+    const second = await openPreferencesStore(directory)
+    expect(second.current()).toEqual({ theme: "dark", panelWidth: 640 })
+    expect(second.windowState()).toEqual(window)
+
+    // One of them changes, and the others stay.
+    await second.writeWindowState({ ...window, x: null, y: null, maximized: true })
+    await second.write({ theme: "light", panelWidth: 640 })
+    const third = await openPreferencesStore(directory)
+    expect(third.current()).toEqual({ theme: "light", panelWidth: 640 })
+    expect(third.windowState()).toEqual({ width: 1400, height: 900, x: null, y: null, maximized: true })
+  })
+
+  it("drops a width or a window that makes no sense, each by itself, and keeps the rest", async () => {
+    const window = { width: 1400, height: 900, x: 60, y: 40, maximized: false }
+    const recent = [{ path: join(directory, "board"), name: "Board", lastOpenedAt: "2026-11-12T09:00:00Z" }]
+    const stored = (content: Record<string, unknown>) =>
+      writeFile(filePath(), JSON.stringify({ format: 1, theme: "dark", panelWidth: 640, window, recent, ...content }))
+
+    for (const panelWidth of [12, 640.5, "640", 99_999, {}]) {
+      await stored({ panelWidth })
+      const store = await openPreferencesStore(directory)
+      expect(store.current(), JSON.stringify(panelWidth)).toEqual({ theme: "dark", panelWidth: null })
+      expect(store.windowState()).toEqual(window)
+      expect(store.recent()).toHaveLength(1)
+    }
+    for (const broken of [
+      { ...window, width: 0 },
+      { ...window, height: -5 },
+      { ...window, x: 1e9 },
+      { ...window, y: "40" },
+      { ...window, maximized: "yes" },
+      { width: 1400 },
+      "1400x900",
+    ]) {
+      await stored({ window: broken })
+      const store = await openPreferencesStore(directory)
+      expect(store.windowState(), JSON.stringify(broken)).toBeNull()
+      expect(store.current()).toEqual({ theme: "dark", panelWidth: 640 })
+      expect(store.recent()).toHaveLength(1)
+    }
   })
 
   it("removes a staged file that a crash left behind, with the next write", async () => {
     await writeFile(join(directory, "preferences.json.0000.tmp"), "half")
     await writeFile(join(directory, "unrelated.tmp"), "not ours")
     const store = await openPreferencesStore(directory)
-    await store.write({ theme: "dark" })
+    await store.write({ theme: "dark", panelWidth: null })
     expect((await readdir(directory)).sort()).toEqual(["preferences.json", "unrelated.tmp"])
   })
 })

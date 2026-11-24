@@ -12,6 +12,8 @@ const base: MenuOptions = {
   recent: [],
   onCommand: () => undefined,
   onOpenRecent: () => undefined,
+  onOpenLogFolder: () => undefined,
+  onOpenReleases: () => undefined,
 }
 
 function submenuOf(item: MenuItemConstructorOptions | undefined): MenuItemConstructorOptions[] {
@@ -54,11 +56,36 @@ describe("application menu", () => {
     }
   })
 
-  it("has no Help menu, so nothing in it can open a web page", () => {
-    for (const platform of ["win32", "darwin", "linux"] satisfies NodeJS.Platform[]) {
-      const items = allItems(buildMenuTemplate({ ...base, platform }))
-      expect(items.some((item) => item.role === "help" || item.label === "Help")).toBe(false)
+  it("has a Help menu with About, the log folder, and the releases page, and About where the system has it", () => {
+    const help = (platform: NodeJS.Platform) =>
+      submenuOf(buildMenuTemplate({ ...base, platform }).find((item) => item.role === "help"))
+    for (const platform of ["win32", "linux"] satisfies NodeJS.Platform[]) {
+      expect(help(platform).map((item) => item.role ?? item.type ?? item.id)).toEqual([
+        "about",
+        "separator",
+        "open-log-folder",
+        "open-releases",
+      ])
     }
+    // On macOS About is in the application menu, with the version, and not a second time under Help.
+    expect(help("darwin").map((item) => item.id)).toEqual(["open-log-folder", "open-releases"])
+    const mac = buildMenuTemplate({ ...base, platform: "darwin" })
+    expect(submenuOf(mac[0]).some((item) => item.role === "about")).toBe(true)
+  })
+
+  it("INV-11 opens no web page by itself: the releases item only asks for the question that a link gets", () => {
+    const onOpenLogFolder = vi.fn<() => void>()
+    const onOpenReleases = vi.fn<() => void>()
+    for (const platform of ["win32", "darwin", "linux"] satisfies NodeJS.Platform[]) {
+      const items = allItems(buildMenuTemplate({ ...base, platform, onOpenLogFolder, onOpenReleases }))
+      // Nothing in the menu carries an address: where the page is, is known to the main process only.
+      expect(JSON.stringify(items)).not.toMatch(/https?:/)
+      const click = (id: string) => (items.find((item) => item.id === id)?.click as (() => void) | undefined)?.()
+      click("open-releases")
+      click("open-log-folder")
+    }
+    expect(onOpenReleases).toHaveBeenCalledTimes(3)
+    expect(onOpenLogFolder).toHaveBeenCalledTimes(3)
   })
 
   it("puts Quit in the application menu on macOS and in File elsewhere", () => {

@@ -13,8 +13,8 @@ criteria are defined in [spec section 21](spec.md#21-development-phases).
 | 3 | Editing and navigation | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 4 | Updates, attachments, history | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 5 | Archive and trash | Done. Merged; every job green on Windows, macOS, and Linux. |
-| 6 | Configuration | Built and verified on macOS. On the branch `add-configuration`, in a pull request. There the `e2e` job on Windows failed once, in the cleanup after one test, for a reason in the test fixtures (see [Outside the phases](#outside-the-phases)); what the other jobs showed is not recorded yet. |
-| 7 | Hardening and release | Not started |
+| 6 | Configuration | Done. Merged; every job green on Windows, macOS, and Linux. |
+| 7 | Hardening and release | Built and verified on macOS on 2026-11-24, and committed by the owner on the branch `add-hardening-and-release`. What CI says is not known here. The release itself, and everything on Windows and Linux, is still to come: see [Phase 7](#phase-7---hardening-and-release). |
 
 ## Phase 0 - Foundation
 
@@ -524,7 +524,9 @@ No dependency was added.
 
 ### CI
 
-Not run: nothing of this phase is committed or pushed.
+Every job was green in the end and the pull request is merged, as the owner confirmed on
+2026-11-22. On the way the `e2e` job on Windows failed once, in the cleanup after a test, for a
+reason in the test fixtures: see [Outside the phases](#outside-the-phases).
 
 ### To confirm after the push
 
@@ -563,15 +565,193 @@ Not run: nothing of this phase is committed or pushed.
    file. Press Try again while Word still has the file: it says that it is still blocked. Close
    Word, press Try again: the banner goes, and the status is gone from the board and from Settings.
 
+## Phase 7 - Hardening and release
+
+From spec sections 6.8, 10.5, 10.6, 11, 12.8, 12.13, 14, 15, 16, 17, 18, 19.3, 20.7, 21, and 24.
+Planned on 2026-11-24.
+
+### Milestones
+
+| No. | Milestone | State |
+|---|---|---|
+| 7.1 | Problems view (spec 11.6, 6.8): Open in the default editor and Reveal in the file manager for an entry, done by the main process; the details of an entry | Done on macOS: one entry for a file with Retry, Open in editor, and Reveal in file manager; a link is never handed to another program; 12 deliberate defects, all caught |
+| 7.2 | Recovery screen (spec 10.5): the operation, every path it touches, the one that stopped it and why, where its content is kept; Try again; setting it aside | Done on macOS: the screen shows the change, what stopped it, its files, and where its content is kept, and says where it went after it was set aside; 17 deliberate defects, all caught |
+| 7.3 | Reconciliation (spec 11.2, 11.3): a watcher that broke is set up again; a workspace folder that is gone is said to be gone; a test for each of the four triggers | Done on macOS: a watcher that ended is started again on the next focus or Refresh; a folder that is gone closes the workspace with its own message, also when the lock is what finds it gone; the window shows one message when a workspace stops; 18 deliberate defects, 16 caught at once and 2 after a test was added for each |
+| 7.4 | App shell (spec 12.13): a log file with a size limit; the Help menu with About, the log folder, and the releases page; window size and position and the width of the side panel are remembered | Done on macOS: the log in `logs/` of the profile, two files of a megabyte at most; Help with About, the log folder, and the releases page behind the question a link gets; the window and the side panel open as they were left; 37 deliberate defects, all caught, six of them by the end-to-end tests alone |
+| 7.5 | Security and offline tests (spec 18.6): what exists is set against the six points and the gaps are filled; the requests of every end-to-end test are checked, not of one | Done on macOS: every end-to-end test now fails when its app sent a request to anywhere else, shown with a request that was let through on purpose; two new tests for what the page is refused: scripts, styles, frames, sockets, evaluated code, permissions, embedded pages, developer tools |
+| 7.6 | SVG attachments shown inline, on the condition the owner set: only if it is shown that no script runs. A spike with tests comes first; an ADR records the result either way | Done on macOS: shown inline, as an image and in no other way ([ADR 0025](adr/0025-svg-attachments-are-shown-as-images.md)). A drawing with script in every place it can carry it is drawn and nothing runs, loads, or leads anywhere; opened as a page of its own, as a control, the script does run |
+| 7.7 | Scenarios (spec 18.5): H end to end; P by its name; L with workspaces made on each system and opened on the others, in CI | Done on macOS: H has its end-to-end test; P was named already; for L every system makes one workspace with a fixed clock and fixed IDs, finds it to be the bytes that a list in the fixtures holds, and opens and uses it as another machine. The hand-over of real folders between the systems of CI was tried locally and left out: it needs jobs that pass files to each other, and proves nothing that equal bytes do not |
+| 7.8 | Performance smoke test (spec 15): the reference workspace is generated, the four measures are reported, a `perf` workflow runs it by hand; what earlier phases left as "not measured" is measured | Done on macOS: `pnpm perf` makes the two workspaces of the spec and reports; the `perf` workflow is written and has not run. On an Apple M1 Max: 200 issues open in 0.13 s (target 0.5 s), the reference workspace in 0.9 s (target 2 s), a field edit and a card move are on disk in 0.09 s at the median (target 0.15 s). Without a target: one pass over 10,000 archived files takes 3.3 s, so the Archive tab takes 4.4 s and the counts in Settings, which read the archive twice, 7.3 s |
+| 7.9 | Packaged smoke test (spec 18.2): start, create a workspace, create an issue, quit; the fuses are checked on the built app | Done on macOS: the packaged build starts, makes a workspace and an issue through its own page, shows the card, closes the workspace, and quits; the script then finds the issue file and no lock, reads the five fuses out of the binary, and finds the notices. The build is started with the three things a release build must ignore, set in earnest. Windows and Linux: by the `package` workflow, not run yet |
+| 7.10 | Third-party notices (spec 16.3, 17): generated from the dependency inventory and shipped in every artifact | Done: `pnpm notices` writes the license of each of the 215 bundled packages from the inventory, refuses a license without a note, and runs before every packaging; the notices and the app's own license are in every build |
+| 7.11 | Application icon: the owner supplies two candidates, a plain generated one is made, the three are compared, and the choice goes into the build | Done on macOS with the owner's choice of 2026-11-24, the sleeping figure, as drawn: `apps/desktop/build/icon.svg` is the source, `pnpm icons` renders the pictures, macOS gets the one with a margin. A variant for small sizes was shown to the owner and stays out of the build. The files are in plain Git, as the owner settled |
+| 7.12 | Release (spec 19.3, 16.3): a `release` workflow for a version tag that builds on three systems, runs the packaged smoke test, and makes a draft release with the artifacts, their checksums, and notes; `package` also runs for tags | Written, not run: `release` for a tag `v<version>` checks that the tag is the version of the app and that the version has its notes, calls `package` on three systems, checks that every file of spec 16.2 is there, and makes a draft release with the artifacts, the notices, and their checksums. Everything but the draft is the `package` workflow, which `ci` now runs for every pull request and every push to `main`, as a job that `required` needs. The check of the files was tried on made-up files; nothing else of the workflows can be tried here |
+| 7.13 | User documentation (spec 20.7): `docs/user/` | Done: ten short pages in [`docs/user/`](user/README.md), every topic of spec 20.7, with the names of the controls as the app has them. The way to bring back an issue file that was deleted outside the app, which the owner asked to have documented, has a test of the core behind it. The steps for unsigned builds are written from what the systems are known to do: no build has been downloaded and installed yet. The notes of the first release are in [`docs/releases/1.0.0.md`](releases/1.0.0.md), under the version that is proposed |
+| 7.14 | Section 24 gone through point by point; architecture, testing, CI, and development docs; ADRs; findings note | Done: [below](#definition-of-done-spec-section-24); [ADR 0026](adr/0026-hardening-and-release-open-points.md) for what the spec left open; [findings](notes/2026-11-24-phase-7-findings.md) |
+
+### Acceptance criteria
+
+| Criterion (spec section 21) | State |
+|---|---|
+| All scenarios A to S pass | On macOS: yes. Each has a test that names it, at the level the spec asks for. Windows and Linux: in CI, after the push |
+| Packaged builds pass smoke tests on three OS | Open: passes on macOS (Apple silicon), with a workspace and an issue made by the build and its fuses read from the binary. Windows and Linux: the `package` workflow, which has never been run |
+| No outbound requests | On macOS: yes. Each of the 59 end-to-end tests fails if its app sent a request to anywhere else, and none did; the points of spec 18.6 have their tests ([testing.md](testing.md#security-and-offline-tests)). Windows and Linux: in CI |
+| Manual installation from published artifacts works | Open: the owner's part, after the first draft release. Nothing has been published |
+| Documentation complete | Written: user documentation, the notes of the release, and the developer documents. The pages on installation and the notes are to be read again with the first draft release in hand |
+| Section 24 holds | Not yet: point 17 is open, and three points hold on one system of three ([below](#definition-of-done-spec-section-24)) |
+
+### Decided by the owner when the phase was planned, on 2026-11-24
+
+- An issue file that is deleted outside the app is not offered back (review question Q16). Not in
+  V1; the user documentation says how to copy the last revision back by hand.
+- An SVG attachment is to be shown inline if it is certain that no script runs when it is shown
+  (milestone 7.6).
+- The ID of a new status or priority stays generated from its name in V1. An ID that can be edited
+  is for a later version (spec section 23).
+- The icon: the owner supplies two candidates and wants them compared with each other and with a
+  generated one (milestone 7.11).
+
+### Definition of done (spec section 24)
+
+| No. | Point | State |
+|---|---|---|
+| 1 | Portable local workspaces can be created, opened, switched, and copied between supported OS | Holds on macOS: created, opened, and switched end to end; copied in the test of scenario L, which makes the same bytes on every system and opens a copy as another machine. Open: that test on Windows and Linux in CI, and one folder carried by hand between two systems (the owner's, once for each release) |
+| 2 | Issues are readable Markdown files with YAML metadata, in the format of section 6 | Holds: the fixture corpus, W1 to W4, and [workspace-format.md](workspace-format.md) |
+| 3 | The board supports configured statuses, manual order, quick find, filters, and temporary sorting | Holds: `board.spec.ts`, the tests of the board model |
+| 4 | Issues are edited in the side panel and in tabs, with one shared draft per region | Holds: `issue.spec.ts`, the component tests of the issue view |
+| 5 | Emergency draft recovery works | Holds: scenario G, in the core and end to end with an app that is ended abruptly |
+| 6 | Updates are chronological with visible edit and delete markers | Holds: `updates.spec.ts` |
+| 7 | Attachments use portable relative references and can be listed and deleted | Holds: `attachments.spec.ts`, scenario C; a reference with a name beyond ASCII is in the workspace of scenario L |
+| 8 | Every committed change is recorded in history; earlier revisions can be inspected and restored | Holds: INV-6 and INV-7 by name, `history.spec.ts` |
+| 9 | Fields, statuses, priorities, and tags are configurable; changes account for archived issues | Holds: `settings.spec.ts`, the tests of the configuration in the core |
+| 10 | Manual and automatic archiving work; unarchiving is one click | Holds: scenario E, `lifecycle.spec.ts` |
+| 11 | Trash is separate, restore is validated, permanent deletion needs explicit intent, and nothing is deleted automatically | Holds: scenarios D and K, INV-9 by name |
+| 12 | Invalid files are reported as Problems; external changes and conflicts are handled without silent loss | Holds: INV-1, INV-3, and INV-13 by name, scenarios A, B, N, and R |
+| 13 | Interrupted operations are recovered or explicitly block editing | Holds: the crash-point enumeration (scenarios F and M), INV-5 end to end with the recovery screen |
+| 14 | The app works offline, starts no outbound request, and confines links, paths, and Markdown as specified | Holds on macOS: every end-to-end test fails if its app sent a request elsewhere; the six points of spec 18.6 are set against their tests in [testing.md](testing.md#security-and-offline-tests) |
+| 15 | Light, Dark, and System themes work | Holds: scenario S |
+| 16 | Every invariant of section 3 has a named test; scenarios A to S pass; coverage gates hold | Holds on macOS: INV-1 to INV-13 and scenarios A to S are each in the title of a test, the scenarios at the level spec 18.5 names; the coverage floors pass |
+| 17 | Builds for Windows, macOS, and Linux pass packaged smoke tests; manual installation is documented | Open: passes on macOS (Apple silicon). Windows and Linux need the `package` job of `ci`, which has never run. Installation is documented in [user/installation.md](user/installation.md), and not yet tried with a downloaded build |
+| 18 | README, docs, ADRs, and user documentation follow section 20 | Holds: the ASCII check passes over 62 files, the links of the user pages were checked, ADRs 0025 and 0026 record the decisions of the phase |
+| 19 | The codebase carries no unnecessary framework or dependency complexity | Holds: Phase 7 added no dependency; what is bundled is listed in [dependencies.md](dependencies.md) |
+
+So V1 is not complete yet by its own definition: point 17 is open, and points 1, 14, and 16 hold on
+one system out of three until CI has run.
+
+### Decisions
+
+- [ADR 0025](adr/0025-svg-attachments-are-shown-as-images.md): SVG attachments are shown as images,
+  on the owner's condition. Accepted.
+- [ADR 0026](adr/0026-hardening-and-release-open-points.md): what the spec left open, eighteen
+  points. Proposed: it was built without an answer from the owner and waits for one.
+- Findings: [notes/2026-11-24-phase-7-findings.md](notes/2026-11-24-phase-7-findings.md).
+
+### What was run, on macOS, on 2026-11-24
+
+| Check | Result |
+|---|---|
+| `pnpm check` | Passed on the final code: format, lint, docs check over 62 files, 10 type-check projects, 2535 tests. The 3 tests that need the Windows sharing rules skip themselves here. |
+| `pnpm test:coverage` | Passed its floors. Measured, in lines: all files 92.0%; contracts 100%. |
+| `pnpm test:e2e` | 59 tests, 11 of them new in this phase. Two complete runs passed on the final code. The two new files passed five times in a row, and so did the new tests of the other files. |
+| `pnpm package`, `pnpm smoke:packaged` | Passed for the Apple silicon build: it started, made a workspace and an issue, and quit; its fuses are set, and its notices are in it. The Intel build is made and was not started. |
+| After the version was set to 1.0.0 | `pnpm check` (2535 tests), `pnpm test:e2e` (59 tests, one run), `pnpm package`, and `pnpm smoke:packaged` passed again; the packaged build reports itself as napkid 1.0.0. |
+| After the lock rule was built (spec 10.8) | `pnpm check` (2543 tests, 8 of them new), `pnpm test:coverage` (floors passed, 92.0% of lines), `pnpm test:e2e` (59 tests, two complete runs, and the test of the folder that goes away and comes back five times in a row), `pnpm package` with `pnpm smoke:packaged`, gitleaks over the history and a copy of the tree, and `pnpm deps:audit` all passed. 13 deliberate defects were put into the rule, one of them into the built app, and all were caught. |
+| The `package` job of `ci`, and the `release` workflow | Not run: no workflow can be run here. The files were read back as YAML, and the check that every file of a release is there was tried on made-up files: a complete set passes, a missing package and another version fail. |
+| The same with one fuse left on, as a control | Failed, as it must, and named the fuse. |
+| `pnpm perf` | Ran three times during the phase; the numbers are in the [findings](notes/2026-11-24-phase-7-findings.md#performance-measured-for-the-first-time). Not run again on the final code. |
+| gitleaks over the history and over a copy of the working tree | Nothing found. |
+| `pnpm deps:audit` | No known vulnerabilities. |
+| Deliberate defects | 109 put into the new code, one at a time. 107 were caught at once, and two after a test was added for each ([findings](notes/2026-11-24-phase-7-findings.md#what-the-deliberate-defects-found)). |
+
+No dependency was added.
+
+Not run at all: anything on Windows or Linux, and the `package`, `perf`, and `release` workflows.
+
+### To confirm after the push
+
+1. `static`: the secret scan over the new tests, scripts, and documents; the linter leaves
+   `apps/desktop/build` alone; the docs check over 62 files.
+2. `test` on Windows and Linux: scenario L (`integration/portable.test.ts`). It is the first time
+   that bytes made on Windows and on Linux are compared with bytes made on macOS. If it fails, the
+   message names the files whose content differs.
+3. `test` on Windows: the folder that goes away and comes back
+   (`integration/real-directory.test.ts`). It removes a junction in the path above an open
+   workspace and makes it anew, which was never tried on Windows
+   ([findings](notes/2026-11-24-phase-7-findings.md#moving-an-open-folder-and-windows)).
+4. `test` on Linux: the coverage floors with the new modules, and the tests of a watcher that ends.
+5. `e2e` on Windows and Linux: `shell.spec.ts` (the log, the Help menu, and the window that opens
+   as large as it was left, under a virtual display on Linux), `recovery.spec.ts`, the test of the
+   hostile SVG, which compares screenshots, the test of the Problems actions, which compares paths
+   of the system, and the folder that goes away in `board.spec.ts`.
+6. `e2e` on every system: no test fails with a message that starts with `INV-11: the app sent
+   requests`. Every test is now checked for that.
+7. `required` is green.
+8. The `package` job of `ci`, which every pull request now runs and `required` needs: `version`,
+   then `package` on each system with the build, the packaged smoke test with its workspace and
+   its issue, the fuses read from the binary of that system, and the notices, then `assets`. On
+   Windows and Linux everything in `package` runs for the first time, so `required` may well be
+   red at first for reasons that are in the packaging and not in the app. `assets` expects one `.exe`,
+   two `.dmg`, three `.zip`, one `.deb`, one `.AppImage`, and the notices, each under the version;
+   the names on Windows and Linux were never seen here, so a failure there may be the check and
+   not the build. The summary of the run lists the files, and the artifact `release-assets` holds
+   them: the installer and the ZIP for the hand tests below are in it.
+9. The `perf` workflow, started by hand once it is on `main`: it ends green and its summary holds
+   the table.
+
+### To try by hand on Windows
+
+With the installer and the ZIP of the `ci` run of the pull request (the artifact `release-assets`):
+
+1. Start the installer. Note what Windows says about the unsigned program, and whether More info
+   and Run anyway are there. It should ask for no administrator rights. napkid is in the Start
+   menu with its icon; the icon is in the taskbar and in the title bar; Help > About says the
+   version.
+2. Unpack the ZIP into a folder and start `napkid.exe` from it.
+3. Problems: with a workspace open, write `000099.md` with Notepad, with any text and no header.
+   The banner comes. In the Problems tab, Open in editor starts the program Windows has for `.md`
+   files, or the entry says that the system could not open the file; Reveal in file manager opens
+   Explorer with the file selected. Give the file a header in Notepad
+   ([how](user/other-programs.md#writing-an-issue-file-by-hand)): it leaves the list and is on the
+   board.
+4. Try to rename the folder of the open workspace in Explorer. Expected: Explorer refuses, because
+   the folder is in use. If it lets you, napkid should close the workspace with the message that
+   the folder is gone, at the latest when its window gets the focus. Either way, say which it was.
+5. Put a workspace on a USB stick, open it, and pull the stick out. napkid closes the workspace
+   and says that the folder is gone or cannot be reached. Put the stick back and open the
+   workspace again from the list of recent ones: it opens at once, and nothing is asked.
+6. Help > Open Log Folder opens Explorer in the `logs` folder. `napkid.log` starts with a line
+   that names the version and `win32`, and holds no text of an issue.
+7. Help > napkid Releases... asks, with the full address. Cancel opens nothing; Open Link opens the
+   browser.
+8. Resize and move the window, close napkid, start it: same place, same size. Maximize, close,
+   start: maximized. With a second screen: move the window there, close, unplug the screen, start:
+   the window is on the screen that is left.
+9. Change the width of the side panel, close napkid, start it, open an issue: the same width.
+10. Attach an SVG file to an issue. It is shown as a picture in the preview, as a PNG is.
+11. Scenario L by hand: copy a workspace folder from the Mac to the Windows machine, `.napkid`
+    included, and open it there. Everything is there and nothing is listed under Problems. Change
+    an issue, copy the folder back, and open it on the Mac.
+12. Remove napkid in Settings > Apps. The workspaces are untouched.
+
+### What only the owner can do
+
+- Answer the [open questions](#open-questions).
+- Read the `package` job of `ci` on the pull request of this phase. It is the first time the
+  installers and packages for Windows and Linux are built and started at all.
+- Start the `perf` workflow by hand, after the merge, for numbers from a second machine.
+- For the release: push the tag `v1.0.0` that starts `release`, read the draft, install from its
+  files on Windows by hand, and publish it ([ci.md](ci.md#release)).
+- Open on one system a workspace that was made on another, once per release (scenario L).
+
 ## Outside the phases
 
 | Change | State |
 |---|---|
 | One required check for the `ci` workflow ([ci.md](ci.md#the-required-check)) | Merged. Its script was run locally against sample results: it passes only when every needed job passed. |
 | The packaged smoke test knows the groups of the preload API | Fixed in Phase 3. It still expected the single group of Phase 0 and had been failing since Phase 2 without being run. It passes on macOS, with the groups of Phases 4 to 6 added. |
-| Try again for a change that waits for a file (spec 10.4) | Built on 2026-11-21 on the owner's word, after Phase 6 and before Phase 7 ([note](notes/2026-11-21-try-again-for-a-waiting-change.md)). Verified on macOS, and committed with Phase 6; what CI showed is not recorded yet. |
-| A shortcut pressed on the button of a card was lost ([note](notes/2026-11-21-shortcut-lost-on-the-button-of-a-card.md)) | Fixed on 2026-11-21, on the branch of Phase 6, after its commit. Found through the `e2e` job on macOS, which failed twice on pushes to `main`, one of them the push of Phase 4, at the same step of `issue.spec.ts`, while the pull requests were green. The fault is shown and fixed; that it is what failed in CI was not reproduced locally and is to be confirmed on `main`. Not committed; CI has not run. |
-| The end-to-end fixtures removed the workspace under the running app ([note](notes/2026-11-21-workspace-removed-under-the-running-app.md)) | Fixed on 2026-11-21, in the fixtures and two tests; the app is unchanged. Found through the `e2e` job on Windows on the pull request of Phase 6: the steps of one test passed, and the cleanup after it ran until the test was out of time. The cause was replayed on macOS; that it is what happened on Windows is to be confirmed by the pull request. Not committed. |
+| Try again for a change that waits for a file (spec 10.4) | Built on 2026-11-21 on the owner's word, after Phase 6 and before Phase 7 ([note](notes/2026-11-21-try-again-for-a-waiting-change.md)). Verified on macOS, and merged with Phase 6; every job was green. |
+| A shortcut pressed on the button of a card was lost ([note](notes/2026-11-21-shortcut-lost-on-the-button-of-a-card.md)) | Fixed on 2026-11-21, on the branch of Phase 6, after its commit. Found through the `e2e` job on macOS, which failed twice on pushes to `main`, one of them the push of Phase 4, at the same step of `issue.spec.ts`, while the pull requests were green. The fault is shown and fixed; that it is what failed in CI was not reproduced locally. Merged with Phase 6, and every job was green; a failure that came now and then is not proven gone by one run, so if it comes back at that step the note says what to read. |
+| The end-to-end fixtures removed the workspace under the running app ([note](notes/2026-11-21-workspace-removed-under-the-running-app.md)) | Fixed on 2026-11-21, in the fixtures and two tests; the app is unchanged. Found through the `e2e` job on Windows on the pull request of Phase 6: the steps of one test passed, and the cleanup after it ran until the test was out of time. The cause was replayed on macOS; Merged with Phase 6, and `e2e` on Windows was green after it. |
 
 What was run for the Try again, on macOS, on 2026-11-21: `pnpm check` (2474 tests, the 3 Windows-only
 ones skipped), `pnpm test:coverage` (floors passed, 92.6% of lines), `pnpm test:e2e` (48 tests, one
@@ -617,7 +797,8 @@ Board and workspaces:
 - The history of an archived or trashed issue cannot be looked at, and Reveal in file manager and
   Copy file path are not offered for one. The read-only view says how many revisions there are.
 - The Archive and Trash lists are read in full each time their tab is shown. They have no search,
-  no filter, and no paging, and nothing was measured with a large archive (Phase 7).
+  no filter, and no paging. With 10,000 archived issues the Archive tab takes about four seconds to
+  show ([findings](notes/2026-11-24-phase-7-findings.md#performance-measured-for-the-first-time)).
 - A relative link that is not an attachment of the issue, such as a link to another issue file, is
   not opened (spec 8.6).
 - The compare view of a conflict shows the two versions side by side as text. It does not use the
@@ -625,37 +806,44 @@ Board and workspaces:
 - The attachment folder is not watched: a file that another program adds or removes shows when the
   issue is read again or the workspace is refreshed. There is no progress display while a large file
   is attached.
-- The Problems view has Retry and Choose status. Open in editor and Reveal in file manager, and the
-  complete recovery screen with the affected paths, are Phase 7. The dialog for an interrupted change
-  offers Try again and setting the change aside.
 - Settings: the order of statuses and priorities is changed with buttons, not by dragging. A new
   option starts gray. Two versions of the configuration cannot be compared; a version is shown as
   its text. A tag rename or merge cannot be taken back other than by renaming again.
-- Window size and position and the width of the side panel are not remembered, and there is no log
-  file (spec 12.13).
-- Auto-scroll during a drag in a long column and a board with several hundred cards were not
-  measured (Phase 7).
+- Auto-scroll during a drag in a long column was not measured. A board of 2,000 cards opens in
+  under a second and finds a card as fast as its title is typed
+  ([findings](notes/2026-11-24-phase-7-findings.md#performance-measured-for-the-first-time)).
+- An issue file that is deleted outside the app is not offered back from its history (the owner's
+  decision, not in V1). [The user documentation](user/other-programs.md#an-issue-file-that-was-deleted)
+  says how to copy it back.
 
 Storage core:
 
 - The whole archive is read to count what carries which status, priority, and tag: when Settings
-  opens and before every change that rewrites issues. A bulk change prepares every file it rewrites
-  with a flush of its own. Nothing was measured with a large workspace (Phase 7).
+  opens and before every change that rewrites issues. Settings does it twice, once for the counts
+  and once for the tags, which takes about seven seconds with 10,000 archived issues
+  (left so for V1, on the owner's word). A bulk change prepares every file it rewrites with a flush
+  of its own; how long a large bulk change takes was not measured.
 - Automatic archiving is evaluated when the window asks for it (spec 8.9).
 
-App shell:
+App shell and release:
 
-- Help menu (About, log folder, releases page): with the features behind it (spec 12.13).
-- No application icon; builds carry the default Electron icon.
-- Third-party license notices for the bundled packages are not generated yet (Phase 7).
+- The builds are not signed with a certificate and not notarized (spec Appendix B).
+- The icon has no drawing of its own for small sizes.
+- Nothing has been built, installed, or started on Windows or Linux outside the tests of CI.
 
 ## Open questions
 
-For the owner: none at the moment.
+For the owner, from the building of Phase 7:
+
+1. [ADR 0026](adr/0026-hardening-and-release-open-points.md) lists eighteen points that were built
+   as the spec left them open, three of them on the owner's word. It is marked Proposed until the
+   owner has read it.
+2. The notes of the first release, [releases/1.0.0.md](releases/1.0.0.md), and the user pages on
+   installation are written before any build was published. Both are to be read again with the
+   first draft release in hand.
 
 The questions named Q10, Q15, and Q16 below are those of the
 [reference project review](notes/2026-11-12-reference-project-review.md#not-covered-by-the-spec-questions-for-the-owner).
-Q15 is the first of the open questions above.
 
 Settled:
 
@@ -725,27 +913,41 @@ Settled:
 - A change that waits for a file is tried again from the window (spec 10.4). The owner asked for it
   before Phase 7, on 2026-11-21; see [Outside the phases](#outside-the-phases).
 
+- Decided by the owner on 2026-11-24, after the report on Phase 7:
+  - The version of V1 is 1.0.0. `apps/desktop/package.json` says so since that day.
+  - The icon files are in plain Git, not in Git LFS.
+  - The maintainer address of the Debian package stays the one built from the GitHub user name,
+    for now.
+  - The icon gets no drawing of its own for small sizes.
+  - A window that is closed in the moment after Ctrl/Cmd+S, while the save is still being
+    written, is asked about as unsaved
+    ([note](notes/2026-11-21-workspace-removed-under-the-running-app.md#still-open)). Not changed
+    in V1; it is among the candidates for a later version (spec section 23).
+  - Everything of a release but the draft runs for every pull request, as the `package` job of
+    `ci`, and `required` needs it. If it proves too costly it is taken back
+    ([ci.md](ci.md#package)).
+  - An app takes back the lock it left in a folder that went away while it was open, and asks
+    nothing (spec 10.8). Built on that day.
+  - Settings reads the whole archive twice when it opens, about 3.3 seconds for each pass over
+    10,000 archived issues on the development machine. Left as it is in V1. One pass for both
+    questions, or an index of the archive, is among the candidates for a later version (spec
+    section 23).
+
+- Decided by the owner on 2026-11-24, when Phase 7 was planned:
+  - The ID of a new status or priority is generated from its name in V1 and cannot be edited
+    (spec 12.8). An ID that can be edited is for a later version (spec section 23).
+  - An SVG attachment is shown inline if it is certain that no script runs when it is shown;
+    until that is shown it stays a link (spec 8.6, Phase 7, milestone 7.6).
+  - Q16: an issue file deleted outside the app is not offered back from its last revision. Not
+    in V1 (spec 11.5).
+
 Set aside by the owner for now. Each stays as it is until the phase that needs an answer:
 
-- The ID of a new status or priority is made from its name and cannot be edited (spec 12.8,
-  [ADR 0024](adr/0024-configuration-open-points.md)). The owner accepted this on 2026-11-21 and may
-  come back to it. No phase needs the answer; ask again when Phase 7 is planned at the latest.
-
-- An SVG attachment is not shown inline, because it can carry script. It is a link like other files
-  (spec 8.6, [ADR 0018](adr/0018-attachments-protocol-and-import.md)). The owner accepted this for
-  now, on 2026-11-21, and wants to come back to it. No phase needs the answer; ask again when
-  Phase 7 is planned at the latest.
-- Q16: an issue file deleted outside the app leaves the board (spec 11.5), and its history stays on
-  disk. The app does not offer to bring it back from its last revision. The owner said no for now,
-  on 2026-11-21, and wants to come back to it. Ask again when Phase 7 is planned at the latest:
-  that phase gives the Problems view its actions.
-
-- The maintainer contact of the Debian package: `electron-builder.yml` carries a placeholder address
-  built from the GitHub user name. Needed before a Linux package is published (Phase 7).
 - The interface font: the system font stack, no font bundled (review question Q24).
 - `tslib` (0BSD) as a transitive production dependency, `skipLibCheck`, and Markdown that no tool
   formats: as described in `dependencies.md`, `development.md`, and
   [ADR 0001](adr/0001-lint-and-format-with-biome.md).
 - Spec Appendix B: repository visibility, signing certificates for macOS and Windows, the performance
-  targets of section 15, and the behavior changes of A.2 item 13, A.4, and A.5. Signing and the
-  targets matter in Phase 7.
+  targets of section 15, and the behavior changes of A.2 item 13, A.4, and A.5. The builds of Phase 7
+  are unsigned, and the user documentation says what that means on each system. The targets were
+  measured and hold on the development machine.

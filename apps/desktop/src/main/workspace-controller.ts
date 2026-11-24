@@ -31,6 +31,7 @@ import {
   type LifecycleChangedEvent,
   type MergeTagsRequest,
   type MoveIssueRequest,
+  type OpenProblemResult,
   type OpenWorkspaceRequest,
   ok,
   type PendingOperation,
@@ -59,6 +60,7 @@ import {
   CoreError,
   createWorkspace,
   type Environment,
+  type FileKind,
   type FileSystem,
   inspectDirectory,
   issueFileName,
@@ -87,6 +89,11 @@ export interface WorkspaceControllerOptions {
   readonly confirmLargeFile: (name: string, bytes: number) => Promise<boolean>
   /** Shows a file in the system's file manager, by its absolute path. */
   readonly revealPath: (path: string) => void
+  /**
+   * Hands a file to the program the system has for it, by its absolute path. Resolves with what went
+   * wrong, in the system's words, or with an empty text.
+   */
+  readonly openPath: (path: string) => Promise<string>
   readonly copyText: (text: string) => void
   readonly onStateChanged: (state: WorkspaceState) => void
   readonly onIssuesChanged: (event: IssuesChangedEvent) => void
@@ -109,6 +116,9 @@ export interface WorkspaceController {
   refresh(): Promise<IpcResult<null>>
   /** Tries again to finish the change that waits for a file (spec 10.4). */
   retryPending(): Promise<IpcResult<null>>
+  /** Opens the file of a Problem in the program the system has for it. The path stays in the main process. */
+  openProblem(path: string): Promise<IpcResult<OpenProblemResult>>
+  revealProblem(path: string): Promise<IpcResult<null>>
   getProblems(): IpcResult<WorkspaceProblem[]>
   chooseStatus(request: ChooseStatusRequest): Promise<IpcResult<IssueDetail>>
   forgetRecent(key: string): Promise<IpcResult<WorkspaceState>>
@@ -170,6 +180,7 @@ const STOPPED_MESSAGES: Record<WorkspaceStoppedEvent["code"], string> = {
   WORKSPACE_LOCK_LOST: "Another napkid instance took over this workspace. It has been closed here.",
   WORKSPACE_RECOVERY_REQUIRED:
     "A file changed while napkid was writing to it. The workspace has been closed; open it again to resolve this.",
+  WORKSPACE_NOT_FOUND: "The folder of this workspace is gone or cannot be reached. The workspace has been closed here.",
 }
 
 /** Names a recent entry towards the renderer without showing it the path (spec 14.4). */
@@ -209,7 +220,10 @@ function failed(error: unknown, environment: Environment): IpcResult<never> {
 export function createWorkspaceController(options: WorkspaceControllerOptions): WorkspaceController {
   const { environment, preferences } = options
   const chosen = new Map<string, string>()
-  let open: { path: string; session: WorkspaceSession; unsubscribe: () => void } | null = null
+  // The locks of the workspaces this process has closed (spec 10.8): a folder that went away while it
+  // was open comes back with the lock it could not remove, and is not to be refused for it.
+  const formerLocks = new Set<string>()
+  let open: { path: string; files: FileSystem; session: WorkspaceSession; unsubscribe: () => void } | null = null
 
   function state(): WorkspaceState {
     return {
@@ -270,6 +284,7 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
     const result = await openWorkspace(files, environment, {
       ...(request.confirmTakeover === undefined ? {} : { confirmTakeover: request.confirmTakeover }),
       ...(request.setAside === undefined ? {} : { setAside: request.setAside }),
+      formerLocks,
     })
     if (!result.ok) {
       throw new CoreError(result.error.code, result.error.message, { details: result.error.details })
@@ -309,7 +324,7 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
         )
       }
     })
-    open = { path, session, unsubscribe }
+    open = { path, files, session, unsubscribe }
     await remember(path, session.config().workspace.name)
     return changed()
   }
@@ -328,6 +343,26 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
     }
     use(join(open.path, issueFileName(id)))
     return ok(null)
+  }
+
+  /**
+   * The file of a Problem, for something that stays in the main process (spec 11.6). The window names
+   * it by the path the list of Problems gave it, and only a path of that list is taken.
+   */
+  async function problemFile(path: string): Promise<IpcResult<{ absolute: string; kind: FileKind }>> {
+    if (open === null) {
+      return err("WORKSPACE_NOT_FOUND", NO_WORKSPACE)
+    }
+    const { files, session } = open
+    if (!session.problems().some((problem) => problem.path === path)) {
+      return err("INVALID_PATH", "That file is not among the problems of this workspace any more. Choose Retry.")
+    }
+    // What is there now, not what was there when the list was made. A link is described, never followed.
+    const stat = await files.stat(path).catch(() => null)
+    if (stat === null) {
+      return err("INVALID_PATH", "The file is not there any more, or cannot be looked at. Choose Retry.")
+    }
+    return ok({ absolute: join(open.path, ...path.split("/")), kind: stat.kind })
   }
 
   async function importInto(
@@ -433,6 +468,43 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
 
     refresh: async () => withSession((session) => session.refresh()),
     retryPending: async () => withSession((session) => session.retryPendingOperation()),
+
+    async openProblem(path) {
+      const file = await problemFile(path)
+      if (!file.ok) {
+        return file
+      }
+      // Another program follows a link to wherever it leads, and that may be outside the workspace
+      // (INV-10). What is left is a file the app reads itself: an issue file, or the configuration.
+      if (file.data.kind !== "file") {
+        return err(
+          "INVALID_PATH",
+          "napkid hands only a regular file to another program, and this is none. Use Reveal in file manager.",
+        )
+      }
+      try {
+        const trouble = await options.openPath(file.data.absolute)
+        return ok(
+          trouble === ""
+            ? { opened: true, message: "" }
+            : {
+                opened: false,
+                message: "The system could not open the file in another program. Use Reveal in file manager.",
+              },
+        )
+      } catch (error) {
+        return failed(error, environment)
+      }
+    },
+
+    async revealProblem(path) {
+      const file = await problemFile(path)
+      if (!file.ok) {
+        return file
+      }
+      options.revealPath(file.data.absolute)
+      return ok(null)
+    },
     getProblems: () => withSession((session) => ok(session.problems())),
     chooseStatus: async (request) => withSession((session) => session.chooseStatus(request.id, request.status)),
     listActive: () => withSession((session) => ok(session.listActive())),

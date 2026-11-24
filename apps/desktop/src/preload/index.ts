@@ -41,6 +41,8 @@ const api: NapkidApi = {
     close: query(IPC_CHANNELS.workspaceClose),
     refresh: query(IPC_CHANNELS.workspaceRefresh),
     retryPending: query(IPC_CHANNELS.workspaceRetryPending),
+    openProblem: call(IPC_CHANNELS.workspaceOpenProblem),
+    revealProblem: call(IPC_CHANNELS.workspaceRevealProblem),
     getProblems: query(IPC_CHANNELS.workspaceGetProblems),
     chooseStatus: call(IPC_CHANNELS.workspaceChooseStatus),
     forgetRecent: call(IPC_CHANNELS.workspaceForgetRecent),

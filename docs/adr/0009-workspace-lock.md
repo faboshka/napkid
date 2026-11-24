@@ -1,6 +1,6 @@
 # 0009. The workspace lock (P5)
 
-Status: Accepted
+Status: Accepted; one row added to its table by 0026
 
 Date: 2026-11-20
 

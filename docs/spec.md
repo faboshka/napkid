@@ -991,8 +991,11 @@ position would be ambiguous. The UI says so. Status can still be changed in the 
 - A reference names a file by its exact name, case included, so that a workspace behaves the same on
   every OS (INV-12). References count in the description and in updates that are not deleted, written
   inline or as a reference definition; code blocks do not count.
-- Shown inline in the preview: PNG, JPEG, GIF, and WebP. Every other file, an SVG included because it
-  can carry script, is a link that shows the file in the file manager.
+- Shown inline in the preview: PNG, JPEG, GIF, WebP, and SVG, each as an image and in no other
+  way. An SVG can carry script, links, and references to other files; used as an image none of it
+  has any effect, and the page can use the file as nothing else (14.4,
+  [ADR 0025](adr/0025-svg-attachments-are-shown-as-images.md)). Every other file is a link that
+  shows the file in the file manager. What a file is, is decided by the end of its name.
 - The attachment directory is not watched. What another program adds or removes there is noticed when
   the issue is read and when the workspace is refreshed.
 - A symbolic link or a file where an attachment directory belongs is never followed or replaced
@@ -1357,6 +1360,12 @@ Before a workspace becomes editable:
   editing. A recovery screen shows the operation, the affected paths, and what is preserved where, and
   offers: retry; or keep the current files and set the transaction's staged content aside in
   `.napkid/recovery/set-aside/` for manual use.
+- As built, the screen says what was being done, which path stopped it and why, every path the
+  operation touches, and the folder that holds what it was going to write. Its advice follows the
+  reason: a file that is in use, a file that is neither what it was nor what the operation makes of
+  it, or a record of the operation that cannot be read. An operation that is set aside goes to
+  `.napkid/recovery/set-aside/<operation ID>/`, and the app says so once more when the workspace
+  has opened.
 
 A partially applied workspace is never presented as valid.
 
@@ -1404,10 +1413,21 @@ Lightweight protection for unsaved description and update text. It is not autosa
 | Other host | No | Ask the user to confirm a takeover, explaining the risk |
 | Same host, process running | No | Ask the user to confirm a takeover: the process ID was most likely given to another program |
 | Lock file unreadable | - | Ask the user to confirm a takeover |
+| Same host, this very process, an instance that it has let go of | - | Its own: taken back automatically, logged |
 
 - Before each commit point the holder checks that the lock still carries its instance ID. If not, it
   stops writing and closes the workspace with `WORKSPACE_LOCK_LOST`.
+- A lock that is missing because the whole workspace folder is missing was taken by nobody: the
+  workspace is closed with `WORKSPACE_NOT_FOUND` then, and the message says that the folder is gone
+  (11.3).
 - The lock is released on close and on quit.
+- A running app remembers the instance IDs of the locks it has let go of. A lock is its own when
+  it names this host, this process, and one of those IDs. That row is looked at first. It is what
+  a folder comes back with that went away while it was open (11.3): the lock could not be removed
+  then, it names a process that is running, and it was refreshed a moment ago, so every other row
+  would refuse it or ask. Nobody else can hold such a lock: only this process ever knew the ID,
+  and the instance that had it is closed. A lock of an instance that is still at work is not among
+  them, and a process that was started anew remembers nothing and is judged by the other rows.
 - External editors do not take the lock. Their changes are handled by conflict detection (section 11).
 - Simultaneous editing from several machines is not supported. The lock design is confirmed by a spike
   (P5).
@@ -1442,6 +1462,18 @@ hash; a modification time within two seconds of the last look is not trusted) an
 
 Reconciliation goes through the operation queue (4.4), so it never interleaves with a write.
 
+- A watcher can end by itself: its folder went away, or the system took the watcher back. The app
+  then looks once. The watcher is started again by the next look that the user causes, the focus or
+  Refresh, and not by the look that its own end caused, so that a folder which cannot be watched is
+  not looked at without end. A folder that cannot be watched at all is said in the log, and the
+  workspace opens and works without it.
+- A workspace folder that is gone, renamed away or on a drive that was removed, is not an empty
+  workspace. The look that finds it gone closes the workspace with `WORKSPACE_NOT_FOUND` and a
+  message that says so; nothing is written where the folder was, and the entry stays in the recent
+  list. A folder that is there and cannot be looked at is a failure of that look and closes nothing.
+- When a workspace stops, the window shows the reason and nothing beside it: failures of calls that
+  were on their way at that moment would only repeat it.
+
 ### 11.4 The app's own writes
 
 The index keeps the hash of each file as last committed by the app. A notification for a file whose
@@ -1469,6 +1501,12 @@ V1 does no automatic three-way text merge.
 - Each entry shows: workspace-relative path, category, a plain explanation, relevant details (for
   example the line of a YAML error), and actions: Retry, Open in default editor, Reveal in file
   manager, and Choose status for the unknown-status case.
+- A file has one entry, with everything that is wrong with it. Opening and revealing are done by
+  the main process, which takes only a path that the list of Problems holds and looks at what is
+  there at that moment; the page learns no path of the machine. Open in default editor is not
+  offered for a symbolic link, and is refused for anything that is not a regular file: another
+  program would follow a link to wherever it leads (INV-10). When the system has no program for the
+  file, the entry says so.
 
 ---
 
@@ -1638,6 +1676,23 @@ clears the unsaved state. Cancel leaves everything as it was.
   data and have no history.
 - The main process writes a local, size-limited log file in the user-data directory. Logs are never
   uploaded. They contain paths and error details, not issue content.
+- As built:
+  - The log is `logs/napkid.log` in the user-data directory. A file that has reached one megabyte is
+    put aside as `napkid.1.log`, in place of the one put aside before it, so there are two files at
+    most. An entry is on disk when it has been made, is cut after 16,000 characters, and starts
+    with its time and level. What ends the main process is logged before it ends. A log that cannot
+    be written never stops the app.
+  - About is under Help on Windows and Linux, and in the application menu on macOS, where the
+    system has it. The log folder and the releases page are items of the menu, handled by the main
+    process; the page of the app has no call for either. The address of the releases page is known
+    to the main process only.
+  - The window opens where it was closed and as large, maximized if it was, as far as that fits the
+    screens there are: a window that would be out of reach is placed by the system, and its size is
+    held between the smallest the app allows and its screen. The place is written half a second
+    after the window stopped moving, and when it closes.
+  - The width of the side panel is a preference the window reads at its start and writes half a
+    second after the user stopped changing it. A value in the preferences file that makes no sense
+    is dropped by itself; the others stay.
 
 ### 12.14 Frontend state
 
@@ -1674,8 +1729,8 @@ Illustrative; the final API is small, typed, and organized by feature.
 
 | Group | Operations |
 |---|---|
-| app | getInfo, getPreferences, setPreference, openExternalLink, openLogFolder, setCloseGuard, answerCloseRequest |
-| workspace | create, open, close, listRecent, getConfig, getConfigUsage, updateConfig, refresh, getProblems, retryPending (10.4) |
+| app | getInfo, getPreferences, setPreference (the theme, the width of the side panel), openExternalLink, setCloseGuard, answerCloseRequest |
+| workspace | create, open, close, listRecent, getConfig, getConfigUsage, updateConfig, refresh, getProblems, openProblem, revealProblem (11.6), retryPending (10.4) |
 | issues | listActive, get, create, applyChange (fields, description, and updates), move, reveal, copyPath |
 | lifecycle | archive, unarchive, trash, restoreFromTrash, deletePermanently, emptyTrash, listArchived, listTrashed, get (an archived or trashed issue in full), getTrashUsage, archiveCompleted (8.9) |
 | history | listRevisions, getRevision, restoreRevision |
@@ -1754,6 +1809,11 @@ updater, remote configuration, remote fonts or scripts, remote Markdown assets, 
   attachment list of that issue shows, in the open workspace, of a type that is shown inline (8.6).
   Everything else is not found. The content policy of the page allows images from the app and from
   this host only. Such an address is made when the preview is drawn and is never stored.
+- Every answer of the protocol carries a policy of its own that allows the file nothing and puts it
+  in a sandbox. An attachment is shown through an image element only, and nothing of a file is ever
+  copied into the page. That, and the policy of the page, which allows no frame, no object, and no
+  connection, is why an SVG can be shown: as an image it runs nothing and loads nothing, and the
+  page can have it as nothing else ([ADR 0025](adr/0025-svg-attachments-are-shown-as-images.md)).
 - The renderer never receives absolute paths and has no `file://` access to the workspace.
 - Dropped files reach the main process as paths obtained through Electron's API for that purpose in the
   preload script; pasted data is sent as bytes.
@@ -1932,7 +1992,7 @@ Each scenario is automated at the named level before V1 ships.
 | I | Symbolic link inside the workspace pointing outside; managed operation through it | Rejected; nothing outside is touched | Integration |
 | J | Remote image URL in an issue; open preview | No request is made; text stays readable | E2E |
 | K | Trash an issue; delete permanently; create another | File, history, attachments gone; ID not reused; new ID is higher | Integration |
-| L | Workspace created on one OS, copied, opened on another | Issues, attachments, configuration, history all work; nothing to repair | Integration with fixtures made on each OS, plus one manual check per release |
+| L | Workspace created on one OS, copied, opened on another | Issues, attachments, configuration, history all work; nothing to repair | Integration: every OS makes one and the same workspace, byte for byte against a list kept in the fixtures, and opens it; plus one manual check per release |
 | M | Crash at every step of a description save | Old or new state, never mixed; INV-6 holds | Fault injection |
 | N | A minimal hand-written issue file appears in the root | On the board; first in-app change completes the file; otherwise W2 | Integration |
 | O | App killed; workspace reopened on the same machine | Stale lock taken over; workspace opens | Integration |
@@ -1964,8 +2024,10 @@ not expose yet.
   language requires them. Everything else is the formatter default.
 - Linting: recommended rules, plus type-aware rules for unhandled promises, plus the import restriction
   of 4.3. Warnings fail CI.
-- Not formatted or linted: lockfiles, build output, packaging output, coverage and test reports, and any
-  generated file. Generated UI component files are formatted but linted leniently.
+- Not formatted or linted: lockfiles, build output, packaging output, coverage and test reports, any
+  generated file, and what the packaging tool is given beside the code (`apps/desktop/build`: the
+  artwork of the icon and the pictures made from it). Generated UI component files are formatted but
+  linted leniently.
 - `.editorconfig` states the same basics for editors. `.gitattributes` forces LF in the working tree on
   every OS and marks binary types.
 
@@ -1997,14 +2059,15 @@ Checks arrive with the phase that makes them meaningful.
 | Unit, component, integration, fault-injection tests | `ci` / test | PR, push to main | Windows, macOS, Linux | 0, growing each phase | Yes |
 | Coverage thresholds | `ci` / test | PR, push to main | Linux | 1 (core), 3 (renderer) | Yes |
 | End-to-end tests | `ci` / e2e | PR, push to main | Windows, macOS, Linux | 0 (one smoke test), 2 (scenarios) | Yes |
-| Package and smoke-launch | `package` | Manual; tags from phase 7 | Windows, macOS, Linux | 0 | Release gate |
+| Package, packaged smoke test, and the complete set of release files | `ci` / package, which calls `package` | PR, push to main; also manual, and version tags through `release` | Windows, macOS, Linux | 0 (manual), 7 (in `ci`) | Yes |
 | Vulnerability audit, license inventory | `audit` | Weekly, manual | Linux | 0 | No (reports) |
 | Performance smoke | `perf` | Manual | Linux | 7 | No (reports) |
 | Draft release with artifacts | `release` | Version tag | Windows, macOS, Linux | 7 | - |
 
 Rules: workflows run with read-only repository permissions unless a job needs more; a newer run on the
 same pull request cancels the older one; actions are pinned; no secrets are needed for pull-request
-checks; the `release` workflow creates a draft that a person publishes. The jobs of the `ci` workflow
+checks; the `release` workflow creates a draft that a person publishes, and everything before the
+draft is the `package` workflow, which `ci` runs for every pull request. The jobs of the `ci` workflow
 that block a merge are collected by one job, `required`, which lists them and passes only if all of
 them passed. It is the only check that the branch rule on GitHub names (`docs/ci.md`).
 
@@ -2012,7 +2075,8 @@ Cost: on a private repository, Windows and macOS runner minutes are charged agai
 at a multiple of Linux minutes, macOS by far the highest. Static checks therefore run on Linux only. If
 minutes run short, the first lever is to run the macOS jobs only on pushes to main, because macOS is
 also the development machine and its tests run locally. Windows jobs are never the ones to cut. The
-choice is recorded in `docs/ci.md`.
+choice is recorded in `docs/ci.md`. Packaging for every pull request, on all three systems, is the
+owner's choice of 2026-11-24 against that cost; the second lever is to take it out of `ci` again.
 
 ---
 
@@ -2221,7 +2285,11 @@ compaction, and purge; a read-only mode; schema migrations; richer diagnostics; 
 multiple windows; importing from GitHub issues and projects through a separate tool that writes issue
 files (6.7); export; smarter draft recovery; a secondary index; spellcheck with bundled
 dictionaries; localization; extended keyboard navigation and accessibility; code signing and
-notarization.
+notarization; an ID for a new status or priority that the user can edit before it is first saved
+(12.8); offering to bring back an issue file that was deleted outside the app from its last revision
+(11.5); a window that is closed while a save is still being written waits for that save and does not
+ask about the text as unsaved (12.9); one pass over the archive, or an index of it, for what Settings
+counts there (12.8).
 
 Nothing from this list is built in V1 "to prepare" for it.
 

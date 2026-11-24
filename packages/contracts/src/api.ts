@@ -16,8 +16,10 @@ import type {
   FolderChoice,
   IssuesChangedEvent,
   MoveIssueRequest,
+  OpenProblemResult,
   OpenRecentRequestedEvent,
   OpenWorkspaceRequest,
+  ProblemFileRequest,
   WorkspaceState,
   WorkspaceStoppedEvent,
 } from "./calls"
@@ -94,6 +96,10 @@ export interface NapkidApi {
     forgetRecent(request: { key: string }): Promise<IpcResult<WorkspaceState>>
     /** Tries again to finish a change that waits for a file. The state that follows says whether one still waits. */
     retryPending(): Promise<IpcResult<null>>
+    /** Opens the file of a Problem in the program the system has for it (spec 11.6). */
+    openProblem(request: ProblemFileRequest): Promise<IpcResult<OpenProblemResult>>
+    /** Shows the file of a Problem in the system's file manager (spec 11.6). */
+    revealProblem(request: ProblemFileRequest): Promise<IpcResult<null>>
     getConfigUsage(): Promise<IpcResult<ConfigUsage>>
     /** Saves a configuration (spec 7.7). What the workspace is afterwards arrives through `onChanged`. */
     updateConfig(request: UpdateConfigRequest): Promise<IpcResult<BulkChangeResult>>

@@ -1,4 +1,4 @@
-import { formatTimestamp } from "@napkid/contracts"
+import { formatTimestamp, type InterruptedChange, SET_ASIDE_PATH } from "@napkid/contracts"
 import { z } from "zod"
 import { writeFileDurable } from "./durable-write"
 import {
@@ -24,7 +24,7 @@ import { contentHash } from "./hash"
 // leaves a journal, which is applied again when the workspace is next opened.
 
 export const TRANSACTIONS_DIRECTORY = ".napkid/recovery/transactions"
-export const SET_ASIDE_DIRECTORY = ".napkid/recovery/set-aside"
+export const SET_ASIDE_DIRECTORY = SET_ASIDE_PATH
 
 const HashSchema = z.string().regex(/^sha256:[0-9a-f]{64}$/)
 const EntrySchema = z.discriminatedUnion("kind", [
@@ -283,19 +283,8 @@ export async function runTransaction(context: TransactionContext, plan: Transact
   return { ...outcome, journal }
 }
 
-export interface PendingTransaction {
-  readonly id: string
-  /** `unknown` when the journal cannot be read. */
-  readonly operation: string
-  readonly reason: "blocked" | "unexpected-state" | "unreadable-journal"
-  /** The path that stopped it. */
-  readonly path: string
-  readonly message: string
-  /** Every path the operation touches, in order. */
-  readonly paths: readonly string[]
-  /** Where the content it was going to write is kept. */
-  readonly preservedIn: string
-}
+/** An interrupted transaction that recovery cannot finish, as the window is told about it (spec 10.5). */
+export type PendingTransaction = InterruptedChange
 
 export type RecoveryResult =
   | { readonly ok: true; readonly completed: readonly string[]; readonly discarded: readonly string[] }
