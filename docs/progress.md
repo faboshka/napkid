@@ -14,7 +14,7 @@ criteria are defined in [spec section 21](spec.md#21-development-phases).
 | 4 | Updates, attachments, history | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 5 | Archive and trash | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 6 | Configuration | Done. Merged; every job green on Windows, macOS, and Linux. |
-| 7 | Hardening and release | Built and verified on macOS on 2026-11-24, and committed by the owner on the branch `add-hardening-and-release`. What CI says is not known here. The release itself, and everything on Windows and Linux, is still to come: see [Phase 7](#phase-7---hardening-and-release). |
+| 7 | Hardening and release | Built and verified on macOS, and merged by the owner on 2026-11-24 as pull request 9. What the jobs showed is not recorded here. The release itself is still to come, and the first build that was downloaded was refused by macOS until its mark of a download was taken off: see [Phase 7](#phase-7---hardening-and-release). |
 
 ## Phase 0 - Foundation
 
@@ -642,7 +642,7 @@ one system out of three until CI has run.
 
 - [ADR 0025](adr/0025-svg-attachments-are-shown-as-images.md): SVG attachments are shown as images,
   on the owner's condition. Accepted.
-- [ADR 0026](adr/0026-hardening-and-release-open-points.md): what the spec left open, eighteen
+- [ADR 0026](adr/0026-hardening-and-release-open-points.md): what the spec left open, nineteen
   points. Proposed: it was built without an answer from the owner and waits for one.
 - Findings: [notes/2026-11-24-phase-7-findings.md](notes/2026-11-24-phase-7-findings.md).
 
@@ -732,6 +732,35 @@ With the installer and the ZIP of the `ci` run of the pull request (the artifact
     included, and open it there. Everything is there and nothing is listed under Problems. Change
     an issue, copy the folder back, and open it on the Mac.
 12. Remove napkid in Settings > Apps. The workspaces are untouched.
+
+### After the merge: the first build that was downloaded
+
+On 2026-11-24 the owner took the disk image that CI had built for the pull request, on macOS 27
+with Apple silicon. macOS called the app damaged, and with the mark of the download taken off, the
+app was ended as it started. The build was broken: the packaging tool signs nothing for a pull
+request, so the fuses were set and the app was never signed afterwards
+([findings](notes/2026-11-24-phase-7-findings.md#the-first-download-a-build-that-was-never-signed)).
+Builds for `main` and for a tag are signed.
+
+- The `package` workflow now asks for signing in every build, and the packaged smoke test verifies
+  the signature of every macOS build. Replayed here: a build packaged as for a pull request is
+  ended at launch and fails the smoke test; with signing asked for it is signed and passes; a
+  bundle with a file added after signing fails on the signature alone.
+- A first explanation, that the app was whole and macOS only worded its refusal that way, was
+  wrong, and the user page on installation had been rewritten around it. The page now says what is
+  expected of a whole build and what a build that ends at once means.
+- Run for this change, on macOS: `pnpm check`, three packaging runs (as a pull request, as a pull
+  request with signing, and one control), and `pnpm smoke:packaged` against each. The app itself is
+  unchanged.
+- Not explained: why the smoke test of CI passed for the broken build, when the same kind of build
+  is ended at once on the development machine.
+- A whole build, packaged here and marked as downloaded, was tried by the owner the same day.
+  macOS said that Apple could not verify that napkid is free of malware, which is the message for
+  an app that is whole and not notarized. No Open Anyway was offered under Privacy & Security.
+  With the mark of the download taken off by the command, the app started and ran. The user page
+  describes exactly that.
+- To confirm after the push: the `package` job on macOS is green with the new check, for a pull
+  request, and a build downloaded from that run with a browser behaves like the one tried here.
 
 ### What only the owner can do
 
@@ -835,12 +864,18 @@ App shell and release:
 
 For the owner, from the building of Phase 7:
 
-1. [ADR 0026](adr/0026-hardening-and-release-open-points.md) lists eighteen points that were built
+1. [ADR 0026](adr/0026-hardening-and-release-open-points.md) lists nineteen points that were built
    as the spec left them open, three of them on the owner's word. It is marked Proposed until the
    owner has read it.
 2. The notes of the first release, [releases/1.0.0.md](releases/1.0.0.md), and the user pages on
    installation are written before any build was published. Both are to be read again with the
-   first draft release in hand.
+   first draft release in hand. No part of them has been tried with a whole build yet.
+3. Signing for macOS. Without a Developer ID certificate and notarization, macOS refuses the first
+   start of a downloaded build, and the user has to run a command in Terminal once for each
+   version; on macOS 27 the system offered no other way. The
+   certificate comes with the Apple Developer Program, for a yearly fee, and the release workflow
+   would need its secrets. It is among the candidates for a later version (spec section 23) and
+   in spec Appendix B. Left as it is unless the owner decides otherwise.
 
 The questions named Q10, Q15, and Q16 below are those of the
 [reference project review](notes/2026-11-12-reference-project-review.md#not-covered-by-the-spec-questions-for-the-owner).
