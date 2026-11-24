@@ -164,7 +164,8 @@ The tests that take the folder of an open workspace away, one of the core on a r
 one end to end, do not rename it. The workspace is opened through a link in the path above it (a
 junction on Windows, which needs no privilege), and the link is removed: the path then leads
 nowhere, as after a rename or with a drive that was pulled out, and what the link led to is still
-there to compare. Windows renames no folder while a program holds something inside it open, and
+there to compare. Making the link anew brings the folder back with the lock that could not be
+removed from it, which is how the tests show that the app takes its own lock back (spec 10.8). Windows renames no folder while a program holds something inside it open, and
 the app watches `.napkid`, so a test that renamed the folder was expected to fail there. That
 expectation, and that a junction can be removed under an open workspace, are not confirmed: neither
 was run on Windows.

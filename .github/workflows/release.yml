@@ -2,7 +2,8 @@ name: release
 
 # For a version tag: builds the artifacts on every system, runs the packaged smoke test on each, and
 # makes a draft release that holds them. A person reads the draft and publishes it; nothing is
-# published from here (spec 16.3, 19.3).
+# published from here (spec 16.3, 19.3). Everything but the draft is the `package` workflow, which
+# also runs for every pull request, so that this one has little left to fail on.
 on:
   push:
     tags:
@@ -12,73 +13,42 @@ permissions:
   contents: read
 
 jobs:
-  # A tag that names another version than the app carries would put the wrong number on every file.
-  version:
-    name: version
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      version: ${{ steps.read.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: The tag is the version of the app, and the version has its notes
-        id: read
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          version="$(jq --raw-output .version apps/desktop/package.json)"
-          if [ "v${version}" != "${TAG}" ]; then
-            echo "::error::The tag is ${TAG}, and apps/desktop/package.json says ${version}."
-            exit 1
-          fi
-          if [ ! -s "docs/releases/${version}.md" ]; then
-            echo "::error::docs/releases/${version}.md is missing: every release says what is new, what is known, and how to install it (spec 16.3)."
-            exit 1
-          fi
-          echo "version=${version}" >> "${GITHUB_OUTPUT}"
-
   package:
     name: package
-    needs: version
     uses: ./.github/workflows/package.yml
+    with:
+      tag: ${{ github.ref_name }}
+    permissions:
+      contents: read
+      # The job that puts the files together takes the artifacts of this run.
+      actions: read
 
   draft:
     name: draft release
-    needs: [version, package]
+    needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      # To make the draft. Nothing else in this workflow may write.
+      # To make the draft. Nothing else in the repository's workflows may write.
       contents: write
-      # To take the artifacts of this run.
+      # To take the files that `package` put together.
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Collect the artifacts of the three systems
+      - name: Take the files of the release
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.run_id }}
-        run: |
-          gh run download "${RUN}" --dir "${RUNNER_TEMP}/downloaded"
-          mkdir "${RUNNER_TEMP}/assets"
-          # One folder for each system. The notices are the same in each, so one copy is kept.
-          find "${RUNNER_TEMP}/downloaded" -type f ! -name THIRD-PARTY-NOTICES.txt -exec cp {} "${RUNNER_TEMP}/assets/" \;
-          cp "$(find "${RUNNER_TEMP}/downloaded" -type f -name THIRD-PARTY-NOTICES.txt | sort | head -n 1)" "${RUNNER_TEMP}/assets/"
-          cd "${RUNNER_TEMP}/assets"
-          sha256sum -- * > SHA256SUMS.txt
-          ls -l
+        run: gh run download "${RUN}" --name release-assets --dir "${RUNNER_TEMP}/assets"
 
       - name: Make the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-          VERSION: ${{ needs.version.outputs.version }}
+          VERSION: ${{ needs.package.outputs.version }}
         run: |
           gh release create "${TAG}" \
             --draft \

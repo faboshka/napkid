@@ -162,13 +162,19 @@ removed on Windows while the workspace behind it is open is again not confirmed.
 For the user this is good news on Windows, if it holds: the system itself keeps an open workspace
 from being moved. The case that is left there is a drive that goes away.
 
-## Found and left for the owner
+## Found and put to the owner
 
 - A folder that is moved while it is open keeps the lock of the app that had it open. The same
-  running app is refused for about a minute when it opens the folder at its new place, and asked
-  to confirm a takeover after that. An app that knew its own lock could open it at once; that
-  changes the rules of [spec 10.8](../spec.md#108-workspace-lock) and is the owner's to decide.
-- Settings reads the archive twice (above).
+  running app was refused for about a minute when it opened the folder at its new place, and asked
+  to confirm a takeover after that. The owner had it fixed: the app remembers the locks it let go
+  of and takes such a one back ([spec 10.8](../spec.md#108-workspace-lock), ADR 0026). Thirteen
+  deliberate defects were put into the rule, all caught; one more was written in a form that
+  changed nothing and was replaced.
+- The same holds for a copy of a folder that was made while the folder was open, once the original
+  is closed. While the original is still open, the copy is refused as before: the app opens a
+  workspace before it closes the one it has, and a lock that is in use is never its own.
+- Settings reads the archive twice (above). Left as it is for V1, on the owner's word, and listed
+  for a later version.
 
 ## Not verified
 

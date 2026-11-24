@@ -275,7 +275,7 @@ test("looks at the workspace again when the window gets the focus (spec 11.3)", 
   await expect(card).not.toContainText("Warning")
 })
 
-test("closes a workspace whose folder is no longer there, and says that the folder is gone", async ({
+test("closes a workspace whose folder is no longer there, says that the folder is gone, and opens it again once it is back", async ({
   launch,
   folder,
 }) => {
@@ -303,6 +303,19 @@ test("closes a workspace whose folder is no longer there, and says that the fold
   // Nothing was made where the folder had been, and nothing is missing where it is.
   expect(await stat(way).catch(() => null)).toBeNull()
   expect((await readdir(kept)).sort()).toEqual([".napkid", "000001.md"])
+
+  // INV-14: the folder is back, as a drive is that was plugged in again, with the lock the app could
+  // not remove from it. The app that left it opens the workspace at once and asks nothing (spec 10.8).
+  await symlink(join(folder, "kept"), way, "junction")
+  await page
+    .getByRole("navigation", { name: "Recent workspaces" })
+    .getByRole("button", { name: /^Moving/ })
+    .click()
+  await expect(page.getByRole("tab", { name: "Board" })).toBeVisible()
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await expect(page.getByRole("button", { name: /^Issue 1:/ })).toBeVisible()
+  await createIssue(page, "Made after the folder came back")
+  expect((await readdir(kept)).sort()).toEqual([".napkid", "000001.md", "000002.md"])
 })
 
 test("shows what other programs do: edits, new files, deletions, and broken files; archive and trash stay off the board", async ({

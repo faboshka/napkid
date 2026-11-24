@@ -150,6 +150,11 @@ sequenceDiagram
 - Every look first asks whether the workspace folder is still there. A folder that is gone closes
   the session with `WORKSPACE_NOT_FOUND`, also when the missing lock is what finds it gone. A
   folder that is there and cannot be looked at closes nothing.
+- A folder that went away keeps the lock, which could not be removed. So that the app is not
+  refused by its own lock when the folder is back, the main process keeps one set of the lock IDs
+  it has let go of and hands it to every opening; a lock adds its ID when it is released, and a
+  lock that is found with one of them, naming this host and this process, is taken back
+  (spec 10.8). The core itself still holds no state between sessions.
 - A change whose journal is written and whose steps cannot all run, because a file is in the way,
   waits (spec 10.4). The session refuses every other change meanwhile, tells its listeners when a
   change starts or stops waiting, and finishes it when asked to try again. The state of the

@@ -218,7 +218,9 @@ describe("a workspace folder that goes away while it is open (spec 11.3)", () =>
     const root = join(way, "workspace")
     const fs = await workspaceDirectory(root, environment())
     expectOk(await createWorkspace(fs, environment(), { name: "On disk" }))
-    const session = expectOk(await openWorkspace(fs, environment()))
+    // What a running napkid remembers of its locks, for when the folder comes back (below).
+    const formerLocks = new Set<string>()
+    const session = expectOk(await openWorkspace(fs, environment(), { formerLocks }))
     expectOk(await session.createIssue({ title: "Here" }))
     const before = await snapshot(fs)
     const events: string[] = []
@@ -235,6 +237,20 @@ describe("a workspace folder that goes away while it is open (spec 11.3)", () =>
     // Nothing was made where the folder had been, and the folder is what it was.
     expect(await stat(way).catch(() => null)).toBeNull()
     expect(await snapshot(createNodeFileSystem(kept))).toEqual(before)
+
+    // INV-14: the folder is back, with the lock that could not be removed from it: a moment old, and
+    // naming this process, which is running. A napkid that does not remember the lock is refused.
+    await symlink(join(base, "kept"), way, "junction")
+    const stranger = await openWorkspace(await workspaceDirectory(root, environment()), environment())
+    expect(expectError(stranger, "WORKSPACE_LOCKED").message).toBe("This workspace is open in another napkid window.")
+    // The napkid that left it takes it back and is asked nothing (spec 10.8).
+    const again = expectOk(
+      await openWorkspace(await workspaceDirectory(root, environment()), environment(), { formerLocks }),
+    )
+    expect(again.listActive().map((issue) => issue.title)).toEqual(["Here"])
+    expectOk(await again.createIssue({ title: "Back" }))
+    await again.close()
+    expect(await stat(join(kept, ".napkid", "lock")).catch(() => null)).toBeNull()
   })
 })
 

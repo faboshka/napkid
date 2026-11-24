@@ -83,10 +83,8 @@ the folder that holds what it was going to write.
 Unsaved text of that moment is in the recovered drafts when the workspace opens again, as far as it
 had been kept.
 
-A folder that was moved while it was open still holds the mark of the napkid that had it open. For
-about a minute, opening it says that it is open in another napkid window. After that, napkid asks
-whether to take it over: answer **Open it here**. Quitting napkid and starting it again works at
-once.
+A folder that went away while it was open can be opened again as soon as it is there, at its old
+place or at a new one. napkid knows the mark it left in the folder and asks nothing.
 
 ## The log
 

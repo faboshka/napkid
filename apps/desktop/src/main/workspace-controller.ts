@@ -220,6 +220,9 @@ function failed(error: unknown, environment: Environment): IpcResult<never> {
 export function createWorkspaceController(options: WorkspaceControllerOptions): WorkspaceController {
   const { environment, preferences } = options
   const chosen = new Map<string, string>()
+  // The locks of the workspaces this process has closed (spec 10.8): a folder that went away while it
+  // was open comes back with the lock it could not remove, and is not to be refused for it.
+  const formerLocks = new Set<string>()
   let open: { path: string; files: FileSystem; session: WorkspaceSession; unsubscribe: () => void } | null = null
 
   function state(): WorkspaceState {
@@ -281,6 +284,7 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
     const result = await openWorkspace(files, environment, {
       ...(request.confirmTakeover === undefined ? {} : { confirmTakeover: request.confirmTakeover }),
       ...(request.setAside === undefined ? {} : { setAside: request.setAside }),
+      formerLocks,
     })
     if (!result.ok) {
       throw new CoreError(result.error.code, result.error.message, { details: result.error.details })

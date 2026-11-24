@@ -13,7 +13,7 @@ import { recoverTransactions, runTransaction, setTransactionAside } from "../per
 import { readConfig, renderDefaultConfig } from "./config"
 import { configSnapshotSteps } from "./config-history"
 import type { Environment } from "./environment"
-import { acquireLock } from "./lock"
+import { acquireLock, type FormerLocks } from "./lock"
 import { WORKSPACE_PATHS } from "./paths"
 import { scanActiveIssues } from "./scan"
 import { createSession, failure, type WorkspaceSession } from "./session"
@@ -103,6 +103,11 @@ export interface OpenOptions {
   readonly confirmTakeover?: string
   /** Gives up on a transaction that recovery cannot finish; the ID comes from `WORKSPACE_RECOVERY_REQUIRED`. */
   readonly setAside?: string
+  /**
+   * What this process remembers of the locks it held (spec 10.8): the same object for every workspace
+   * it opens. With it, a lock that the process left in a folder which went away is taken back unasked.
+   */
+  readonly formerLocks?: FormerLocks
 }
 
 /**

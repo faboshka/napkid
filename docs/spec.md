@@ -1413,6 +1413,7 @@ Lightweight protection for unsaved description and update text. It is not autosa
 | Other host | No | Ask the user to confirm a takeover, explaining the risk |
 | Same host, process running | No | Ask the user to confirm a takeover: the process ID was most likely given to another program |
 | Lock file unreadable | - | Ask the user to confirm a takeover |
+| Same host, this very process, an instance that it has let go of | - | Its own: taken back automatically, logged |
 
 - Before each commit point the holder checks that the lock still carries its instance ID. If not, it
   stops writing and closes the workspace with `WORKSPACE_LOCK_LOST`.
@@ -1420,6 +1421,13 @@ Lightweight protection for unsaved description and update text. It is not autosa
   workspace is closed with `WORKSPACE_NOT_FOUND` then, and the message says that the folder is gone
   (11.3).
 - The lock is released on close and on quit.
+- A running app remembers the instance IDs of the locks it has let go of. A lock is its own when
+  it names this host, this process, and one of those IDs. That row is looked at first. It is what
+  a folder comes back with that went away while it was open (11.3): the lock could not be removed
+  then, it names a process that is running, and it was refreshed a moment ago, so every other row
+  would refuse it or ask. Nobody else can hold such a lock: only this process ever knew the ID,
+  and the instance that had it is closed. A lock of an instance that is still at work is not among
+  them, and a process that was started anew remembers nothing and is judged by the other rows.
 - External editors do not take the lock. Their changes are handled by conflict detection (section 11).
 - Simultaneous editing from several machines is not supported. The lock design is confirmed by a spike
   (P5).
@@ -2051,14 +2059,15 @@ Checks arrive with the phase that makes them meaningful.
 | Unit, component, integration, fault-injection tests | `ci` / test | PR, push to main | Windows, macOS, Linux | 0, growing each phase | Yes |
 | Coverage thresholds | `ci` / test | PR, push to main | Linux | 1 (core), 3 (renderer) | Yes |
 | End-to-end tests | `ci` / e2e | PR, push to main | Windows, macOS, Linux | 0 (one smoke test), 2 (scenarios) | Yes |
-| Package and smoke-launch | `package` | Manual; tags from phase 7 | Windows, macOS, Linux | 0 | Release gate |
+| Package, packaged smoke test, and the complete set of release files | `ci` / package, which calls `package` | PR, push to main; also manual, and version tags through `release` | Windows, macOS, Linux | 0 (manual), 7 (in `ci`) | Yes |
 | Vulnerability audit, license inventory | `audit` | Weekly, manual | Linux | 0 | No (reports) |
 | Performance smoke | `perf` | Manual | Linux | 7 | No (reports) |
 | Draft release with artifacts | `release` | Version tag | Windows, macOS, Linux | 7 | - |
 
 Rules: workflows run with read-only repository permissions unless a job needs more; a newer run on the
 same pull request cancels the older one; actions are pinned; no secrets are needed for pull-request
-checks; the `release` workflow creates a draft that a person publishes. The jobs of the `ci` workflow
+checks; the `release` workflow creates a draft that a person publishes, and everything before the
+draft is the `package` workflow, which `ci` runs for every pull request. The jobs of the `ci` workflow
 that block a merge are collected by one job, `required`, which lists them and passes only if all of
 them passed. It is the only check that the branch rule on GitHub names (`docs/ci.md`).
 
@@ -2066,7 +2075,8 @@ Cost: on a private repository, Windows and macOS runner minutes are charged agai
 at a multiple of Linux minutes, macOS by far the highest. Static checks therefore run on Linux only. If
 minutes run short, the first lever is to run the macOS jobs only on pushes to main, because macOS is
 also the development machine and its tests run locally. Windows jobs are never the ones to cut. The
-choice is recorded in `docs/ci.md`.
+choice is recorded in `docs/ci.md`. Packaging for every pull request, on all three systems, is the
+owner's choice of 2026-11-24 against that cost; the second lever is to take it out of `ci` again.
 
 ---
 
@@ -2277,7 +2287,9 @@ files (6.7); export; smarter draft recovery; a secondary index; spellcheck with 
 dictionaries; localization; extended keyboard navigation and accessibility; code signing and
 notarization; an ID for a new status or priority that the user can edit before it is first saved
 (12.8); offering to bring back an issue file that was deleted outside the app from its last revision
-(11.5).
+(11.5); a window that is closed while a save is still being written waits for that save and does not
+ask about the text as unsaved (12.9); one pass over the archive, or an index of it, for what Settings
+counts there (12.8).
 
 Nothing from this list is built in V1 "to prepare" for it.
 

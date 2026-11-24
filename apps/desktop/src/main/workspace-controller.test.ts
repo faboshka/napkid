@@ -6,6 +6,7 @@ import {
   type FaultPlan,
   type MemoryFileSystem,
 } from "@napkid/core/testing"
+import { hostname } from "node:os"
 import { describe, expect, it, vi } from "vitest"
 import type { RecentEntry } from "./preferences-store"
 import { createWorkspaceController } from "./workspace-controller"
@@ -125,6 +126,10 @@ function harness() {
     /** Takes a folder away as a whole, also from under a workspace that is open. */
     vanish(where: string) {
       vanished.add(where)
+    },
+    /** Puts a folder back as it was when it went away, as a drive does that is plugged in again. */
+    comeBack(where: string) {
+      vanished.delete(where)
     },
     /** Makes the folder at a path fail the way the plan says, from the next time it is opened. */
     failIn(path: string, plan: FaultPlan) {
@@ -349,6 +354,55 @@ describe("workspace controller", () => {
     expect(h.controller.state().workspace).toBeNull()
     // It may come back, on a drive that is plugged in again: the entry stays for that.
     expect(h.controller.state().recent.map((entry) => entry.name)).toEqual(["alpha"])
+  })
+
+  it("INV-14 opens a workspace again whose folder came back with the lock this napkid left in it, and asks nothing", async () => {
+    const h = harness()
+    const root = path("boards", "alpha")
+    const choice = await h.choose(root)
+    data(await h.controller.create({ token: choice?.token ?? "", name: "alpha" }))
+    data(await h.controller.createIssue({ title: "First" }))
+    h.vanish(root)
+    await h.controller.refresh()
+    await vi.waitFor(() => expect(h.states.at(-1)?.workspace).toBeNull())
+
+    // The lock is still in the folder, a moment old, and names this process, which is running.
+    h.comeBack(root)
+    const key = h.controller.state().recent[0]?.key ?? ""
+    const state = data(await h.controller.open({ recentKey: key }))
+    expect(state.workspace?.config.workspace.name).toBe("alpha")
+    expect(data(h.controller.listActive()).map((issue) => issue.title)).toEqual(["First"])
+    expect(h.logs).toContain("warn: Took back the lock that this napkid had left on the workspace.")
+    // And it is its lock again: a change goes through.
+    data(await h.controller.createIssue({ title: "Second" }))
+  })
+
+  it("INV-14 is refused by a lock that this napkid did not leave, however alike it looks", async () => {
+    const h = harness()
+    const root = path("boards", "alpha")
+    const choice = await h.choose(root)
+    data(await h.controller.create({ token: choice?.token ?? "", name: "alpha" }))
+    const key = h.controller.state().recent[0]?.key ?? ""
+    data(await h.controller.close())
+    // A lock of this computer and this process, fresh, with an instance ID that was never this napkid's.
+    await h.folder(root).createExclusive(
+      ".napkid/lock",
+      encoder.encode(
+        JSON.stringify({
+          format: 1,
+          instance_id: "another-instance",
+          host: hostname(),
+          pid: process.pid,
+          app_version: "t",
+          acquired_at: "2026-11-12T09:00:00Z",
+          refreshed_at: new Date().toISOString(),
+        }),
+      ),
+    )
+    expect(await h.controller.open({ recentKey: key })).toMatchObject({
+      ok: false,
+      error: { code: "WORKSPACE_LOCKED", message: "This workspace is open in another napkid window." },
+    })
   })
 
   it("reveals and copies the path of an issue file without handing it to the renderer (spec 14.4)", async () => {

@@ -1,7 +1,7 @@
 {
   "name": "@napkid/desktop",
   "productName": "napkid",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Offline Markdown Kanban. Your issues. Your files. Your board.",
   "license": "MIT",

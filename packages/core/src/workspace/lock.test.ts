@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { CoreError } from "../errors/core-error"
 import { createFaultFileSystem } from "../persistence/fault-file-system"
+import { FileSystemError } from "../persistence/file-system"
 import { createMemoryFileSystem } from "../persistence/memory-file-system"
 import { readText, testEnvironment, writeExternally } from "../test-support/workspace"
 import { acquireLock, judgeLock, LOCK_FRESH_MS, type LockRecord, type WorkspaceLockedDetails } from "./lock"
@@ -203,5 +204,114 @@ describe("workspace lock (spec 10.8, P5)", () => {
       failures: [{ operation: "readFile", reason: "permission-denied" }],
     })
     await expect(acquireLock(unreadable, testEnvironment())).rejects.toMatchObject({ reason: "permission-denied" })
+  })
+})
+
+describe("a lock of this napkid's own (spec 10.8)", () => {
+  const record = (instance: string, host: string, pid: number, ageMs: number, now: number): LockRecord => ({
+    format: 1,
+    instance_id: instance,
+    host,
+    pid,
+    app_version: "1",
+    acquired_at: "",
+    refreshed_at: new Date(now - ageMs).toISOString(),
+  })
+
+  it("judges a lock that this process held and let go of as its own, whatever its age", () => {
+    const environment = testEnvironment()
+    const now = environment.now()
+    const former = new Set(["mine"])
+    expect(judgeLock(record("mine", "test-host", 100, 0, now), environment, former)).toEqual({ kind: "own" })
+    expect(judgeLock(record("mine", "test-host", 100, LOCK_FRESH_MS * 10, now), environment, former)).toEqual({
+      kind: "own",
+    })
+    // Another instance of this very process may still be at work: the ordinary rules.
+    expect(judgeLock(record("other", "test-host", 100, 0, now), environment, former)).toEqual({ kind: "held" })
+    // The ID alone is not enough: the lock has to name this process on this computer.
+    environment.alive.add(200)
+    expect(judgeLock(record("mine", "test-host", 200, 0, now), environment, former)).toEqual({ kind: "held" })
+    expect(judgeLock(record("mine", "other-host", 100, 0, now), environment, former)).toEqual({ kind: "held" })
+    // A process that remembers nothing has no lock of its own.
+    expect(judgeLock(record("mine", "test-host", 100, 0, now), environment)).toEqual({ kind: "held" })
+    expect(judgeLock(record("mine", "test-host", 100, 0, now), environment, new Set())).toEqual({ kind: "held" })
+  })
+
+  it("INV-14 takes back the lock it left in a folder that went away, without asking, and says so in the log", async () => {
+    const fs = await workspace()
+    const environment = testEnvironment()
+    const formerLocks = new Set<string>()
+    const first = await acquireLock(fs, environment, { formerLocks })
+    const left = await readText(fs, LOCK)
+    // The folder went away under the instance, so it could not remove its lock. Then the folder is back.
+    await fs.remove(LOCK)
+    await first.release()
+    await writeExternally(fs, LOCK, left)
+
+    const second = await acquireLock(fs, environment, { formerLocks })
+    expect(second.instanceId).not.toBe(first.instanceId)
+    expect(JSON.parse(await readText(fs, LOCK))).toMatchObject({ pid: 100, instance_id: second.instanceId })
+    expect(environment.logs).toEqual(["warn: Took back the lock that this napkid had left on the workspace."])
+    await second.verify()
+  })
+
+  it("takes back the lock in a copy of a folder that was made while it was open", async () => {
+    const original = await workspace()
+    const environment = testEnvironment()
+    const formerLocks = new Set<string>()
+    const first = await acquireLock(original, environment, { formerLocks })
+    const copy = await workspace()
+    await writeExternally(copy, LOCK, await readText(original, LOCK))
+    await first.release()
+
+    const second = await acquireLock(copy, environment, { formerLocks })
+    expect(JSON.parse(await readText(copy, LOCK)).instance_id).toBe(second.instanceId)
+    expect(await original.stat(LOCK)).toBeNull()
+  })
+
+  it("INV-14 does not take a lock for its own while the instance that holds it is still at work", async () => {
+    const fs = await workspace()
+    const environment = testEnvironment()
+    const formerLocks = new Set<string>()
+    const first = await acquireLock(fs, environment, { formerLocks })
+    expect([...formerLocks]).toEqual([])
+
+    const details = await locked(acquireLock(fs, environment, { formerLocks }))
+    expect(details.sameHost).toBe(true)
+    expect(details.takeoverToken).toBeUndefined()
+    expect(JSON.parse(await readText(fs, LOCK)).instance_id).toBe(first.instanceId)
+    await first.verify()
+  })
+
+  it("is refused like anyone else where the lock is not remembered", async () => {
+    const fs = await workspace()
+    const environment = testEnvironment()
+    const first = await acquireLock(fs, environment, { formerLocks: new Set<string>() })
+    const left = await readText(fs, LOCK)
+    await first.release()
+    await writeExternally(fs, LOCK, left)
+
+    // Another memory, as another napkid would have, and none at all.
+    await locked(acquireLock(fs, environment, { formerLocks: new Set<string>() }))
+    await locked(acquireLock(fs, environment))
+    expect(await readText(fs, LOCK)).toBe(left)
+  })
+
+  it("remembers a lock it let go of also when the file could not be read", async () => {
+    const inner = await workspace()
+    const formerLocks = new Set<string>()
+    let failing = false
+    const fs = createFaultFileSystem(inner, {
+      intercept: (event) => {
+        if (failing && event.operation === "readFile") {
+          throw new FileSystemError("permission-denied", event.path)
+        }
+      },
+    })
+    const lock = await acquireLock(fs, testEnvironment(), { formerLocks })
+    failing = true
+    await expect(lock.release()).rejects.toMatchObject({ reason: "permission-denied" })
+    // Whatever became of the file, this instance uses the lock no more.
+    expect([...formerLocks]).toEqual([lock.instanceId])
   })
 })

@@ -1,18 +1,58 @@
 name: package
 
-# Builds the distributable artifacts on each operating system, runs the packaged smoke test against
-# the result, and keeps the artifacts with the run. Started by hand, or by the release workflow for a
-# version tag. Nothing is published from here.
+# Everything of a release but the release: builds the distributable artifacts on each operating system,
+# runs the packaged smoke test against each build, and puts the files together as a release would hold
+# them, with their checksums. Called by `ci` for every pull request and every push to main, so that a
+# release does not fail on the day it is needed, by `release` for a version tag, and started by hand.
+# Nothing is published from here.
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      tag:
+        description: The version tag a release is being made for. Empty for a run that makes none.
+        type: string
+        default: ""
+    outputs:
+      version:
+        description: The version of the app that was packaged.
+        value: ${{ jobs.version.outputs.version }}
 
 permissions:
   contents: read
 
 jobs:
+  # A tag that names another version than the app carries would put the wrong number on every file.
+  version:
+    name: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The version of the app has its notes, and a tag names that version
+        id: read
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          version="$(jq --raw-output .version apps/desktop/package.json)"
+          if [ -n "${TAG}" ] && [ "v${version}" != "${TAG}" ]; then
+            echo "::error::The tag is ${TAG}, and apps/desktop/package.json says ${version}."
+            exit 1
+          fi
+          if [ ! -s "docs/releases/${version}.md" ]; then
+            echo "::error::docs/releases/${version}.md is missing: every release says what is new, what is known, and how to install it (spec 16.3)."
+            exit 1
+          fi
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
   package:
     name: package (${{ matrix.os }})
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -64,4 +104,88 @@ jobs:
             apps/desktop/release/*.AppImage
             apps/desktop/build/THIRD-PARTY-NOTICES.txt
           if-no-files-found: error
+          # A job that is started again builds again.
+          overwrite: true
           retention-days: 14
+
+  # What a release holds, put together and checked. The files can be looked at and installed from.
+  assets:
+    name: assets
+    needs: [version, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # To take the artifacts of this run. Nothing here may write.
+      actions: read
+    steps:
+      - name: Collect the artifacts of the three systems
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+        run: |
+          # By name: the run may hold other artifacts, such as the output of a failed test.
+          gh run download "${RUN}" --pattern "napkid-*" --dir "${RUNNER_TEMP}/downloaded"
+          mkdir "${RUNNER_TEMP}/assets"
+          # One folder for each system. The notices are the same in each, so one copy is kept.
+          find "${RUNNER_TEMP}/downloaded" -type f ! -name THIRD-PARTY-NOTICES.txt -exec cp {} "${RUNNER_TEMP}/assets/" \;
+          cp "$(find "${RUNNER_TEMP}/downloaded" -type f -name THIRD-PARTY-NOTICES.txt | sort | head -n 1)" "${RUNNER_TEMP}/assets/"
+
+      # A build that went missing on the way must not become a release that lacks a system (spec 16.2).
+      - name: Every artifact of spec 16.2 is there, under the version of the app
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          cd "${RUNNER_TEMP}/assets"
+          ls -l
+          failed=0
+          expect() {
+            found="$(find . -maxdepth 1 -type f -name "$2" | wc -l)"
+            if [ "${found}" -ne "$1" ]; then
+              echo "::error::Expected $1 file(s) named $2, found ${found}."
+              failed=1
+            fi
+          }
+          expect 1 "napkid-${VERSION}-*.exe"
+          expect 2 "napkid-${VERSION}-*.dmg"
+          expect 3 "napkid-${VERSION}-*.zip"
+          expect 1 "napkid-${VERSION}-*.deb"
+          expect 1 "napkid-${VERSION}-*.AppImage"
+          expect 1 "THIRD-PARTY-NOTICES.txt"
+          # And nothing else: a file nobody expects is not published either.
+          expect 9 "*"
+          exit "${failed}"
+
+      - name: Write the checksums
+        run: |
+          cd "${RUNNER_TEMP}/assets"
+          sha256sum -- * > "${RUNNER_TEMP}/SHA256SUMS.txt"
+          mv "${RUNNER_TEMP}/SHA256SUMS.txt" SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/assets
+          if-no-files-found: error
+          # A run that is started again puts the files together again.
+          overwrite: true
+          retention-days: 14
+
+      - name: Say what was made
+        env:
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          {
+            if [ -n "${TAG}" ]; then
+              echo "The files of napkid ${VERSION}, for the release ${TAG}."
+            else
+              echo "napkid ${VERSION} as a release would hold it. No release was made. The files are in the artifact \`release-assets\` of this run."
+            fi
+            echo
+            echo '```text'
+            cat "${RUNNER_TEMP}/assets/SHA256SUMS.txt"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"

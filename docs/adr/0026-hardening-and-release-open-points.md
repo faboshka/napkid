@@ -76,11 +76,29 @@ Tests and release:
     section 17 does not accept without a note stops the packaging until it has one.
 15. A release is a tag of the form `v1.2.3` that equals the version of the app. The workflow
     refuses a tag that does not, and one whose version has no notes in `docs/releases/`. It builds
-    on three systems, runs the packaged smoke test on each, and makes a draft with the artifacts,
-    the notices, and a file of checksums. A person publishes it.
-16. The icon is drawn from one SVG source. macOS gets the picture with the margin its icons leave;
+    on three systems, runs the packaged smoke test on each, checks that every file of spec 16.2 is
+    there and nothing else, and makes a draft with the artifacts, the notices, and a file of
+    checksums. A person publishes it.
+16. Everything of a release but the draft is the `package` workflow, and `ci` runs it for every
+    pull request and every push to `main`, as a job that `required` needs: a pull request whose
+    packaging fails is not merged. The owner decided this on 2026-11-24, so that a release does not
+    fail on the day it is needed, knowing that it costs three builds for every push, and with the
+    word that it is taken back if that proves too costly.
+17. The icon is drawn from one SVG source. macOS gets the picture with the margin its icons leave;
     Windows and Linux get the whole square. The rendered pictures are committed, so that a build
     needs no tool to draw them.
+
+The lock:
+
+18. An app takes back, without asking, a lock that it left behind itself
+    ([ADR 0009](0009-workspace-lock.md) has the lock and its table; this adds a row). It remembers
+    the instance IDs of the locks it has let go of, for as long as it runs, and a lock that names
+    this host, this process, and one of those IDs is its own. The case is a folder that went away
+    while it was open and came back, or was opened at its new place: its lock could not be removed,
+    names a running process, and is a moment old, so the app was refused by its own lock for a
+    minute and asked about a takeover after that. The owner decided on 2026-11-24 to have it built.
+    An ID is remembered only once its instance has let go, so a lock that is still in use is never
+    taken for one's own.
 
 ## Alternatives considered
 
@@ -88,6 +106,9 @@ Tests and release:
   compromised page could name any file.
 - Starting a watcher again whenever one ends: on a folder that cannot be watched, each start ends
   at once, and the app would look at the workspace in a loop.
+- For the lock of a folder that came back: waiting out the minute, or always asking. Both were how
+  it was, and the message named another window that did not exist. Removing the lock when the
+  folder goes: there is no folder to remove it from at that moment.
 - Treating a missing folder as a workspace without issues: every issue would leave the board
   without a word, and the next change would create files in a folder that is not the workspace.
 - One end-to-end test for the request log, as before: it shows that nothing leaves during that
@@ -99,15 +120,24 @@ Tests and release:
 - Committing the notices: the file would be out of date after every dependency change that forgot
   it.
 - Publishing from the workflow: a release would be public before anyone installed it by hand.
+- Packaging only for pull requests that change what a release is made of, by a list of paths: it
+  was built first. It costs less, and the list is a guess that can miss a change which breaks the
+  packaged app. The owner preferred to run it every time.
+- A second required check on GitHub for a workflow of its own: the branch rule names one check,
+  and what blocks a merge is decided by a commit and not by a setting ([ci.md](../ci.md#the-required-check)).
+  So the packaging is called from `ci`.
+- The icon in Git LFS: the files are well under a megabyte and change rarely, and LFS would add a
+  step to every clone and to the workflows that package. The owner settled on plain Git.
 
 ## Consequences
 
 - The event that tells the window of a stopped workspace (spec 13.3) carries a third code. A
   workspace on a removable drive closes when the drive goes; unsaved text is in the drafts on that
   drive, as far as it had been written.
-- A folder that is moved while it is open carries the lock of the app that had it. Opening it again
-  with the same running app is refused for a minute and needs a confirmation afterwards. Whether
-  the app should know its own lock is a question for the owner ([progress.md](../progress.md)).
+- The memory of locks is in the main process and is gone when the app quits. That is enough: a lock
+  of a process that no longer runs was stale before, and is taken over as before.
+- The core keeps no state of its own (spec 4.4). The memory is an object that the caller makes once
+  and hands to every opening; the lock adds its ID to it when it is let go of.
 - The self-check mode is production code and has grown. It has to keep working, and what the page
   does in it must stay what a user can do.
 - A change to what the app writes changes the list of scenario L. It is written anew on purpose
