@@ -70,6 +70,15 @@ Nothing is signed with a certificate and nothing is published.
 | `package` | On each system: builds the artifacts of [spec 16.2](spec.md#162-packaging) with `pnpm package`, runs the [packaged smoke test](testing.md#packaged-smoke-test) against the unpacked result with `pnpm smoke:packaged`, and keeps the artifacts and the third-party notices with the run. |
 | `assets` | Takes the artifacts of the three systems, fails unless every file of spec 16.2 is there under the version and nothing else is, writes `SHA256SUMS.txt` over them, and keeps the set with the run as `release-assets` (14 days). The summary of the run lists the files with their checksums. |
 
+The packaging step sets `CSC_FOR_PULL_REQUEST`. The packaging tool signs nothing when it runs for a
+pull request, to keep certificates away from the code of strangers, and that includes the ad hoc
+signature of the macOS build, which needs no certificate and no secret. Without the signature the
+build is broken: its fuses are written into the binary after the runtime was signed, and an Apple
+silicon Mac ends such an app as it starts ([ADR 0002](adr/0002-packaging-and-bundling.md)). The
+smoke test verifies the signature of every macOS build, so a build that is not signed fails the
+job, whatever the reason. Should the repository ever hold a signing certificate, this setting is
+to be thought over again; GitHub gives no secrets to pull requests from forks in any case.
+
 It runs three ways:
 
 - As the `package` job of `ci`, for every pull request and every push to `main`. It is in the

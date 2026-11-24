@@ -76,8 +76,14 @@ jobs:
           path: ${{ runner.temp }}/electron-builder-cache
           key: electron-builder-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
 
+      # The packaging tool signs nothing for a pull request, to keep certificates away from the code of
+      # strangers. The macOS build is signed ad hoc, with no certificate and no secret, and it has to be
+      # signed: the fuses are written into the binary, and an Apple silicon Mac ends an app whose
+      # signature no longer matches it (docs/adr/0002). So signing is asked for here.
       - name: Build and package
         run: pnpm package
+        env:
+          CSC_FOR_PULL_REQUEST: true
 
       - name: Allow the Chromium sandbox (Linux)
         if: runner.os == 'Linux'

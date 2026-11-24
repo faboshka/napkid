@@ -88,6 +88,13 @@ Tests and release:
     Windows and Linux get the whole square. The rendered pictures are committed, so that a build
     needs no tool to draw them.
 
+19. A build for a pull request is signed like any other. The packaging tool skips all signing for
+    pull requests, the ad hoc signature included, and a macOS build whose fuses were set and which
+    was not signed afterwards is ended as it starts on Apple silicon. The workflow asks for signing
+    (`CSC_FOR_PULL_REQUEST`), which is safe while there is no certificate to protect, and the
+    packaged smoke test verifies the signature of every macOS build. Found by the owner on
+    2026-11-24 with the first build that was downloaded.
+
 The lock:
 
 18. An app takes back, without asking, a lock that it left behind itself

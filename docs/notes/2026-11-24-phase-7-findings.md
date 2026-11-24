@@ -176,6 +176,68 @@ from being moved. The case that is left there is a drive that goes away.
 - Settings reads the archive twice (above). Left as it is for V1, on the owner's word, and listed
   for a later version.
 
+## The first download: a build that was never signed
+
+The owner took the disk image that CI had built for the pull request, on macOS 27 with Apple
+silicon, moved the app out of it, and started it. macOS said that "napkid" is damaged and can't be
+opened. With the mark of the download taken off the app, it started and was ended at once: "napkid
+quit unexpectedly".
+
+The first explanation was wrong. The build that was packaged on the development machine has a whole
+signature, and the conclusion from it was that nothing was damaged and that the message was only
+how macOS refuses an app that is not notarized. The build of CI was not looked at, and it was not
+the same.
+
+What the downloaded app and its crash report showed:
+
+- The app had no signature of its own: the one the linker gives a binary, no sealed resources, and
+  `codesign --verify --deep --strict` refused it.
+- The crash was `SIGKILL (Code Signature Invalid)`, an invalid page, in the function of the runtime
+  that reads the fuses. The fuses are written into the runtime's binary when the app is packaged.
+  The binary no longer matched the signature it came with, and nothing had signed it again.
+
+The cause is in the packaging tool: it signs nothing when the build runs for a pull request, which
+it takes from the environment of the CI system, and that includes the ad hoc signature, which
+needs no certificate. It says so in its log, in one line among many. The spike of Phase 0 had
+found that an unsigned build with fuses is ended at launch
+([packaging note](2026-11-12-packaging-spike.md#apple-silicon-needs-at-least-an-ad-hoc-signature));
+that it would come back through this door was not seen. Builds for a push to `main` and for a tag
+are signed, so a release would have been whole; every build of a pull request was broken.
+
+Replayed on the development machine: packaged with the variable that marks a pull request, the
+build has exactly the signature of the downloaded one, and the packaged smoke test fails, the app
+ended by the system. With signing asked for as well (`CSC_FOR_PULL_REQUEST`), the build is signed
+and passes.
+
+What was changed:
+
+- The workflow asks for signing in every build ([ci.md](../ci.md#package)).
+- The packaged smoke test verifies the signature of every macOS build, for both processors. As a
+  control, one file was added to a bundle after signing: the app still started and passed every
+  other check.
+- The user page on installation, which had been rewritten around the wrong explanation, says again
+  what is to be expected of a whole build, and what a build that ends at once means.
+
+Not explained: why the smoke test of CI passed for the broken build. It starts the app, and the
+same kind of build is ended at once on two Macs here. Either the runner does not enforce what an
+ordinary Mac enforces, or it is not the processor it was taken for. So a build that starts in CI
+is not shown to start anywhere else, which is one more reason for the check of the signature.
+
+A whole build was tried the same day: the disk image that was packaged on the development machine,
+marked the way a browser marks a download. macOS mounted it as downloaded, and at the first start
+of the app said: "Apple could not verify "napkid" is free of malware that may harm your Mac or
+compromise your privacy." So the two messages tell the two cases apart: "could not verify" is a
+whole build that Apple has not checked, and "damaged" is a build whose signature does not hold. The
+user page says so. The owner found no Open Anyway for the app under Privacy & Security. With the
+mark of the download taken off (`xattr -dr com.apple.quarantine`), the app started and ran. The
+user page therefore gives the command as the way, and names Open Anyway as something other
+versions of macOS may offer.
+
+Two limits of that trial. The disk image was marked by hand and not downloaded by a browser, and
+the system may treat a real download differently in what it offers afterwards. And it was the
+build of the development machine, not one of CI. Both are settled by downloading the build of a
+pull request once the workflow signs it.
+
 ## Not verified
 
 - Windows and Linux, in every respect: the installers and packages, the packaged smoke test, the
@@ -184,4 +246,4 @@ from being moved. The case that is left there is a drive that goes away.
 - The `package`, `perf`, and `release` workflows have never run. `release` cannot be tried without
   a tag.
 - The steps of the user documentation for unsigned builds are the ones the systems are known for.
-  No build has been downloaded and installed yet, because none has been published.
+  The one build that was downloaded so far, for macOS, was a broken one (above).

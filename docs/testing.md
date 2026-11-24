@@ -337,6 +337,13 @@ What it covers ([spec 18.2](spec.md#182-levels)):
   not the proof: a packaged runtime refuses to load a script from `NODE_OPTIONS` whatever that fuse
   says, so it is the reading of the fuses that catches a fuse left on.
 - The third-party notices and the license of napkid are in the resources of the build.
+- On macOS, the signature of every build that was made, for both processors, holds for the whole
+  bundle (`codesign --verify --deep --strict`). The signature is ad hoc, and starting the app does
+  not show whether it is whole. A bundle with one file added after signing starts and passes
+  everything above. And a build that was never signed after its fuses were set started in CI,
+  where it was made, and was ended at once on the Mac that downloaded it
+  ([findings](notes/2026-11-24-phase-7-findings.md#the-first-download-a-build-that-was-never-signed)).
+  Only the build for the processor of the runner is started at all.
 
 ## Coverage
 

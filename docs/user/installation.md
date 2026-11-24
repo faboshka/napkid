@@ -18,8 +18,9 @@ file is inside every build.
 ## Unsigned builds
 
 The builds are not signed with a certificate of a software publisher and are not notarized by Apple.
-Each system warns about such a program before it starts it for the first time. The steps below are the
-usual ones; the wording of the warnings differs between versions of a system.
+Each system warns about such a program before it starts it for the first time. The steps for macOS
+below were tried on macOS 27 with Apple silicon. Those for Windows and Linux are the usual ones; the
+wording of the warnings differs between versions of a system.
 
 Take builds from the releases page only, and compare the checksum when in doubt.
 
@@ -41,12 +42,28 @@ The unpacked app keeps its preferences in your user profile, as the installed on
 1. Download the `.dmg` file for your processor. **About This Mac** in the Apple menu names it: a chip
    called Apple is Apple silicon.
 2. Open the file and drag napkid into the Applications folder.
-3. Start napkid. macOS refuses the first start, because Apple has not checked the app. Close that
-   message without moving the app to the Trash.
-4. Open **System Settings**, go to **Privacy & Security**, scroll down to the message about napkid,
-   and choose **Open Anyway**. Confirm with your password.
+3. Start napkid. macOS refuses the first start: "Apple could not verify "napkid" is free of malware
+   that may harm your Mac or compromise your privacy." The app was downloaded, and Apple has not
+   checked it. Close that message without moving the app to the Trash.
+4. Open Terminal and take the mark of the download off the app:
 
-This is needed once for each version that you install.
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/napkid.app
+   ```
+
+5. Start napkid again. It opens.
+
+The command removes the mark that macOS puts on everything that was downloaded, from this one app,
+and changes nothing else. Use it only on a build from the releases page of napkid, whose checksum
+you can compare. This is needed once for each version that you install.
+
+Some versions of macOS offer another way after the refused start: **Open Anyway**, for napkid,
+under **Privacy & Security** in **System Settings**. Where it is offered it does the same. On
+macOS 27 it was not offered.
+
+If macOS says instead that napkid is damaged, or napkid ends at once with "quit unexpectedly", the
+file is not a whole build. Take it from the releases page again and compare its checksum; a build
+that was made for a pull request before version 1.0.0 was released is one that never was whole.
 
 ## Linux
 

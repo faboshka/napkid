@@ -39,20 +39,24 @@ function findExecutable(): string {
   return join(desktop, executable)
 }
 
-/** Where the files beside the app's archive are, and which binary holds the fuses, on this system. */
-function partsOf(executable: string): { resources: string; fused: string } {
+/**
+ * Where the files beside the app's archive are, which binary holds the fuses, and, where an app is a
+ * signed bundle, the bundle.
+ */
+function partsOf(executable: string): { resources: string; fused: string; bundle: string | null } {
   if (process.platform === "darwin") {
     const contents = dirname(dirname(executable))
     return {
       resources: join(contents, "Resources"),
       fused: join(contents, "Frameworks", "Electron Framework.framework", "Electron Framework"),
+      bundle: dirname(contents),
     }
   }
-  return { resources: join(dirname(executable), "resources"), fused: executable }
+  return { resources: join(dirname(executable), "resources"), fused: executable, bundle: null }
 }
 
 const executable = findExecutable()
-const { resources, fused } = partsOf(executable)
+const { resources, fused, bundle } = partsOf(executable)
 const workDirectory = mkdtempSync(join(tmpdir(), "napkid-smoke-"))
 const resultPath = join(workDirectory, "result.json")
 const workspace = join(workDirectory, "workspace")
@@ -113,6 +117,19 @@ try {
       problems.push(`The build does not carry ${name}.`)
     }
   }
+
+  // The signature of a macOS build is ad hoc (docs/adr/0002), and it has to hold for the whole bundle:
+  // every file sealed, every helper signed, and the binary that holds the fuses signed after they were
+  // set. Starting the app does not show that on every machine, and only the build for this processor
+  // is started at all, so each build that was made is verified. A build without it is refused as
+  // damaged where it was downloaded, and is ended as it starts on Apple silicon.
+  for (const built of bundle === null ? [] : globSync("release/mac*/napkid.app", { cwd: desktop })) {
+    const verify = spawnSync("codesign", ["--verify", "--deep", "--strict", join(desktop, built)], { encoding: "utf8" })
+    if (verify.status !== 0) {
+      const reason = verify.error === undefined ? verify.stderr.trim() : String(verify.error)
+      problems.push(`The signature of ${built} does not hold for the whole bundle: ${reason}`)
+    }
+  }
 } finally {
   // On Windows the runtime can hold files for a moment after it exits.
   rmSync(workDirectory, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
@@ -123,5 +140,7 @@ if (problems.length > 0) {
   process.exit(1)
 }
 console.log(
-  `Packaged smoke test passed: napkid ${manifest.version} on ${process.platform} ${process.arch} started, made a workspace and an issue, and quit; its fuses are set and its notices are in it.`,
+  `Packaged smoke test passed: napkid ${manifest.version} on ${process.platform} ${process.arch} started, made a workspace and an issue, and quit; its fuses are set${
+    bundle === null ? "" : ", the signature of every macOS build holds for the whole bundle,"
+  } and its notices are in it.`,
 )
