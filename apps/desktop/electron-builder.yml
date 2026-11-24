@@ -8,12 +8,26 @@ artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 directories:
   output: release
 
+# The icon is drawn from build/icon.svg by `pnpm icons`. Windows and Linux take the whole square;
+# macOS takes the picture with the margin that its icons leave.
+icon: build/icon.png
+
 # Only the bundled output ships. Every dependency is already inside it (spec 4.7).
 files:
   - out/**
   - package.json
   - "!node_modules"
 asar: true
+# The license of the app and the notices of everything bundled into it go with every build (spec 16.3).
+# The notices are made from the inventory of the dependencies before each packaging run (pnpm notices).
+extraResources:
+  - from: ../../LICENSE
+    to: LICENSE.napkid.txt
+  - from: build/THIRD-PARTY-NOTICES.txt
+    to: THIRD-PARTY-NOTICES.txt
+  # On Linux a window gets its icon from a file that the app names when it makes the window.
+  - from: build/icon.png
+    to: icon.png
 # There are no native addons to rebuild.
 npmRebuild: false
 # Builds are published by hand from a draft release, never from a packaging run.
@@ -29,6 +43,7 @@ electronFuses:
 
 mac:
   category: public.app-category.productivity
+  icon: build/icon-mac.png
   # Ad-hoc signature: no certificate is involved, but Apple silicon refuses to start a build whose
   # signature is missing or no longer matches, and setting the fuses changes the binary (docs/adr/0002).
   identity: "-"

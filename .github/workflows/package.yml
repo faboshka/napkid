@@ -1,9 +1,11 @@
 name: package
 
-# Builds the distributable artifacts on each operating system, launches the result, and keeps the
-# artifacts with the run. Started by hand; nothing is published.
+# Builds the distributable artifacts on each operating system, runs the packaged smoke test against
+# the result, and keeps the artifacts with the run. Started by hand, or by the release workflow for a
+# version tag. Nothing is published from here.
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -41,11 +43,13 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
 
-      - name: Launch the packaged app (Linux, virtual display)
+      # The build starts, makes a workspace and an issue, and quits; its fuses and its notices are
+      # checked on what was built (spec 18.2).
+      - name: Packaged smoke test (Linux, virtual display)
         if: runner.os == 'Linux'
         run: xvfb-run --auto-servernum pnpm smoke:packaged
 
-      - name: Launch the packaged app
+      - name: Packaged smoke test
         if: runner.os != 'Linux'
         run: pnpm smoke:packaged
 
@@ -58,5 +62,6 @@ jobs:
             apps/desktop/release/*.exe
             apps/desktop/release/*.deb
             apps/desktop/release/*.AppImage
+            apps/desktop/build/THIRD-PARTY-NOTICES.txt
           if-no-files-found: error
           retention-days: 14

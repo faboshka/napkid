@@ -123,24 +123,101 @@ describe("welcome screen (spec 12.1)", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
-  it("offers to try again or to set an interrupted change aside (spec 10.5)", async () => {
-    const { fake, user } = renderApp({
-      recent: [{ key: "key-beta", name: "Beta", folder: "beta", parent: "", lastOpenedAt: "2026-11-10T00:00:00Z" }],
-    })
-    const stuck = {
-      code: "WORKSPACE_RECOVERY_REQUIRED" as const,
-      message: "An interrupted operation could not be completed.",
-      details: { id: "tx-1" },
-    }
-    fake.failNext("open", stuck)
+  const interrupted = {
+    id: "tx-1",
+    operation: "Change issue 1",
+    reason: "unexpected-state" as const,
+    path: "000001.md",
+    message: "It was changed by something else.",
+    paths: ["000001.md", ".napkid/history/000001/000002.md", ".napkid/history/000001/000002.json"],
+    preservedIn: ".napkid/recovery/transactions/tx-1",
+  }
+  const stuck = (details: unknown = interrupted) => ({
+    code: "WORKSPACE_RECOVERY_REQUIRED" as const,
+    message: 'An interrupted operation ("Change issue 1") could not be completed. It was changed by something else.',
+    details,
+  })
+  const recent = [{ key: "key-beta", name: "Beta", folder: "beta", parent: "", lastOpenedAt: "2026-11-10T00:00:00Z" }]
+
+  it("INV-5 shows what an interrupted change was, what stopped it, its files, and where its content is kept (spec 10.5)", async () => {
+    const { fake, user } = renderApp({ recent })
+    fake.failNext("open", stuck())
     await user.click(await screen.findByRole("button", { name: /^Beta/ }))
+
     const dialog = await screen.findByRole("dialog", { name: "An interrupted change could not be completed" })
-    fake.failNext("open", stuck)
+    expect(dialog).toHaveTextContent("The workspace stays closed until this is settled.")
+    expect(dialog).toHaveTextContent("What was being doneChange issue 1")
+    expect(dialog).toHaveTextContent("What stopped it000001.mdIt was changed by something else.")
+    expect(
+      within(within(dialog).getByRole("list", { name: "Files of this change" }))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(interrupted.paths)
+    expect(dialog).toHaveTextContent("Kept in .napkid/recovery/transactions/tx-1. Nothing of it is deleted.")
+    expect(dialog).toHaveTextContent("Trying again helps only when the file is again what the change expects.")
+    expect(dialog).toHaveTextContent("set aside in .napkid/recovery/set-aside/tx-1, for you to use by hand")
+    // No workspace is shown behind it.
+    expect(screen.queryByRole("tab", { name: "Board" })).not.toBeInTheDocument()
+
+    // A try that ends the same way leaves the screen as it is.
+    fake.failNext("open", stuck())
     await user.click(within(dialog).getByRole("button", { name: "Try again" }))
     await waitFor(() => expect(fake.openRequests).toHaveLength(2))
+    expect(fake.openRequests.at(-1)).toEqual({ recentKey: "key-beta" })
+
     await user.click(await screen.findByRole("button", { name: "Keep the files, set the change aside" }))
     expect(await screen.findByRole("tab", { name: "Board" })).toBeVisible()
     expect(fake.openRequests.at(-1)).toEqual({ recentKey: "key-beta", setAside: "tx-1" })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    // Where the content went is said once more, now that the workspace is open.
+    expect(await screen.findByText(/The interrupted change was set aside\./)).toHaveTextContent(
+      "What it was going to write is in .napkid/recovery/set-aside/tx-1.",
+    )
+  })
+
+  it("says what can be done about a change that waits for a file, and about one whose record cannot be read", async () => {
+    const { fake, user } = renderApp({ recent })
+    fake.failNext("open", stuck({ ...interrupted, reason: "blocked", message: "In use by another program: 000001.md" }))
+    await user.click(await screen.findByRole("button", { name: /^Beta/ }))
+    const blocked = await screen.findByRole("dialog", { name: "An interrupted change could not be completed" })
+    expect(blocked).toHaveTextContent("In use by another program: 000001.md")
+    expect(blocked).toHaveTextContent("Try again once the file is free.")
+
+    // The file is free now, and the same try gets through.
+    await user.click(within(blocked).getByRole("button", { name: "Try again" }))
+    expect(await screen.findByRole("tab", { name: "Board" })).toBeVisible()
+    expect(screen.queryByText(/set aside/)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Close workspace" }))
+    fake.failNext(
+      "open",
+      stuck({
+        ...interrupted,
+        operation: "unknown",
+        reason: "unreadable-journal",
+        path: ".napkid/recovery/transactions/tx-1.json",
+        message: "The record of an interrupted operation cannot be read.",
+        paths: [],
+      }),
+    )
+    await user.click(await screen.findByRole("button", { name: /^Beta/ }))
+    const unreadable = await screen.findByRole("dialog", { name: "An interrupted change could not be completed" })
+    expect(unreadable).toHaveTextContent("Not known: the record of the change cannot be read.")
+    expect(unreadable).toHaveTextContent(".napkid/recovery/transactions/tx-1.json")
+    expect(unreadable).toHaveTextContent("Trying again will not help while the record cannot be read.")
+    expect(within(unreadable).queryByRole("list", { name: "Files of this change" })).not.toBeInTheDocument()
+
+    await user.click(within(unreadable).getByRole("button", { name: "Cancel" }))
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(screen.queryByRole("tab", { name: "Board" })).not.toBeInTheDocument()
+  })
+
+  it("INV-13 shows the message when the details of an interrupted change are not what was agreed, and offers nothing it cannot do", async () => {
+    const { fake, user } = renderApp({ recent })
+    fake.failNext("open", stuck({ id: "tx-1" }))
+    await user.click(await screen.findByRole("button", { name: /^Beta/ }))
+    expect(await screen.findByRole("alert")).toHaveTextContent("could not be completed")
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
   it("removes an entry from the recent list", async () => {

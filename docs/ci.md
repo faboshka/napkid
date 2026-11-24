@@ -10,7 +10,9 @@ Every job calls the same `pnpm` scripts that run locally ([development.md](devel
 | Workflow | Trigger | Jobs | Blocks a merge |
 |---|---|---|---|
 | `ci.yml` | Pull requests, pushes to `main` | `static`, `test`, `e2e`, `required` | Yes, through [`required`](#the-required-check) |
-| `package.yml` | By hand | `package` on three systems | No; it is the gate before a release |
+| `package.yml` | By hand, and from `release.yml` | `package` on three systems | No; it is the gate before a release |
+| `release.yml` | A version tag (`v1.2.3`) | `version`, `package`, `draft` | No; it makes a draft release |
+| `perf.yml` | By hand | `perf` on Linux | No; it reports |
 | `audit.yml` | Weekly, and by hand | `audit` | No; it reports |
 
 ### ci
@@ -57,9 +59,40 @@ list `required` alone. GitHub offers a check for selection once it has run in th
 
 ### package
 
-Builds the artifacts of [spec 16.2](spec.md#162-packaging) on each system with `pnpm package`,
-launches the unpacked result with `pnpm smoke:packaged`, and uploads the artifacts to the run (kept
-14 days). Nothing is signed with a certificate and nothing is published.
+Builds the artifacts of [spec 16.2](spec.md#162-packaging) on each system with `pnpm package`, runs
+the [packaged smoke test](testing.md#packaged-smoke-test) against the unpacked result with
+`pnpm smoke:packaged`, and uploads the artifacts and the third-party notices to the run (kept 14
+days). Nothing is signed with a certificate and nothing is published.
+
+### release
+
+Started by pushing a tag of the form `v1.2.3`. It makes a draft release and publishes nothing: a
+person reads the draft and publishes it.
+
+| Job | Does |
+|---|---|
+| `version` | Fails unless the tag is `v` and the version in `apps/desktop/package.json`, and unless `docs/releases/<version>.md` exists. A tag with another number would put the wrong version on every file. |
+| `package` | The `package` workflow, called as it is: three systems, each with its packaged smoke test. |
+| `draft` | Takes the artifacts of the three systems, writes `SHA256SUMS.txt` over them, and makes a draft release named after the version, with `docs/releases/<version>.md` as its text. |
+
+`draft` is the one job in the repository that may write (`contents: write`), and it runs only after
+every build passed its smoke test. It uses the token of the run and needs no secret.
+
+To release:
+
+1. Set the version in `apps/desktop/package.json` and write `docs/releases/<version>.md`
+   ([spec 16.3](spec.md#163-distribution-and-updates) lists what the notes say). Merge that.
+2. Tag the merged commit `v<version>` and push the tag.
+3. When the run is through, read the draft on GitHub, install from its files by hand, and publish it.
+4. For the first release, change the status line of the README afterwards.
+
+A run that failed leaves no draft. Delete the tag, correct what failed, and tag again.
+
+### perf
+
+Runs `pnpm perf` on Linux, under a virtual display, and puts the numbers into the summary of the run
+([testing.md](testing.md#performance-smoke-test)). It fails only when the app does not work, never
+because something was slow.
 
 ### audit
 
@@ -68,7 +101,8 @@ fail the run.
 
 ## Rules
 
-- Permissions are read-only (`contents: read`) in every workflow. No job needs a secret.
+- Permissions are read-only (`contents: read`) in every workflow. The one exception is the `draft`
+  job of `release`, which makes the draft release. No job needs a secret.
 - Actions are pinned to a commit hash, with the version in a comment. To update one, look up the
   commit of the new version tag, replace the hash and the comment together, and read the action's
   release notes for changed inputs.

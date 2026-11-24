@@ -123,6 +123,8 @@ const TOMBSTONE = "*This update was deleted.*"
 export interface FakeApiOptions {
   readonly info?: IpcResult<AppInfo>
   readonly theme?: ThemePreference
+  /** The width of the side panel as the last run left it. */
+  readonly panelWidth?: number
   /** The workspace that is open when the window starts. */
   readonly workspace?: FakeWorkspace
   readonly recent?: readonly RecentWorkspace[]
@@ -150,6 +152,10 @@ export interface FakeApi {
   /** The addresses handed to `openExternalLink`. */
   readonly linkRequests: string[]
   readonly revealRequests: number[]
+  /** The files of Problems that the window asked to have opened or shown, as `open <path>` or `reveal <path>`. */
+  readonly problemRequests: string[]
+  /** What the system says next when it is asked to open a file: `null` when it takes the file. */
+  systemRefusesToOpen(message: string | null): void
   readonly copyPathRequests: number[]
   /** The answers the window gave to close requests. */
   readonly closeAnswers: boolean[]
@@ -228,7 +234,7 @@ const FIELD_OF = {
 /** An in-memory stand-in for the preload API, behaving like the main process behind it. */
 export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   const info = options.info ?? ok({ name: "napkid", version: "9.8.7", platform: "linux" as const })
-  let preferences: Preferences = { theme: options.theme ?? "system" }
+  let preferences: Preferences = { theme: options.theme ?? "system", panelWidth: options.panelWidth ?? null }
   let failNext = false
   const themeListeners = new Set<(event: ThemeChangedEvent) => void>()
   const commandListeners = new Set<(command: AppCommand) => void>()
@@ -249,6 +255,8 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   const discardDraftRequests: DiscardDraftRequest[] = []
   const linkRequests: string[] = []
   const revealRequests: number[] = []
+  const problemRequests: string[] = []
+  let openRefusal: string | null = null
   const copyPathRequests: number[] = []
   const closeAnswers: boolean[] = []
   const importRequests: Array<{ id: number; names: string[] }> = []
@@ -999,6 +1007,10 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     settingsRequests,
     linkRequests,
     revealRequests,
+    problemRequests,
+    systemRefusesToOpen(message) {
+      openRefusal = message
+    },
     copyPathRequests,
     closeAnswers,
     calls,
@@ -1172,7 +1184,11 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
             failNext = false
             return Promise.resolve(err("INTERNAL_ERROR", "The preference could not be saved."))
           }
-          emitThemeChanged(request.value)
+          if (request.key === "theme") {
+            emitThemeChanged(request.value)
+          } else {
+            preferences = { ...preferences, panelWidth: request.value }
+          }
           return Promise.resolve(ok(preferences))
         },
         onThemeChanged: subscribe(themeListeners),
@@ -1236,6 +1252,22 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
             return ok(null)
           }),
         getProblems: () => answer("getProblems", () => (config === null ? closed() : ok(problems))),
+        openProblem: (request) =>
+          answer("openProblem", () => {
+            if (!problems.some((problem) => problem.path === request.path)) {
+              return err("INVALID_PATH", "That file is not among the problems of this workspace any more.")
+            }
+            problemRequests.push(`open ${request.path}`)
+            return ok(openRefusal === null ? { opened: true, message: "" } : { opened: false, message: openRefusal })
+          }),
+        revealProblem: (request) =>
+          answer("revealProblem", () => {
+            if (!problems.some((problem) => problem.path === request.path)) {
+              return err("INVALID_PATH", "That file is not among the problems of this workspace any more.")
+            }
+            problemRequests.push(`reveal ${request.path}`)
+            return ok(null)
+          }),
         chooseStatus: (request) =>
           answer("chooseStatus", () => {
             const fixed = issue(request.id, { status: request.status })

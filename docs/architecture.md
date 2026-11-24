@@ -143,6 +143,13 @@ sequenceDiagram
   the root looks at the file as well and judges it when its hash is a new one. A valid file is
   adopted; one that is not is kept out, listed among the Problems, and blocks changes to the
   configuration until it is put right ([ADR 0023](adr/0023-configuration-changes.md)).
+- A watcher is a hint and can end by itself (spec 11.3). The session then looks once, and starts
+  the watcher again with the next look that the user causes, never with the look its own end
+  caused. A file system that has no watcher to give is no failure: the workspace opens, and the log
+  says so.
+- Every look first asks whether the workspace folder is still there. A folder that is gone closes
+  the session with `WORKSPACE_NOT_FOUND`, also when the missing lock is what finds it gone. A
+  folder that is there and cannot be looked at closes nothing.
 - A change whose journal is written and whose steps cannot all run, because a file is in the way,
   waits (spec 10.4). The session refuses every other change meanwhile, tells its listeners when a
   change starts or stops waiting, and finishes it when asked to try again. The state of the
@@ -191,13 +198,19 @@ Electron lives in a module that does not import Electron:
 | `security/request-filter.ts` | Which requests of the session may proceed. |
 | `security/harden.ts` | Applies the above to the session and to every page (Electron glue). |
 | `ipc/ipc-handler.ts` | Wraps an operation for IPC: sender check, request validation, result envelope. |
-| `preferences-store.ts` | Application preferences in the user-data directory, written durably: the theme and the recent workspaces. |
-| `workspace-controller.ts` | The one open workspace: opens and closes sessions of the core, keeps the folders the user picked and the recent list, hands the calls of every group to the session, and turns session events into events for the window. It is also the only place that turns an issue ID or the name of an attachment into an absolute path, for Reveal in file manager and Copy file path, and the only place that reads a file from outside the workspace, when one is attached. |
+| `preferences-store.ts` | Application preferences in the user-data directory, written durably: the theme, the recent workspaces, the width of the side panel, and where the window was. Each value is checked on its own when the file is read, so one that makes no sense is dropped and the others stay. |
+| `window-state.ts` | Where a window that was closed at a given place opens on the screens there are now: a place that is out of reach is left to the system, and the size is held between the smallest the app allows and the screen. |
+| `log-file.ts` | The log in `logs/` of the user-data directory: appended at once, two files of a megabyte at most, never the content of an issue (spec 12.13). A log that cannot be written stops nothing. |
+| `workspace-controller.ts` | The one open workspace: opens and closes sessions of the core, keeps the folders the user picked and the recent list, hands the calls of every group to the session, and turns session events into events for the window. It is also the only place that turns an issue ID, the name of an attachment, or the path of a Problem into an absolute path, for Reveal in file manager, Copy file path, and Open in editor, and the only place that reads a file from outside the workspace, when one is attached. A Problem is opened or revealed only by a path that the list of Problems holds at that moment, and only a regular file is handed to another program (spec 11.6). |
 | `external-links.ts` | The whole path of a link from a click to the browser: check, question, hand-over (spec 14.6). |
 | `close-guard.ts` | Holds a closing window back while the page has unsaved text, and lets go when the page cannot answer. |
-| `menu.ts` | The application menu as a template. |
+| `menu.ts` | The application menu as a template. Help holds About, the log folder, and the releases page; the address of that page is known to `index.ts` alone and goes through `external-links.ts`. |
 | `window.ts`, `theme.ts` | The one window and its background color. |
-| `smoke-test.ts` | The self-check mode used by the packaged smoke test. |
+| `smoke-test.ts` | The self-check mode used by the [packaged smoke test](testing.md#packaged-smoke-test). |
+
+`index.ts` also writes what would end the main process to the log before it ends, remembers the
+place of the window half a second after it stopped moving and when it closes, and gives the window
+its icon on Linux, where a window gets it from a file.
 
 ### IPC
 
@@ -294,7 +307,7 @@ without touching globals.
 |---|---|
 | `stores/app-store.ts` | The app info and a projection of the theme preference. |
 | `stores/workspace-store.ts` | The open workspace as the window knows it: configuration, recent list, issue summaries, Problems, the last failure, and the order of the cards while a move is on its way to disk. A projection: the core is authoritative, and the store asks again when told that something changed. |
-| `stores/ui-store.ts` | What the window shows and how: the tabs and which one shows, the issue in the side panel and its width, quick find, filters, sort, collapsed columns. Session-only, and reset when another workspace opens. |
+| `stores/ui-store.ts` | What the window shows and how: the tabs and which one shows, the issue in the side panel and its width, quick find, filters, sort, collapsed columns. Session-only, and reset when another workspace opens. The width alone outlives the session: `app/panel-width.ts` reads it from the preferences at the start and writes it back half a second after it stopped changing. |
 | `stores/issue-store.ts` | The issues that a panel or a tab shows, by ID: the issue as last read, whether its file is still available, one draft per text that is being edited (the description, each update, the update being written), the files and the revisions once a view has asked for them, and the last failure. It decides what a change on disk means for a draft (spec 11.5), writes and removes the emergency drafts, holds the drafts found after a crash, and knows where the cursor was last, so that a reference to an attachment goes there. |
 | `stores/lifecycle-store.ts` | Archive and trash: the rows of each list and the storage use of the trash while their tab is on screen, the archived or trashed issues that a view shows in full, the last failure, and the issues that were archived automatically and not yet acknowledged. Nothing is kept for a view that is closed. |
 | `stores/settings-store.ts` | The Settings view: the configuration as the form has it while it differs from the one in effect, the version it was started from, the answers for deleted statuses and priorities, the counts of use, the tags, the versions of the configuration, the progress of a change that is being written, and what the last change did. The configuration in effect is not here; it comes with the workspace. |
@@ -310,14 +323,14 @@ after that, with the issues that are in Write mode: only the window knows those
 
 | Feature | Holds |
 |---|---|
-| `features/workspace` | The welcome screen, and the flows for creating and opening a workspace with their dialogs, including the takeover of a lock and an interrupted change. |
+| `features/workspace` | The welcome screen, and the flows for creating and opening a workspace with their dialogs, including the takeover of a lock. |
 | `features/board` | `model.ts`: the board as pure functions of the summaries (columns, quick find, filters, sorting, overdue). `Board.tsx`: the columns and drag and drop ([ADR 0012](adr/0012-drag-and-drop.md)). Cards, toolbar, and the dialog for a new issue. |
-| `features/problems` | The banner and the Problems tab, with Retry and Choose status. |
+| `features/problems` | The banner and the Problems tab: one entry for a file with everything that is wrong with it, and Retry, Open in editor, Reveal in file manager, and Choose status. |
 | `features/theme` | The theme switcher. |
 | `features/issue` | The issue view, shown by the side panel and by a tab: title and status, the fields, the description, the updates, the attachments, and the history. `MarkdownRegion.tsx` is one text with Preview and Write, its conflict notice, and Save and Cancel; the description, every update, and the new update are each one. `MarkdownEditor.tsx` is CodeMirror in a shadow tree ([ADR 0015](adr/0015-editor-in-a-shadow-tree.md)); `MarkdownPreview.tsx` renders Markdown under the safety rules of spec 14.4 and 14.6 and shows attached images. `History.tsx` has Activity and Versions; `history-model.ts` puts revisions into words; `DiffView.tsx` is the difference between two revisions ([ADR 0019](adr/0019-difference-view.md)). |
 | `features/lifecycle` | The Archive tab and the Trash tab (`StoredLists.tsx`), the read-only view of an archived or trashed issue with the way back, the dialog that asks for a replacement status or priority, the confirmation before a permanent deletion (`StoredIssue.tsx`), and the notice after automatic archiving. The issue view shows the read-only view in place of an issue that has left the board for the archive or the trash. |
 | `features/settings` | The Settings tab (`SettingsView.tsx`): the form over the configuration with its one Save, the lists of statuses and priorities with the question that a deletion in use needs (`Options.tsx`), tags with rename and merge (`Tags.tsx`), the versions of the configuration with preview and restore (`ConfigHistory.tsx`), and the theme. `model.ts` holds what the view works out for itself: IDs for new options, what a save rewrites, the wording. |
-| `features/recovery` | The banner that offers drafts found after a crash, and the one that says a change is recorded and waits for a file, with Try again (`PendingChange.tsx`, spec 10.4). |
+| `features/recovery` | The banner that offers drafts found after a crash, the one that says a change is recorded and waits for a file, with Try again (`PendingChange.tsx`, spec 10.4), and the screen for a change that could not be finished when the workspace was opened (`InterruptedChange.tsx`, spec 10.5). |
 | `features/prompts` | The dialog for the question that is waiting. |
 
 Text being edited takes this path:

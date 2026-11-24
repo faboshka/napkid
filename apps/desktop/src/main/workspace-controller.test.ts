@@ -1,5 +1,5 @@
 import type { IssuesChangedEvent, WorkspaceState, WorkspaceStoppedEvent } from "@napkid/contracts"
-import { CoreError, createNodeEnvironment, type FileSystem } from "@napkid/core"
+import { CoreError, createNodeEnvironment, type FileSystem, FileSystemError } from "@napkid/core"
 import {
   createFaultFileSystem,
   createMemoryFileSystem,
@@ -22,6 +22,8 @@ function harness() {
   const stopped: WorkspaceStoppedEvent[] = []
   const logs: string[] = []
   const revealed: string[] = []
+  const opened: string[] = []
+  let openTrouble = ""
   const copied: string[] = []
   /** Files outside the workspace that the user can attach, by absolute path. */
   const sources = new Map<string, { data: Uint8Array; size?: number }>()
@@ -39,6 +41,22 @@ function harness() {
   }
   /** What goes wrong in a folder, by its path: for example a file that another program holds. */
   const faults = new Map<string, FaultPlan>()
+  /** The folders that are gone as a whole, as after a rename in the file manager. */
+  const vanished = new Set<string>()
+  const vanishable = (where: string, files: FileSystem): FileSystem =>
+    new Proxy(files, {
+      get(target, key, receiver) {
+        const value = Reflect.get(target, key, receiver) as unknown
+        if (!vanished.has(where) || typeof value !== "function" || key === "watchDirectory") {
+          return value
+        }
+        return key === "stat"
+          ? async () => null
+          : async (entry: string) => {
+              throw new FileSystemError("not-found", entry)
+            }
+      },
+    })
   const controller = createWorkspaceController({
     environment,
     preferences: {
@@ -52,7 +70,7 @@ function harness() {
         throw new CoreError("WORKSPACE_NOT_FOUND", "The folder does not exist or cannot be reached.")
       }
       const plan = faults.get(path)
-      return plan === undefined ? folder(path) : createFaultFileSystem(folder(path), plan)
+      return vanishable(path, plan === undefined ? folder(path) : createFaultFileSystem(folder(path), plan))
     },
     chooseFolder: async () => next,
     chooseFiles: async () => picked,
@@ -68,6 +86,10 @@ function harness() {
       return confirmLarge
     },
     revealPath: (file) => revealed.push(file),
+    openPath: async (file) => {
+      opened.push(file)
+      return openTrouble
+    },
     copyText: (text) => copied.push(text),
     onStateChanged: (state) => states.push(state),
     onIssuesChanged: (event: IssuesChangedEvent) => events.push(`${event.type}:${event.id}`),
@@ -85,6 +107,11 @@ function harness() {
     stopped,
     logs,
     revealed,
+    opened,
+    /** What the system says when it is asked to open a file: nothing when it worked. */
+    systemAnswersOpenWith(trouble: string) {
+      openTrouble = trouble
+    },
     copied,
     sources,
     confirmations,
@@ -95,6 +122,10 @@ function harness() {
       confirmLarge = answer
     },
     recent: () => recent,
+    /** Takes a folder away as a whole, also from under a workspace that is open. */
+    vanish(where: string) {
+      vanished.add(where)
+    },
     /** Makes the folder at a path fail the way the plan says, from the next time it is opened. */
     failIn(path: string, plan: FaultPlan) {
       faults.set(path, plan)
@@ -298,6 +329,28 @@ describe("workspace controller", () => {
     expect(h.states.at(-1)?.workspace).toBeNull()
   })
 
+  it("INV-13 closes a workspace whose folder is gone and says that, and keeps it in the recent list", async () => {
+    const h = harness()
+    const root = path("boards", "alpha")
+    const choice = await h.choose(root)
+    data(await h.controller.create({ token: choice?.token ?? "", name: "alpha" }))
+    data(await h.controller.createIssue({ title: "First" }))
+
+    h.vanish(root)
+    // The window gets the focus and asks for a look.
+    expect(await h.controller.refresh()).toMatchObject({ ok: false, error: { code: "WORKSPACE_NOT_FOUND" } })
+    expect(h.stopped).toEqual([
+      {
+        code: "WORKSPACE_NOT_FOUND",
+        message: "The folder of this workspace is gone or cannot be reached. The workspace has been closed here.",
+      },
+    ])
+    await vi.waitFor(() => expect(h.states.at(-1)?.workspace).toBeNull())
+    expect(h.controller.state().workspace).toBeNull()
+    // It may come back, on a drive that is plugged in again: the entry stays for that.
+    expect(h.controller.state().recent.map((entry) => entry.name)).toEqual(["alpha"])
+  })
+
   it("reveals and copies the path of an issue file without handing it to the renderer (spec 14.4)", async () => {
     const h = harness()
     expect(h.controller.revealIssue(1)).toMatchObject({ ok: false, error: { code: "WORKSPACE_NOT_FOUND" } })
@@ -317,6 +370,97 @@ describe("workspace controller", () => {
     }
     expect(h.revealed).toHaveLength(1)
     expect(h.copied).toHaveLength(1)
+  })
+
+  it("opens and reveals the file of a Problem, and no other file, without handing a path to the renderer (spec 11.6)", async () => {
+    const h = harness()
+    for (const result of [await h.controller.openProblem("000007.md"), await h.controller.revealProblem("000007.md")]) {
+      expect(result).toMatchObject({ ok: false, error: { code: "WORKSPACE_NOT_FOUND" } })
+    }
+    const root = path("boards", "alpha")
+    const choice = await h.choose(root)
+    data(await h.controller.create({ token: choice?.token ?? "", name: "alpha" }))
+    data(await h.controller.createIssue({ title: "Fine" }))
+    await h.folder(root).createExclusive("000007.md", encoder.encode("not an issue"))
+    data(await h.controller.refresh())
+    expect(data(h.controller.getProblems()).map((problem) => problem.path)).toEqual(["000007.md"])
+
+    expect(data(await h.controller.openProblem("000007.md"))).toEqual({ opened: true, message: "" })
+    expect(data(await h.controller.revealProblem("000007.md"))).toBeNull()
+    expect(h.opened).toEqual([path("boards", "alpha", "000007.md")])
+    expect(h.revealed).toEqual([path("boards", "alpha", "000007.md")])
+
+    // Only a path of the list is taken: not an issue that is fine, not the configuration while it
+    // is fine, nothing that climbs out of the folder, and no path of this machine.
+    for (const other of [
+      "000001.md",
+      ".napkid/config.yaml",
+      "../alpha/000007.md",
+      path("boards", "alpha", "000007.md"),
+    ]) {
+      for (const result of [await h.controller.openProblem(other), await h.controller.revealProblem(other)]) {
+        expect(result).toMatchObject({ ok: false, error: { code: "INVALID_PATH" } })
+      }
+    }
+    expect(h.opened).toHaveLength(1)
+    expect(h.revealed).toHaveLength(1)
+
+    // When the system has no program for the file, the answer says so and is no failure of the app.
+    h.systemAnswersOpenWith("No application is associated with this file.")
+    const refused = data(await h.controller.openProblem("000007.md"))
+    expect(refused.opened).toBe(false)
+    expect(refused.message).toContain("Reveal in file manager")
+    expect(h.logs.filter((line) => line.startsWith("error"))).toEqual([])
+  })
+
+  it("INV-10 does not hand a symbolic link to another program, also when a file became one after it was listed", async () => {
+    const h = harness()
+    const root = path("boards", "alpha")
+    const choice = await h.choose(root)
+    data(await h.controller.create({ token: choice?.token ?? "", name: "alpha" }))
+    const files = h.folder(root)
+    files.addSymlink("000008.md")
+    await files.createExclusive("000009.md", encoder.encode("not an issue"))
+    await files.createExclusive("000010.md", encoder.encode("not an issue"))
+    data(await h.controller.refresh())
+    expect(data(h.controller.getProblems()).map((problem) => `${problem.path} ${problem.code}`)).toEqual([
+      "000008.md symlink",
+      "000009.md frontmatter-missing",
+      "000010.md frontmatter-missing",
+    ])
+
+    expect(await h.controller.openProblem("000008.md")).toMatchObject({ ok: false, error: { code: "INVALID_PATH" } })
+    // The link itself can be shown where it is: showing follows nothing.
+    expect(data(await h.controller.revealProblem("000008.md"))).toBeNull()
+
+    // What is there now counts, not what was there when the list was made.
+    await files.remove("000009.md")
+    files.addSymlink("000009.md")
+    await files.remove("000010.md")
+    expect(await h.controller.openProblem("000009.md")).toMatchObject({ ok: false, error: { code: "INVALID_PATH" } })
+    for (const result of [await h.controller.openProblem("000010.md"), await h.controller.revealProblem("000010.md")]) {
+      expect(result).toMatchObject({
+        ok: false,
+        error: { code: "INVALID_PATH", message: expect.stringContaining("not there") },
+      })
+    }
+    expect(h.opened).toEqual([])
+    expect(h.revealed).toEqual([path("boards", "alpha", "000008.md")])
+  })
+
+  it("opens the configuration that another program broke, by its place below the workspace (spec 7.10)", async () => {
+    const h = harness()
+    const root = path("boards", "alpha")
+    const choice = await h.choose(root)
+    data(await h.controller.create({ token: choice?.token ?? "", name: "alpha" }))
+    const files = h.folder(root)
+    await files.remove(".napkid/config.yaml")
+    await files.createExclusive(".napkid/config.yaml", encoder.encode("statuses: [\n"))
+    data(await h.controller.refresh())
+    expect(data(h.controller.getProblems()).map((problem) => problem.path)).toEqual([".napkid/config.yaml"])
+
+    expect(data(await h.controller.openProblem(".napkid/config.yaml"))).toEqual({ opened: true, message: "" })
+    expect(h.opened).toEqual([path("boards", "alpha", ".napkid", "config.yaml")])
   })
 
   it("keeps, lists, and discards emergency drafts in the open workspace (spec 10.7)", async () => {
@@ -716,6 +860,7 @@ describe("workspace controller", () => {
       sourceFile: () => Promise.reject(new Error("unused")),
       confirmLargeFile: async () => false,
       revealPath: () => undefined,
+      openPath: async () => "",
       copyText: () => undefined,
       onStateChanged: () => undefined,
       onIssuesChanged: () => undefined,

@@ -328,10 +328,178 @@ test("INV-11: the attachment protocol serves images of the open workspace and no
     sniff: "nosniff",
     policy: "default-src 'none'; sandbox",
   })
-  expect(answers.slice(1).map((answer) => answer.status)).toEqual([404, 404, 404, 404, 404, 404, 404, 404])
-  // The other files are links in the text, never content of the page.
-  await expect(descriptionOf(view).getByRole("img")).toHaveCount(1)
+  // A drawing is an image too, and comes with the same policy, which allows it nothing as a page.
+  expect(answers[2]).toEqual({
+    status: 200,
+    type: "image/svg+xml",
+    sniff: "nosniff",
+    policy: "default-src 'none'; sandbox",
+  })
+  expect(answers.map((answer) => answer.status)).toEqual([200, 404, 200, 404, 404, 404, 404, 404, 404])
+  // The page is a link in the text, never content of the page.
+  await expect(descriptionOf(view).getByRole("img")).toHaveCount(2)
   expect(await page.evaluate(() => "napkidRan" in window)).toBe(false)
+})
+
+/** A drawing with everything in it that could run, load, or lead somewhere, if anything in a drawing could. */
+const HOSTILE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80"
+  onload="top.napkidSvgRan = 'onload'">
+  <script>
+    globalThis.napkidSvgRan = "script"
+    try { top.napkidSvgRan = "script" } catch (error) {}
+    fetch("https://napkid.invalid/from-script")
+  </script>
+  <script href="https://napkid.invalid/remote.js"></script>
+  <style>@import url("https://napkid.invalid/remote.css"); .mark { fill: rgb(200, 0, 0) }</style>
+  <rect class="mark" width="120" height="80"/>
+  <image href="https://napkid.invalid/remote.png" width="20" height="20"/>
+  <use href="https://napkid.invalid/remote.svg#shape"/>
+  <foreignObject width="120" height="80">
+    <body xmlns="http://www.w3.org/1999/xhtml">
+      <img src="https://napkid.invalid/in-html.png" onerror="top.napkidSvgRan = 'onerror'"/>
+      <script>top.napkidSvgRan = "foreign"</script>
+      <iframe src="https://napkid.invalid/frame.html"></iframe>
+    </body>
+  </foreignObject>
+  <a href="javascript:top.napkidSvgRan = 'link'"><rect width="120" height="80" fill-opacity="0"/></a>
+  <set attributeName="onclick" to="top.napkidSvgRan = 'set'"/>
+</svg>
+`
+
+/** One rectangle of one color, written in one of two ways that draw the same picture. */
+const rectangle = (color: string, how: "style" | "attribute"): string =>
+  how === "style"
+    ? `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40"><style>.mark { fill: ${color} }</style><rect class="mark" width="60" height="40"/></svg>\n`
+    : `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40"><rect fill="${color}" width="60" height="40"/></svg>\n`
+
+test("INV-11: an SVG attachment is shown as a picture, and nothing in it runs, loads, or leads anywhere", async ({
+  launch,
+  folder,
+}) => {
+  const app = await launch()
+  const { page } = app
+  await createWorkspace(app, folder, "Drawings")
+  await mkdir(attachmentFolder(folder, 7), { recursive: true })
+  await writeFile(join(attachmentFolder(folder, 7), "hostile.svg"), HOSTILE_SVG)
+  await writeFile(join(attachmentFolder(folder, 7), "styled.svg"), rectangle("rgb(0, 120, 200)", "style"))
+  await writeFile(join(attachmentFolder(folder, 7), "plain.svg"), rectangle("rgb(0, 120, 200)", "attribute"))
+  await writeFile(join(attachmentFolder(folder, 7), "other.svg"), rectangle("rgb(200, 120, 0)", "attribute"))
+  await writeFile(
+    issuePath(folder, 7),
+    [
+      '---\nid: 7\ntitle: With drawings\nstatus: todo\nrank: "V"\n---\n',
+      "![Hostile](attachments/000007/hostile.svg)",
+      "![Styled](attachments/000007/styled.svg)",
+      "![Plain](attachments/000007/plain.svg)",
+      "![Other](attachments/000007/other.svg)\n",
+    ].join("\n\n"),
+  )
+  const errors = pageErrors(page)
+  const view = await openPanel(page, 7)
+  const picture = (name: string) => descriptionOf(view).getByRole("img", { name })
+  const drawn = (name: string) =>
+    picture(name).evaluate(
+      (image: HTMLImageElement) => `${image.complete} ${image.naturalWidth}x${image.naturalHeight}`,
+    )
+
+  // It is an image like a photograph: loaded, of its own size, and no warning about it.
+  await expect(picture("Hostile")).toBeVisible()
+  await expect.poll(() => drawn("Hostile")).toBe("true 120x80")
+  expect(await picture("Hostile").evaluate((image) => image.tagName)).toBe("IMG")
+  await expect(page.getByRole("button", { name: /^Issue 7:/ })).not.toContainText("Warning")
+
+  // What it draws with its own style sheet is drawn: the policy that goes with the file does not get
+  // in the way of the picture. Two ways to write one rectangle look the same, and another color does not.
+  await expect.poll(() => drawn("Styled")).toBe("true 60x40")
+  await expect.poll(() => drawn("Other")).toBe("true 60x40")
+  // Compared in the middle: the edges of a picture depend on where on the page it happens to sit.
+  const middle = async (name: string) => {
+    await picture(name).scrollIntoViewIfNeeded()
+    const box = await picture(name).boundingBox()
+    if (box === null) {
+      throw new Error(`${name} is not on the page.`)
+    }
+    return page.screenshot({ clip: { x: Math.round(box.x) + 22, y: Math.round(box.y) + 12, width: 16, height: 16 } })
+  }
+  const [styled, plain, other] = [await middle("Styled"), await middle("Plain"), await middle("Other")]
+  expect(styled.equals(plain)).toBe(true)
+  expect(styled.equals(other)).toBe(false)
+
+  // Nothing in it ran, when it was drawn or when it was clicked where its link is.
+  await picture("Hostile").click()
+  await page.waitForTimeout(500)
+  expect(await page.evaluate(() => "napkidSvgRan" in window)).toBe(false)
+  expect(await app.electron.evaluate(({ webContents }) => webContents.getAllWebContents().length)).toBe(1)
+  // Showing it reported nothing either: the runtime does not even try what the drawing asks for.
+  expect(errors).toEqual([])
+
+  // The page cannot have the file as anything but an image: not as a frame, an object, or data to read.
+  const address = (await picture("Hostile").getAttribute("src")) ?? ""
+  const attempts = await page.evaluate(async (url) => {
+    const blocked: string[] = []
+    document.addEventListener("securitypolicyviolation", (event) => blocked.push(event.effectiveDirective))
+    const frame = document.createElement("iframe")
+    frame.src = url
+    const object = document.createElement("object")
+    object.type = "image/svg+xml"
+    object.data = url
+    const embed = document.createElement("embed")
+    embed.src = url
+    document.body.append(frame, object, embed)
+    const fetched = await fetch(url).then(
+      () => "loaded",
+      () => "failed",
+    )
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    return { fetched, blocked: [...new Set(blocked)].sort(), ran: "napkidSvgRan" in window }
+  }, address)
+  expect(attempts).toEqual({ fetched: "failed", blocked: ["connect-src", "frame-src", "object-src"], ran: false })
+
+  // And if it ever were opened by itself, what comes with it forbids script and everything else.
+  const answer = await app.electron.evaluate(async ({ net }, url) => {
+    const response = await net.fetch(url)
+    return {
+      status: response.status,
+      type: response.headers.get("content-type"),
+      sniff: response.headers.get("x-content-type-options"),
+      policy: response.headers.get("content-security-policy"),
+    }
+  }, address)
+  expect(answer).toEqual({
+    status: 200,
+    type: "image/svg+xml",
+    sniff: "nosniff",
+    policy: "default-src 'none'; sandbox",
+  })
+
+  // The control. Opened as a page of its own, in a session that stops nothing, a drawing does run
+  // its script: what was seen above is the image element at work, not a drawing with nothing in it.
+  const alone = await app.electron.evaluate(async ({ BrowserWindow }, drawing) => {
+    const control = new BrowserWindow({ show: false, webPreferences: { partition: "control", sandbox: true } })
+    try {
+      await control.loadURL(`data:image/svg+xml;base64,${Buffer.from(drawing).toString("base64")}`)
+      const ran: unknown = await control.webContents.executeJavaScript("globalThis.napkidSvgRan ?? null")
+      return ran
+    } finally {
+      control.destroy()
+    }
+  }, '<svg xmlns="http://www.w3.org/2000/svg"><script>globalThis.napkidSvgRan = "script"</script></svg>')
+  expect(alone).toBe("script")
+
+  // Last, because the test driver keeps waiting for a navigation that the app has cancelled.
+  const navigation = app.electron.evaluate(
+    ({ BrowserWindow }) =>
+      new Promise<boolean>((resolve) => {
+        BrowserWindow.getAllWindows()[0]?.webContents.once("will-navigate", (event) => resolve(event.defaultPrevented))
+      }),
+  )
+  await page.evaluate((url) => {
+    window.location.href = url
+  }, address)
+  expect(await navigation).toBe(true)
+  expect(
+    await app.electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.getURL()),
+  ).toBe("napkid://app/index.html")
 })
 
 test("a hand-written issue that refers to a missing attachment gets a Warning when the workspace is opened", async ({

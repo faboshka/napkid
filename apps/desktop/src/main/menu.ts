@@ -12,6 +12,10 @@ export interface MenuOptions {
   readonly recent: ReadonlyArray<{ readonly key: string; readonly label: string }>
   readonly onCommand: (command: AppCommand) => void
   readonly onOpenRecent: (key: string) => void
+  /** Shows the folder of the log files in the system's file manager. */
+  readonly onOpenLogFolder: () => void
+  /** Asks before it hands the address of the releases page to the browser (spec 14.6). */
+  readonly onOpenReleases: () => void
 }
 
 const THEME_LABELS: ReadonlyArray<readonly [ThemePreference, string]> = [
@@ -22,7 +26,8 @@ const THEME_LABELS: ReadonlyArray<readonly [ThemePreference, string]> = [
 
 /**
  * The application menu (spec 12.13). It is set explicitly because the runtime's default menu contains
- * links that open web pages and developer tools in every build.
+ * links that open web pages and developer tools in every build. The one item here that leads to a web
+ * page asks first, like a link in an issue (spec 14.6).
  */
 export function buildMenuTemplate(options: MenuOptions): MenuItemConstructorOptions[] {
   const command = (id: AppCommand, label: string, enabled = true): MenuItemConstructorOptions => ({
@@ -92,6 +97,15 @@ export function buildMenuTemplate(options: MenuOptions): MenuItemConstructorOpti
         { type: "separator" },
         command("refresh", "Refresh", options.workspaceOpen),
         ...developmentItems,
+      ],
+    },
+    {
+      role: "help",
+      submenu: [
+        // On macOS the system puts About into the application menu, with the version.
+        ...(isMac ? [] : [{ role: "about" } as const, { type: "separator" } as const]),
+        { id: "open-log-folder", label: "Open Log Folder", click: () => options.onOpenLogFolder() },
+        { id: "open-releases", label: "napkid Releases...", click: () => options.onOpenReleases() },
       ],
     },
   ]

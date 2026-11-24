@@ -88,6 +88,40 @@ describe("workspace store", () => {
     expect(store.getState().error?.message).toBe("Not allowed.")
   })
 
+  it("INV-13 shows one message when a look finds the workspace gone: why it was closed, and nothing beside it", async () => {
+    const { fake, store } = await opened()
+    fake.api.workspace.onStopped((event) => store.getState().stopped(event.message))
+    // As the main process does it: the workspace stops while the call is on its way, and the call fails.
+    const release = fake.holdNext("refresh")
+    const looking = store.getState().refresh()
+    fake.emitStopped({
+      code: "WORKSPACE_NOT_FOUND",
+      message: "The folder of this workspace is gone or cannot be reached. The workspace has been closed here.",
+    })
+    fake.failNext("refresh", { code: "WORKSPACE_NOT_FOUND", message: "This workspace has been closed." })
+    release()
+    await looking
+
+    expect(store.getState()).toMatchObject({
+      workspace: null,
+      issues: [],
+      problems: [],
+      error: null,
+      notice: "The folder of this workspace is gone or cannot be reached. The workspace has been closed here.",
+    })
+    expect(fake.calls.filter((call) => call === "listActive")).toHaveLength(1)
+  })
+
+  it("forgets an error that was showing when the workspace stops, so that the reason stands alone", async () => {
+    const { fake, store } = await opened()
+    fake.failNext("refresh", { code: "PERMISSION_DENIED", message: "Not allowed." })
+    await store.getState().refresh()
+    expect(store.getState().error?.message).toBe("Not allowed.")
+    store.getState().stopped("Another napkid instance took over this workspace. It has been closed here.")
+    expect(store.getState()).toMatchObject({ error: null, workspace: null, issues: [] })
+    expect(store.getState().notice).toContain("took over")
+  })
+
   it("tries again to finish a change that waits, says why a try failed, and shows what it wrote when it is through", async () => {
     const { fake, store } = await opened()
     // As the app does: what the main process says about the workspace goes to the store.

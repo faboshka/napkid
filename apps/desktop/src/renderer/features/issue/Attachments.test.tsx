@@ -253,11 +253,11 @@ describe("attachments in the preview (spec 8.6, 14.4)", () => {
         1: [
           "![gone](attachments/000001/gone.png)",
           "![other](attachments/000002/shot.png)",
-          "![drawing](attachments/000001/drawing.svg)",
+          "![page](attachments/000001/page.html)",
           "![up](attachments/000001/../000002/shot.png)",
         ].join("\n\n"),
       },
-      attachments: { 1: ["drawing.svg", "shot.png"], 2: ["shot.png"] },
+      attachments: { 1: ["page.html", "shot.png"], 2: ["shot.png"] },
     })
     await openPanel(user)
 
@@ -267,7 +267,22 @@ describe("attachments in the preview (spec 8.6, 14.4)", () => {
     expect(within(description()).queryByRole("img")).not.toBeInTheDocument()
     expect(panel().querySelector("img")).toBeNull()
     expect(description()).toHaveTextContent("Image: other (attachments/000002/shot.png)")
-    expect(description()).toHaveTextContent("Image: drawing (attachments/000001/drawing.svg)")
+    expect(description()).toHaveTextContent("Image: page (attachments/000001/page.html)")
     expect(description()).toHaveTextContent("Image: up (attachments/000001/../000002/shot.png)")
+  })
+
+  it("INV-11 shows an SVG attachment as an image element with the address of the attachment, and in no other way", async () => {
+    const { user } = renderApp({
+      ...WORKSPACE,
+      descriptions: { 1: "![Drawing](attachments/000001/drawing.svg)" },
+      attachments: { 1: ["drawing.svg"] },
+    })
+    await openPanel(user)
+
+    const image = await within(description()).findByRole("img", { name: "Drawing" })
+    expect(image.tagName).toBe("IMG")
+    expect(image.getAttribute("src")).toMatch(/^napkid:\/\/attachments\/[^/]+\/1\/drawing\.svg$/)
+    // Nothing that would make a document of the file, and nothing of the file in the page itself.
+    expect(panel().querySelectorAll("object, embed, iframe, svg:not(.lucide)")).toHaveLength(0)
   })
 })

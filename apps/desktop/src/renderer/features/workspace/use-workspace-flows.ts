@@ -1,4 +1,11 @@
-import type { FolderChoice, IpcError, OpenWorkspaceRequest } from "@napkid/contracts"
+import {
+  type FolderChoice,
+  type InterruptedChange,
+  InterruptedChangeSchema,
+  type IpcError,
+  type OpenWorkspaceRequest,
+  SET_ASIDE_PATH,
+} from "@napkid/contracts"
 import { useCallback, useState } from "react"
 import { useWorkspace } from "@/app/stores"
 
@@ -10,15 +17,18 @@ export type OpenTrouble =
       readonly token: string
       readonly message: string
     }
-  | { readonly kind: "recovery"; readonly request: OpenWorkspaceRequest; readonly id: string; readonly message: string }
+  | { readonly kind: "recovery"; readonly request: OpenWorkspaceRequest; readonly change: InterruptedChange }
 
 function troubleOf(request: OpenWorkspaceRequest, error: IpcError): OpenTrouble | null {
   const details = typeof error.details === "object" && error.details !== null ? error.details : {}
   if (error.code === "WORKSPACE_LOCKED" && "takeoverToken" in details && typeof details.takeoverToken === "string") {
     return { kind: "takeover", request, token: details.takeoverToken, message: error.message }
   }
-  if (error.code === "WORKSPACE_RECOVERY_REQUIRED" && "id" in details && typeof details.id === "string") {
-    return { kind: "recovery", request, id: details.id, message: error.message }
+  if (error.code === "WORKSPACE_RECOVERY_REQUIRED") {
+    const change = InterruptedChangeSchema.safeParse(error.details)
+    if (change.success) {
+      return { kind: "recovery", request, change: change.data }
+    }
   }
   return null
 }
@@ -33,6 +43,7 @@ function troubleOf(request: OpenWorkspaceRequest, error: IpcError): OpenTrouble 
 export function useWorkspaceFlows(mayLeave: () => Promise<boolean>) {
   const chooseFolder = useWorkspace((state) => state.chooseFolder)
   const openWorkspace = useWorkspace((state) => state.openWorkspace)
+  const announce = useWorkspace((state) => state.announce)
   const [creating, setCreating] = useState<FolderChoice | null>(null)
   const [trouble, setTrouble] = useState<OpenTrouble | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
@@ -46,13 +57,19 @@ export function useWorkspaceFlows(mayLeave: () => Promise<boolean>) {
       const result = await openWorkspace(request)
       if (result.ok) {
         setTrouble(null)
+        if (request.setAside !== undefined) {
+          // The workspace opened without the change. Where its content went is said once more (spec 10.5).
+          announce(
+            `The interrupted change was set aside. What it was going to write is in ${SET_ASIDE_PATH}/${request.setAside}.`,
+          )
+        }
         return
       }
       const found = troubleOf(request, result.error)
       setTrouble(found)
       setFailure(found === null ? result.error.message : null)
     },
-    [openWorkspace, mayLeave],
+    [openWorkspace, mayLeave, announce],
   )
 
   const startOpen = useCallback(async () => {

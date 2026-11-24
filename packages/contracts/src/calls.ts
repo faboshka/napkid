@@ -118,6 +118,17 @@ export type CreateWorkspaceRequest = z.infer<typeof CreateWorkspaceRequestSchema
 export const ChooseStatusRequestSchema = z.strictObject({ id: IssueIdSchema, status: z.string() })
 export type ChooseStatusRequest = z.infer<typeof ChooseStatusRequestSchema>
 
+/** A file that is listed as a Problem, by its path as the list gives it (spec 11.6). */
+export const ProblemFileRequestSchema = z.strictObject({ path: z.string().min(1).max(1024) })
+export type ProblemFileRequest = z.infer<typeof ProblemFileRequestSchema>
+
+/**
+ * What became of the wish to open the file of a Problem in the program the system has for it:
+ * the system took the file, or it did not, and the message says why in words that can be shown.
+ */
+export const OpenProblemResultSchema = z.strictObject({ opened: z.boolean(), message: z.string() })
+export type OpenProblemResult = z.infer<typeof OpenProblemResultSchema>
+
 export const ApplyChangeRequestSchema = z.strictObject({ id: IssueIdSchema, change: IssueChangeSchema })
 export type ApplyChangeRequest = z.input<typeof ApplyChangeRequestSchema>
 
@@ -164,6 +175,14 @@ export const workspaceCalls = {
   },
   /** Tries again to finish the change that waits for a file (spec 10.4). Answers at once when none waits. */
   retryPending: { channel: IPC_CHANNELS.workspaceRetryPending, request: z.undefined(), response: Nothing },
+  /** Hands the file of a Problem to the program the system has for it. The path stays in the main process. */
+  openProblem: {
+    channel: IPC_CHANNELS.workspaceOpenProblem,
+    request: ProblemFileRequestSchema,
+    response: OpenProblemResultSchema,
+  },
+  /** Shows the file of a Problem in the system's file manager. */
+  revealProblem: { channel: IPC_CHANNELS.workspaceRevealProblem, request: ProblemFileRequestSchema, response: Nothing },
   /** Saves a configuration. The new state of the workspace follows as an event. */
   updateConfig: {
     channel: IPC_CHANNELS.workspaceUpdateConfig,
@@ -343,7 +362,7 @@ export type IssuesChangedEvent = z.infer<typeof IssuesChangedEventSchema>
 
 /** The open workspace stopped accepting changes and was closed (spec 10.4, 10.8). */
 export const WorkspaceStoppedEventSchema = z.strictObject({
-  code: z.enum(["WORKSPACE_LOCK_LOST", "WORKSPACE_RECOVERY_REQUIRED"]),
+  code: z.enum(["WORKSPACE_LOCK_LOST", "WORKSPACE_RECOVERY_REQUIRED", "WORKSPACE_NOT_FOUND"]),
   message: z.string(),
 })
 export type WorkspaceStoppedEvent = z.infer<typeof WorkspaceStoppedEventSchema>

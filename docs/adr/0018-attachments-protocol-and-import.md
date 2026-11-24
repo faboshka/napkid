@@ -1,6 +1,6 @@
 # 0018. Attachments: served by the app's protocol, imported by the main process (P8)
 
-Status: Accepted
+Status: Accepted. Its point that an SVG is not shown is superseded by [0025](0025-svg-attachments-are-shown-as-images.md)
 
 Date: 2026-11-20
 

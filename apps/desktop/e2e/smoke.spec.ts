@@ -80,8 +80,10 @@ test("INV-11: the page has no Node.js access and sees only the intended API", as
         "onProblemsChanged",
         "onStopped",
         "open",
+        "openProblem",
         "refresh",
         "retryPending",
+        "revealProblem",
         "updateConfig",
       ],
       issues: ["applyChange", "copyPath", "create", "get", "listActive", "move", "onChanged", "reveal"],
@@ -213,13 +215,127 @@ test("INV-11: nothing leaves the machine", async ({ launch }) => {
   expect(shownUrl).toBe(`${APP_ORIGIN}index.html`)
 })
 
+test("INV-11: the page can load no script, style, or frame from elsewhere, evaluate no text as code, and open no socket", async ({
+  launch,
+}) => {
+  const app = await launch()
+  const { page } = app
+  await expect(page.getByRole("heading", { name: "napkid" })).toBeVisible()
+
+  const attempts = await page.evaluate(async () => {
+    const blocked: string[] = []
+    document.addEventListener("securitypolicyviolation", (event) => blocked.push(event.effectiveDirective))
+    const ended = (element: HTMLElement) =>
+      new Promise<string>((resolve) => {
+        element.addEventListener("load", () => resolve("loaded"))
+        element.addEventListener("error", () => resolve("failed"))
+        document.head.append(element)
+      })
+
+    const script = document.createElement("script")
+    script.src = "https://napkid.invalid/code.js"
+    const sheet = document.createElement("link")
+    sheet.rel = "stylesheet"
+    sheet.href = "https://napkid.invalid/look.css"
+    const loaded = { script: await ended(script), sheet: await ended(sheet) }
+
+    // Script that is written into the page does not run either, and text is not turned into code.
+    const inline = document.createElement("script")
+    inline.textContent = "window.napkidRan = true"
+    document.head.append(inline)
+    let evaluated: string
+    try {
+      evaluated = String(new Function("return 'ran'")())
+    } catch (error) {
+      evaluated = error instanceof Error ? error.name : "refused"
+    }
+
+    const frame = document.createElement("iframe")
+    frame.src = "https://napkid.invalid/page.html"
+    document.body.append(frame)
+    const socket = await new Promise<string>((resolve) => {
+      try {
+        const opened = new WebSocket("wss://napkid.invalid/socket")
+        opened.addEventListener("open", () => resolve("opened"))
+        opened.addEventListener("error", () => resolve("failed"))
+      } catch {
+        resolve("refused")
+      }
+    })
+    // The policy reports a frame it stopped a moment after it was added.
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    return { ...loaded, evaluated, ran: "napkidRan" in window, socket, blocked: [...new Set(blocked)].sort() }
+  })
+  expect(attempts).toEqual({
+    script: "failed",
+    sheet: "failed",
+    evaluated: "EvalError",
+    ran: false,
+    socket: expect.stringMatching(/^(failed|refused)$/),
+    blocked: ["connect-src", "frame-src", "script-src", "script-src-elem", "style-src-elem"],
+  })
+  // No page came into being for the frame, and no second window.
+  expect(await app.electron.evaluate(({ webContents }) => webContents.getAllWebContents().length)).toBe(1)
+})
+
+test("INV-11: the page is refused every permission, cannot embed another page, and has no developer tools", async ({
+  launch,
+}) => {
+  const app = await launch()
+  const { page } = app
+  await expect(page.getByRole("heading", { name: "napkid" })).toBeVisible()
+
+  const permissions = await page.evaluate(async () => {
+    const names = ["geolocation", "notifications", "camera", "microphone", "clipboard-read"]
+    const states: Record<string, string> = {}
+    for (const name of names) {
+      // Some of these names are newer than the type that lists them.
+      states[name] = (await navigator.permissions.query({ name: name as PermissionName })).state
+    }
+    return { states, notification: await Notification.requestPermission() }
+  })
+  expect(permissions).toEqual({
+    states: {
+      geolocation: "denied",
+      notifications: "denied",
+      camera: "denied",
+      microphone: "denied",
+      "clipboard-read": "denied",
+    },
+    notification: "denied",
+  })
+
+  // The tag for an embedded page is switched off: what the page makes of it is an element like any unknown one.
+  const embedded = await page.evaluate(async () => {
+    const view = document.createElement("webview")
+    view.setAttribute("src", "https://napkid.invalid/")
+    document.body.append(view)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    return "getWebContentsId" in view
+  })
+  expect(embedded).toBe(false)
+  expect(await app.electron.evaluate(({ webContents }) => webContents.getAllWebContents().length)).toBe(1)
+
+  // A release build has no developer tools to open, whoever asks.
+  const tools = await app.electron.evaluate(async ({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0]?.webContents
+    contents?.openDevTools()
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    return contents?.isDevToolsOpened()
+  })
+  expect(tools).toBe(false)
+})
+
 test("scenario S: the theme is stored, is in place when the app starts, and follows the system live", async ({
   launch,
   userDataDirectory,
 }) => {
+  // The file holds more than the theme, such as where the window was. Here it is asked for the theme.
   const storedTheme = async () => {
     const stored: unknown = JSON.parse(await readFile(join(userDataDirectory, "preferences.json"), "utf8"))
-    return stored
+    return typeof stored === "object" && stored !== null && "format" in stored && "theme" in stored
+      ? { format: stored.format, theme: stored.theme }
+      : stored
   }
 
   const first = await launch()

@@ -237,7 +237,10 @@ describe("listing and deleting attachments (spec 8.6)", () => {
     const photo = expectOk(await session.readAttachment(1, "photo.JPG"))
     expect(text(photo.data)).toBe("jpeg")
     expect(photo.contentType).toBe("image/jpeg")
-    for (const name of ["page.html", "drawing.svg", "missing.png", "../000001.md", "../../.napkid/config.yaml"]) {
+    const drawing = expectOk(await session.readAttachment(1, "drawing.svg"))
+    expect(text(drawing.data)).toBe("<svg>")
+    expect(drawing.contentType).toBe("image/svg+xml")
+    for (const name of ["page.html", "missing.png", "../000001.md", "../../.napkid/config.yaml"]) {
       expectError(await session.readAttachment(1, name), "VALIDATION_ERROR")
     }
   })

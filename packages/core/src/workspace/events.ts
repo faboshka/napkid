@@ -19,4 +19,7 @@ export type WorkspaceEvent =
    */
   | { readonly type: "pending-changed" }
   /** The session stopped writing for good; the workspace has to be opened again. */
-  | { readonly type: "closed"; readonly code: "WORKSPACE_LOCK_LOST" | "WORKSPACE_RECOVERY_REQUIRED" }
+  | {
+      readonly type: "closed"
+      readonly code: "WORKSPACE_LOCK_LOST" | "WORKSPACE_RECOVERY_REQUIRED" | "WORKSPACE_NOT_FOUND"
+    }

@@ -11,6 +11,7 @@ import { createWorkspaceStore } from "@/stores/workspace-store"
 import { AppShell } from "./AppShell"
 import { AppStoreProvider } from "./AppStoreContext"
 import { createNavigation } from "./navigation"
+import { rememberPanelWidth } from "./panel-width"
 import { type Stores, StoresProvider } from "./stores"
 
 function createStores(api: NapkidApi): Stores {
@@ -63,6 +64,7 @@ export function App({ api }: { api: NapkidApi }) {
     let archiveTimer: ReturnType<typeof setInterval> | undefined
     const archiveCompleted = () => void lifecycle.getState().archiveCompleted(issuesBeingEdited(issues.getState()))
     const unsubscribe = [
+      rememberPanelWidth(api, ui),
       api.app.onThemeChanged((event) => store.getState().themeChanged(event.theme)),
       api.app.onCloseRequested(() => {
         // Whatever goes wrong while asking, the window stays open rather than close over unsaved text.

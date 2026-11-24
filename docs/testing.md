@@ -15,6 +15,7 @@ exist and how they are written.
 | Tooling and architecture | `scripts/*.test.ts` | `pnpm test`, `pnpm check:deps` |
 | End-to-end | `apps/desktop/e2e/*.spec.ts` | `pnpm test:e2e` |
 | Packaged smoke | `scripts/smoke-packaged.ts` | `pnpm package`, then `pnpm smoke:packaged` |
+| Performance smoke | `apps/desktop/perf/*.perf.ts` | `pnpm perf` |
 
 One test or one file: `pnpm exec vitest run <path> -t "<part of the title>"`. For end-to-end tests,
 build first, then `pnpm --filter @napkid/desktop exec playwright test -g "<part of the title>"`.
@@ -136,6 +137,38 @@ counted IDs, a set of "running" process IDs, and repeating timers that fire when
 `tick()`. A killed app is a session that is never closed, followed by an environment with another
 process ID.
 
+### The portable workspace (scenario L)
+
+`integration/portable.test.ts` makes one workspace with one of everything in it, with a fixed clock
+and fixed IDs, on the real file system. It has to come out as the same bytes on every system, so
+the list of its files with their hashes is kept in `fixtures/portable-workspace.json`, and each
+system of CI compares what it made with that list. The same test then copies the workspace and
+opens and uses the copy as another machine. A workspace that one system makes is therefore one
+that the others open.
+
+The list also changes whenever the app writes a file differently, which makes the test a guard
+against a change of the format that nobody meant. After a change that was meant, write the list
+anew and commit it with the change:
+
+```sh
+NAPKID_PORTABLE_WRITE=1 pnpm exec vitest run packages/core/src/integration/portable.test.ts
+```
+
+On Windows set the variable first (`$env:NAPKID_PORTABLE_WRITE = "1"` in PowerShell). The manual
+half of the scenario, a folder that is really carried from one system to another, is the owner's,
+once for each release ([progress.md](progress.md)).
+
+### A workspace folder that goes away
+
+The tests that take the folder of an open workspace away, one of the core on a real directory and
+one end to end, do not rename it. The workspace is opened through a link in the path above it (a
+junction on Windows, which needs no privilege), and the link is removed: the path then leads
+nowhere, as after a rename or with a drive that was pulled out, and what the link led to is still
+there to compare. Windows renames no folder while a program holds something inside it open, and
+the app watches `.napkid`, so a test that renamed the folder was expected to fail there. That
+expectation, and that a junction can be removed under an open workspace, are not confirmed: neither
+was run on Windows.
+
 ### What runs only on one system
 
 Two tests in `integration/real-directory.test.ts` hold a file open from a second process to check
@@ -237,13 +270,72 @@ Things to know when writing one:
   sent before that timer has run is lost. After the pick-up the test waits for one timer of the
   page's own, which runs after the library's.
 
+## Security and offline tests
+
+What [spec 18.6](spec.md#186-security-tests) asks for, and where it is tested:
+
+| Point | Tests |
+|---|---|
+| The renderer cannot reach Node.js or Electron internals | `e2e/smoke.spec.ts`: the page has no Node.js globals and sees exactly the groups and calls of the preload API. The packaged smoke test asks the same of the built app. |
+| IPC rejects invalid input and requests that do not come from the app frame | `main/ipc/ipc-handler.test.ts` (sender and frame, before the request is looked at; every call against its schema), `contracts/src/*.test.ts` (the schemas), `e2e/smoke.spec.ts` (through the real preload script). |
+| Traversal paths and symbolic links are rejected | `core/src/persistence/node-file-system.test.ts` and `integration/real-directory.test.ts` (paths that leave the root, links at managed paths, junctions on Windows), `core/src/workspace/session-attachments.test.ts` and `session-lifecycle.test.ts`, `main/attachment-protocol.test.ts`, `main/workspace-controller.test.ts` (a Problem that is a link is never handed to another program). |
+| Remote images, scripts, styles, and connections are blocked; raw HTML does not execute | `main/security/content-security-policy.test.ts`, `main/security/request-filter.test.ts`, `renderer/features/issue/MarkdownPreview.test.tsx` (raw HTML as text, no image element for a remote address), and in the built app `e2e/smoke.spec.ts`: a script, a style, a frame, a socket, a fetch, and text evaluated as code are each tried from the page and refused, as are every permission, embedded pages, and developer tools. `e2e/attachments.spec.ts` shows an SVG that carries script in every place it can ([ADR 0025](adr/0025-svg-attachments-are-shown-as-images.md)). |
+| External links require confirmation and only `https` opens | `main/external-links.test.ts`, `e2e/issue.spec.ts`, and for the releases page `main/menu.test.ts` with `e2e/shell.spec.ts`. |
+| The request log of an end-to-end session holds no request to a non-local destination | Every end-to-end test: see below. |
+
+The last point is checked for every test and not by one. The fixture of `e2e/app.ts` records, in the
+main process, each request that the app's own filter let through, from the moment the app is up
+until the test ends. A test that passed fails afterwards when one of them went anywhere but to the
+app itself, with a message that starts with `INV-11` and lists the addresses. The recording sits
+behind the filter on purpose: a request that the filter stopped never left, and the tests of the
+filter say what it stops. One test of `e2e/smoke.spec.ts` tries the usual ways out by hand and
+looks at the same record.
+
+## Performance smoke test
+
+`pnpm perf` builds the app and runs `apps/desktop/perf/reference.perf.ts` with a Playwright
+configuration of its own (`playwright.perf.config.ts`). It writes the two workspaces of
+[spec section 15](spec.md#15-performance) the way another program would, 200 issues and 2,000 with
+10,000 archived at about 4 KB each, opens them in the built app, and reports: the time from opening
+to the board, the time until a field edit and a card move are on disk, the time from a key to its
+paint while typing, and, without a target, quick find over the whole board and how long the Archive
+tab and the Settings tab take with the large archive.
+
+- It measures and reports. It fails when the app does not work, never because a number is high.
+- The report goes to the output and, as Markdown, into `apps/desktop/test-results/perf-report.md`,
+  or into the file that `NAPKID_PERF_REPORT` names. The `perf` workflow puts it into the summary of
+  its run. It names the machine: numbers of different machines are not compared.
+- The numbers of a run are in the findings note of the phase that took them. The targets are
+  changed by an ADR and not here.
+- Generating 12,000 files takes most of the run. Nothing of it is part of `pnpm check` or
+  `pnpm test:e2e`.
+
 ## Packaged smoke test
 
 A release build forbids the inspector, so Playwright cannot drive it. Instead the app has a self-check
 mode: started with `--smoke-test=<file>` it loads its window, asks the page what it can see and reach,
-writes the answer to the file, and exits. `scripts/smoke-packaged.ts` starts the unpacked build for
-the current machine this way and judges the answer (`scripts/smoke-result.ts`, which has its own
-tests). The reasons are in [ADR 0002](adr/0002-packaging-and-bundling.md).
+has the page do a piece of real work, writes the answer to the file, and quits.
+`scripts/smoke-packaged.ts` starts the unpacked build for the current machine this way and judges
+the answer (`scripts/smoke-result.ts`, which has its own tests). The reasons are in
+[ADR 0002](adr/0002-packaging-and-bundling.md).
+
+What it covers ([spec 18.2](spec.md#182-levels)):
+
+- The build starts from its archive, and the page has no Node.js globals and exactly the preload
+  API.
+- Through its own page the build makes a workspace in a folder the script names
+  (`--smoke-workspace=<folder>`, honored only together with `--smoke-test`), creates an issue,
+  shows its card, and closes the workspace. The script then reads the folder: the issue file with
+  its title, the configuration, and no lock left behind.
+- It quits by itself, the ordinary way.
+- The fuses are read out of the built binary (`scripts/fuses.ts`) and compared with what a release
+  must have.
+- The build is started with the three things those fuses switch off, set in earnest: an inspector
+  argument, `ELECTRON_RUN_AS_NODE`, and a `NODE_OPTIONS` that would load a script which leaves a
+  file. The app has to start as the app, and the file must not appear. This is a second look and
+  not the proof: a packaged runtime refuses to load a script from `NODE_OPTIONS` whatever that fuse
+  says, so it is the reading of the fuses that catches a fuse left on.
+- The third-party notices and the license of napkid are in the resources of the build.
 
 ## Coverage
 

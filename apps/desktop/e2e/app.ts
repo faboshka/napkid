@@ -64,6 +64,37 @@ async function endTree(main: ChildProcess): Promise<void> {
   await gone
 }
 
+/** An address that needs no network: the app's own scheme, or content that the page already holds. */
+const LOCAL_ADDRESS = /^(?:napkid|blob|data|about):/
+
+/**
+ * Makes the app keep a list of the requests that its session sends on, for the rest of its run. A
+ * request that the app's own filter cancels is not sent on and so is not listed, and one that the
+ * content policy of the page stops never gets that far (spec 18.6).
+ */
+async function recordRequests(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ session }) => {
+    const sent: string[] = []
+    Object.assign(globalThis, { napkidSentRequests: sent })
+    session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
+      sent.push(details.url)
+      callback({})
+    })
+  })
+}
+
+/** The requests that left for somewhere else, or `null` when the app is not there to be asked any more. */
+async function outboundRequests(app: ElectronApplication): Promise<string[] | null> {
+  try {
+    const sent = await app.evaluate(
+      () => (globalThis as unknown as { napkidSentRequests?: string[] }).napkidSentRequests ?? [],
+    )
+    return sent.filter((url) => !LOCAL_ADDRESS.test(url))
+  } catch {
+    return null
+  }
+}
+
 /**
  * Waits until the app has put something on the page.
  *
@@ -94,6 +125,7 @@ export const test = base.extend<Fixtures>({
         colorScheme: null,
       })
       started.push({ app, main: app.process() })
+      await recordRequests(app)
       const page = await app.firstWindow()
       if (options.waitForContent !== false) {
         await contentShown(page)
@@ -114,7 +146,10 @@ export const test = base.extend<Fixtures>({
       return running
     })
     let leftOpen = false
+    const outbound: string[] = []
     for (const { app, main } of started) {
+      // INV-11, for every test and not for one: whatever the test did, nothing went anywhere else.
+      outbound.push(...((await outboundRequests(app)) ?? []))
       // An app with unsaved text asks before it closes, and a test may end right there. It gets a
       // moment to close on request, and is ended if it does not. Only the end of the process counts:
       // a close that fails says nothing about it.
@@ -131,6 +166,9 @@ export const test = base.extend<Fixtures>({
         await endTree(main)
         leftOpen = true
       }
+    }
+    if (outbound.length > 0 && testInfo.status === testInfo.expectedStatus) {
+      throw new Error(`INV-11: the app sent requests to somewhere else during this test: ${outbound.join(", ")}`)
     }
     // A test that failed keeps its own reason. One that passed has left the app in a state it did not
     // mean to, and waiting ten seconds in silence would hide that.

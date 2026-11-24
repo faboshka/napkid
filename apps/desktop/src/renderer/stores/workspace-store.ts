@@ -7,6 +7,7 @@ import type {
   IssueSummary,
   MoveTarget,
   NapkidApi,
+  OpenProblemResult,
   OpenWorkspaceRequest,
   RecentWorkspace,
   WorkspaceInfo,
@@ -43,6 +44,8 @@ export interface WorkspaceStoreState {
   readonly load: () => Promise<void>
   readonly stateChanged: (state: WorkspaceState) => Promise<void>
   readonly stopped: (message: string) => void
+  /** Says something that the user should read once, above whatever the window shows. */
+  readonly announce: (message: string) => void
   readonly chooseFolder: () => Promise<FolderChoice | null>
   readonly createWorkspace: (token: string, name: string) => Promise<IpcResult<WorkspaceState>>
   readonly openWorkspace: (request: OpenWorkspaceRequest) => Promise<IpcResult<WorkspaceState>>
@@ -60,6 +63,10 @@ export interface WorkspaceStoreState {
     order: Readonly<Record<string, readonly number[]>>,
   ) => Promise<void>
   readonly chooseStatus: (id: number, status: string) => Promise<IpcResult<IssueDetail>>
+  /** Hands the file of a Problem to the program the system has for it. The answer says whether it was taken. */
+  readonly openProblem: (path: string) => Promise<IpcResult<OpenProblemResult>>
+  /** Shows the file of a Problem in the system's file manager. */
+  readonly revealProblem: (path: string) => Promise<IpcResult<null>>
   readonly dismissError: () => void
   readonly dismissNotice: () => void
 }
@@ -114,6 +121,12 @@ export function createWorkspaceStore(api: NapkidApi): WorkspaceStore {
       },
 
       stopped(message) {
+        // The workspace is closed from this moment on, and the notice says why. Calls that were on
+        // their way come back with failures of their own, which would only repeat it.
+        set({ notice: message, error: null, workspace: null, issues: [], problems: [], pendingOrder: null })
+      },
+
+      announce(message) {
         set({ notice: message })
       },
 
@@ -163,6 +176,10 @@ export function createWorkspaceStore(api: NapkidApi): WorkspaceStore {
 
       async refresh() {
         const result = await settle(api.workspace.refresh())
+        // A look that found the workspace gone has closed it, and the notice has said so.
+        if (get().workspace === null) {
+          return
+        }
         set({ error: result.ok ? null : result.error })
         await Promise.all([get().reloadIssues(), get().reloadProblems()])
       },
@@ -203,6 +220,9 @@ export function createWorkspaceStore(api: NapkidApi): WorkspaceStore {
         }
         return result
       },
+
+      openProblem: (path) => settle(api.workspace.openProblem({ path })),
+      revealProblem: (path) => settle(api.workspace.revealProblem({ path })),
 
       dismissError: () => set({ error: null }),
       dismissNotice: () => set({ notice: null }),

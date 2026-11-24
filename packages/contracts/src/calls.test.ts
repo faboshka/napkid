@@ -50,6 +50,27 @@ describe("workspace and issue calls", () => {
     )
     expect(workspaceCalls.retryPending.request.safeParse(undefined).success).toBe(true)
     expect(workspaceCalls.retryPending.channel).toBe("workspace:retryPending")
+    // The file of a Problem is named by its path in the workspace, and nothing else goes with it.
+    for (const call of [workspaceCalls.openProblem, workspaceCalls.revealProblem]) {
+      expect(call.request.parse({ path: "000007.md" })).toEqual({ path: "000007.md" })
+      expect(call.request.safeParse({ path: "" }).success).toBe(false)
+      expect(call.request.safeParse({ path: "a".repeat(1025) }).success).toBe(false)
+      expect(call.request.safeParse({ path: "000007.md", absolute: "/home/someone/000007.md" }).success).toBe(false)
+      expect(call.request.safeParse(undefined).success).toBe(false)
+    }
+    // A workspace stops for one of three reasons, each with words of its own.
+    for (const code of ["WORKSPACE_LOCK_LOST", "WORKSPACE_RECOVERY_REQUIRED", "WORKSPACE_NOT_FOUND"]) {
+      expect(WorkspaceStoppedEventSchema.safeParse({ code, message: "Why." }).success, code).toBe(true)
+    }
+    expect(WorkspaceStoppedEventSchema.safeParse({ code: "INTERNAL_ERROR", message: "Why." }).success).toBe(false)
+    expect(workspaceCalls.openProblem.channel).toBe("workspace:openProblem")
+    expect(workspaceCalls.revealProblem.channel).toBe("workspace:revealProblem")
+    expect(workspaceCalls.openProblem.response.parse({ opened: false, message: "No program." })).toEqual({
+      opened: false,
+      message: "No program.",
+    })
+    expect(workspaceCalls.openProblem.response.safeParse({ opened: true }).success).toBe(false)
+    expect(workspaceCalls.revealProblem.response.safeParse({ path: "/home/someone/000007.md" }).success).toBe(false)
     expect(WorkspaceStateSchema.parse({ workspace: null, recent: [] })).toEqual({ workspace: null, recent: [] })
     expect(RecentWorkspaceSchema.safeParse({ ...recent, path: "/home/someone/alpha" }).success).toBe(false)
     expect(WorkspaceStateSchema.safeParse({ ...state, root: "/home/someone/alpha" }).success).toBe(false)

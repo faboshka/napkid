@@ -21,6 +21,10 @@ function passing() {
       ],
       nodeGlobals: [] as string[],
       heading: "napkid" as string | null,
+      use: { step: "done", id: 1, card: "Issue 1: Made by the packaged build", closed: true } as Record<
+        string,
+        unknown
+      >,
     },
     consoleErrors: [] as string[],
   }
@@ -75,8 +79,31 @@ describe("findSmokeProblems", () => {
     expect(findSmokeProblems(noisy, expected)).toHaveLength(1)
   })
 
+  it("rejects a build that could not make a workspace and an issue, and says at which step (spec 18.2)", () => {
+    const withUse = (use: Record<string, unknown>) => ({ ...passing(), probe: { ...passing().probe, use } })
+    expect(
+      findSmokeProblems(
+        withUse({ step: "create the workspace", answer: { ok: false, error: { code: "PERMISSION_DENIED" } } }),
+        expected,
+      ),
+    ).toEqual(['The app could not create the workspace: {"ok":false,"error":{"code":"PERMISSION_DENIED"}}.'])
+    // Made, and not as it should be: the wrong ID, no card on the board, a workspace that stayed open.
+    for (const use of [
+      { step: "done", id: 2, card: "Issue 2: Made by the packaged build", closed: true },
+      { step: "done", id: 1, card: null, closed: true },
+      { step: "done", id: 1, card: "Issue 1: Made by the packaged build", closed: false },
+    ]) {
+      const problems = findSmokeProblems(withUse(use), expected)
+      expect(problems).toHaveLength(1)
+      expect(problems[0]).toContain("Making a workspace and an issue gave")
+    }
+    // A build from before this check reports nothing about it, and does not pass for that.
+    const { use: _left, ...older } = passing().probe
+    expect(findSmokeProblems({ ...passing(), probe: older }, expected)).toHaveLength(1)
+  })
+
   it("reports every problem at once", () => {
     const broken = { completed: true, probe: {}, consoleErrors: ["x"] }
-    expect(findSmokeProblems(broken, expected)).toHaveLength(5)
+    expect(findSmokeProblems(broken, expected)).toHaveLength(6)
   })
 })

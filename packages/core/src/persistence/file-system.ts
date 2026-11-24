@@ -39,11 +39,15 @@ export interface FileSystem {
   remove(path: string): Promise<void>
   /**
    * Tells when something directly in a directory changed, until the returned function is called. `name`
-   * is the entry concerned, or `null` when the system did not say or the watching itself failed. These
-   * are hints: they can be missing, late, or repeated, and never replace a look at the directory
-   * (spec 11.2). The directory is not followed into: nothing below its entries is reported.
+   * is the entry concerned, or `null` when the system did not say. These are hints: they can be
+   * missing, late, or repeated, and never replace a look at the directory (spec 11.2). The directory
+   * is not followed into: nothing below its entries is reported.
+   *
+   * A watcher can end by itself: the directory went away, or the system took the watcher back. `onEnd`
+   * is then called, once, and nothing is told after it. Throws when the directory cannot be watched at
+   * all.
    */
-  watchDirectory?(path: string, listener: (name: string | null) => void): () => void
+  watchDirectory?(path: string, listener: (name: string | null) => void, onEnd: () => void): () => void
 }
 
 export type FileSystemFailure =

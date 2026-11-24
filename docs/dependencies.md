@@ -67,6 +67,19 @@ Not part of the packaged app. Tailwind CSS is the exception in spirit: its gener
 
 ## Third-party notices
 
-Release artifacts must carry the license notices of all bundled code (spec 16.3). The Electron
-runtime brings its own (`LICENSE.electron.txt`, `LICENSES.chromium.html`). Generating the notices for
-the bundled packages from the inventory above is part of the release work in Phase 7.
+Release artifacts carry the license notices of all bundled code (spec 16.3). The Electron runtime
+brings its own (`LICENSE.electron.txt`, `LICENSES.chromium.html`). For the packages that are bundled
+into the app, `pnpm notices` writes `apps/desktop/build/THIRD-PARTY-NOTICES.txt`, which is not
+committed: `pnpm package` makes it anew before every packaging, so it always says what that build
+holds. The file and the license of napkid itself (`LICENSE.napkid.txt`) are in the resources folder
+of every build, and the packaged smoke test fails without them.
+
+- The list of packages is the one `pnpm deps:licenses` prints: every production dependency, direct
+  and transitive. A package that is installed in two versions has an entry for each, which makes
+  215 entries for the 214 packages above.
+- An entry gives the name, the version, the license, and the text of the license file that the
+  package ships. For a package that ships none, the entry names the license and says so.
+- The script fails, and with it the packaging, when a package is under a license that spec section
+  17 does not accept and that has no note above. Such a package is named in `NOTED_LICENSES` of
+  `scripts/notices.ts` with the license its note is for, so a new kind of license is read by a
+  person before a build carries it.

@@ -3,6 +3,7 @@ import { useWorkspace } from "@/app/stores"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogActions } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { InterruptedChangeDialog } from "@/features/recovery/InterruptedChange"
 import type { WorkspaceFlows } from "./use-workspace-flows"
 
 function CreateWorkspaceDialog({ flows }: { flows: WorkspaceFlows }) {
@@ -90,22 +91,12 @@ function TroubleDialog({ flows }: { flows: WorkspaceFlows }) {
     )
   }
   return (
-    <Dialog title="An interrupted change could not be completed" onClose={flows.dismissTrouble}>
-      <p className="text-sm">{trouble.message}</p>
-      <p className="mt-2 text-sm text-muted-foreground">
-        Try again once the file is free. Or keep the files as they are now: what the change was going to write is then
-        set aside in the folder .napkid/recovery/set-aside of the workspace.
-      </p>
-      <DialogActions>
-        <Button variant="outline" onClick={flows.dismissTrouble}>
-          Cancel
-        </Button>
-        <Button variant="outline" onClick={() => void flows.open({ ...trouble.request, setAside: trouble.id })}>
-          Keep the files, set the change aside
-        </Button>
-        <Button onClick={() => void flows.open(trouble.request)}>Try again</Button>
-      </DialogActions>
-    </Dialog>
+    <InterruptedChangeDialog
+      change={trouble.change}
+      onCancel={flows.dismissTrouble}
+      onRetry={() => void flows.open(trouble.request)}
+      onSetAside={() => void flows.open({ ...trouble.request, setAside: trouble.change.id })}
+    />
   )
 }
 

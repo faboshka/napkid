@@ -19,6 +19,9 @@ export const API_GROUPS = [
   "recovery",
 ] as const
 
+/** The issue that the packaged build makes in its smoke test. */
+export const SMOKE_ISSUE_TITLE = "Made by the packaged build"
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
@@ -53,6 +56,15 @@ export function findSmokeProblems(result: unknown, expected: SmokeExpectation): 
   }
   if (probe.heading !== "napkid") {
     problems.push(`The page did not render its heading (found ${JSON.stringify(probe.heading)}).`)
+  }
+  const use = isRecord(probe.use) ? probe.use : {}
+  const expectedUse = { step: "done", id: 1, card: `Issue 1: ${SMOKE_ISSUE_TITLE}`, closed: true }
+  if (!same(use, expectedUse)) {
+    problems.push(
+      use.step === "done" || use.step === undefined
+        ? `Making a workspace and an issue gave ${JSON.stringify(probe.use)}, expected ${JSON.stringify(expectedUse)}.`
+        : `The app could not ${String(use.step)}: ${JSON.stringify(use.answer)}.`,
+    )
   }
   if (!same(result.consoleErrors, [])) {
     problems.push(`The page logged errors: ${JSON.stringify(result.consoleErrors)}.`)

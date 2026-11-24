@@ -1,5 +1,7 @@
+import { InterruptedChangeSchema } from "@napkid/contracts"
 import { describe, expect, it } from "vitest"
 import { createFaultFileSystem, SimulatedCrash } from "../persistence/fault-file-system"
+import { FileSystemError } from "../persistence/file-system"
 import { contentHash } from "../persistence/hash"
 import { createMemoryFileSystem } from "../persistence/memory-file-system"
 import { bytes } from "../test-support/bytes"
@@ -222,15 +224,15 @@ describe("opening a workspace (spec 5.8)", () => {
 
     const next = testEnvironment({ processId: 200, idSeed: 500 })
     const error = expectError(await openWorkspace(fs, next), "WORKSPACE_RECOVERY_REQUIRED")
-    const pending = error.details as {
-      id: string
-      operation: string
-      reason: string
-      path: string
-      paths: string[]
-      preservedIn: string
-    }
-    expect(pending).toMatchObject({ operation: "Change issue 1", reason: "unexpected-state", path: "000001.md" })
+    // The details are what the recovery screen shows: all of it, and nothing the window could not read.
+    const pending = InterruptedChangeSchema.parse(error.details)
+    expect(pending).toMatchObject({
+      operation: "Change issue 1",
+      reason: "unexpected-state",
+      path: "000001.md",
+      message: "It was changed by something else.",
+      preservedIn: `.napkid/recovery/transactions/${pending.id}`,
+    })
     expect(pending.paths).toEqual(
       [
         "000001.md",
@@ -250,6 +252,61 @@ describe("opening a workspace (spec 5.8)", () => {
     expect(aside.some((path) => path.endsWith("journal.json"))).toBe(true)
     expect(aside.some((path) => files[path]?.includes('title: "Renamed"'))).toBe(true)
     expect(next.logs.some((line) => line.includes("Set the interrupted operation"))).toBe(true)
+  })
+
+  it("INV-13 tells the recovery screen what it needs for a change that is blocked and for one whose record cannot be read", async () => {
+    const { fs, environment, session } = await newWorkspace({ files: { "000001.md": issueText(1) } })
+    const crashing = createFaultFileSystem(fs, {
+      intercept: (event) => {
+        if (event.operation === "rename" && event.to === "000001.md") {
+          throw new SimulatedCrash("killed")
+        }
+      },
+    })
+    await session.close()
+    const doomed = expectOk(await openWorkspace(crashing, environment))
+    expectError(await doomed.applyChange(1, { type: "set-title", value: "Renamed", seen: "Issue 1" }), "INTERNAL_ERROR")
+
+    // Another program holds the issue file: the change is whole and waits for the file.
+    const held = createFaultFileSystem(fs, {
+      intercept: (event) => {
+        if (event.operation === "rename" && event.to === "000001.md") {
+          throw new FileSystemError("busy", "000001.md")
+        }
+      },
+    })
+    const next = testEnvironment({ processId: 200, idSeed: 500 })
+    const blocked = InterruptedChangeSchema.parse(
+      expectError(await openWorkspace(held, next), "WORKSPACE_RECOVERY_REQUIRED").details,
+    )
+    expect(blocked).toMatchObject({ operation: "Change issue 1", reason: "blocked", path: "000001.md" })
+    expect(blocked.message).toContain("000001.md")
+    expect([...blocked.paths].sort()).toEqual([
+      ".napkid/history/000001/000001.json",
+      ".napkid/history/000001/000001.md",
+      ".napkid/history/000001/000002.json",
+      ".napkid/history/000001/000002.md",
+      "000001.md",
+    ])
+    expect(blocked.preservedIn).toBe(`.napkid/recovery/transactions/${blocked.id}`)
+
+    // Its record is damaged: nothing is known of it but where it is.
+    const journal = `.napkid/recovery/transactions/${blocked.id}.json`
+    await writeExternally(fs, journal, "{ not a record")
+    const unreadable = InterruptedChangeSchema.parse(
+      expectError(await openWorkspace(fs, next), "WORKSPACE_RECOVERY_REQUIRED").details,
+    )
+    expect(unreadable).toEqual({
+      id: blocked.id,
+      operation: "unknown",
+      reason: "unreadable-journal",
+      path: journal,
+      message: "The record of an interrupted operation cannot be read.",
+      paths: [],
+      preservedIn: blocked.preservedIn,
+    })
+    // Nothing was touched on the way: the file is what it was before the change.
+    expect(await readText(fs, "000001.md")).toBe(issueText(1))
   })
 
   it("removes staged files that a crash left behind", async () => {
