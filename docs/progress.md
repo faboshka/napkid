@@ -14,7 +14,7 @@ criteria are defined in [spec section 21](spec.md#21-development-phases).
 | 4 | Updates, attachments, history | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 5 | Archive and trash | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 6 | Configuration | Done. Merged; every job green on Windows, macOS, and Linux. |
-| 7 | Hardening and release | Built and verified on macOS, and merged by the owner on 2026-11-24 as pull request 9. What the jobs showed is not recorded here. The release itself is still to come, and the first build that was downloaded was refused by macOS until its mark of a download was taken off: see [Phase 7](#phase-7---hardening-and-release). |
+| 7 | Hardening and release | Built and merged. Every job of `ci` is green on Windows, macOS, and Linux, the packaging with its smoke test on all three included, as the owner confirmed on 2026-11-26. Not released yet, and not installed by hand on Windows or Linux: see [Phase 7](#phase-7---hardening-and-release). |
 
 ## Phase 0 - Foundation
 
@@ -593,12 +593,12 @@ Planned on 2026-11-24.
 
 | Criterion (spec section 21) | State |
 |---|---|
-| All scenarios A to S pass | On macOS: yes. Each has a test that names it, at the level the spec asks for. Windows and Linux: in CI, after the push |
-| Packaged builds pass smoke tests on three OS | Open: passes on macOS (Apple silicon), with a workspace and an issue made by the build and its fuses read from the binary. Windows and Linux: the `package` workflow, which has never been run |
-| No outbound requests | On macOS: yes. Each of the 59 end-to-end tests fails if its app sent a request to anywhere else, and none did; the points of spec 18.6 have their tests ([testing.md](testing.md#security-and-offline-tests)). Windows and Linux: in CI |
-| Manual installation from published artifacts works | Open: the owner's part, after the first draft release. Nothing has been published |
+| All scenarios A to S pass | Yes. Each has a test that names it, at the level the spec asks for, and the jobs are green on Windows, macOS, and Linux, as the owner confirmed on 2026-11-26 |
+| Packaged builds pass smoke tests on three OS | Yes, in CI: the `package` job builds on each system, the build makes a workspace and an issue and quits, its fuses are read from the binary, and on macOS the signature of every build is verified. Green on all three, as the owner confirmed on 2026-11-26 |
+| No outbound requests | Yes. Each of the 59 end-to-end tests fails if its app sent a request to anywhere else, and none did, on any of the three systems; the points of spec 18.6 have their tests ([testing.md](testing.md#security-and-offline-tests)) |
+| Manual installation from published artifacts works | Open: nothing has been published. From a build of CI for `main`, downloaded with a browser, the installation on macOS 27 with Apple silicon works as the user page describes it, as the owner found on 2026-11-26. Windows and Linux: not tried |
 | Documentation complete | Written: user documentation, the notes of the release, and the developer documents. The pages on installation and the notes are to be read again with the first draft release in hand |
-| Section 24 holds | Not yet: point 17 is open, and three points hold on one system of three ([below](#definition-of-done-spec-section-24)) |
+| Section 24 holds | By the tests, yes ([below](#definition-of-done-spec-section-24)). What is left is by hand: installing on Windows and Linux, a folder carried between two systems, and the release itself |
 
 ### Decided by the owner when the phase was planned, on 2026-11-24
 
@@ -615,7 +615,7 @@ Planned on 2026-11-24.
 
 | No. | Point | State |
 |---|---|---|
-| 1 | Portable local workspaces can be created, opened, switched, and copied between supported OS | Holds on macOS: created, opened, and switched end to end; copied in the test of scenario L, which makes the same bytes on every system and opens a copy as another machine. Open: that test on Windows and Linux in CI, and one folder carried by hand between two systems (the owner's, once for each release) |
+| 1 | Portable local workspaces can be created, opened, switched, and copied between supported OS | Holds: created, opened, and switched end to end; copied in the test of scenario L, which makes the same bytes on Windows, macOS, and Linux and opens a copy as another machine. Still the owner's, once for each release: one folder carried by hand between two systems |
 | 2 | Issues are readable Markdown files with YAML metadata, in the format of section 6 | Holds: the fixture corpus, W1 to W4, and [workspace-format.md](workspace-format.md) |
 | 3 | The board supports configured statuses, manual order, quick find, filters, and temporary sorting | Holds: `board.spec.ts`, the tests of the board model |
 | 4 | Issues are edited in the side panel and in tabs, with one shared draft per region | Holds: `issue.spec.ts`, the component tests of the issue view |
@@ -628,15 +628,17 @@ Planned on 2026-11-24.
 | 11 | Trash is separate, restore is validated, permanent deletion needs explicit intent, and nothing is deleted automatically | Holds: scenarios D and K, INV-9 by name |
 | 12 | Invalid files are reported as Problems; external changes and conflicts are handled without silent loss | Holds: INV-1, INV-3, and INV-13 by name, scenarios A, B, N, and R |
 | 13 | Interrupted operations are recovered or explicitly block editing | Holds: the crash-point enumeration (scenarios F and M), INV-5 end to end with the recovery screen |
-| 14 | The app works offline, starts no outbound request, and confines links, paths, and Markdown as specified | Holds on macOS: every end-to-end test fails if its app sent a request elsewhere; the six points of spec 18.6 are set against their tests in [testing.md](testing.md#security-and-offline-tests) |
+| 14 | The app works offline, starts no outbound request, and confines links, paths, and Markdown as specified | Holds on all three systems: every end-to-end test fails if its app sent a request elsewhere; the six points of spec 18.6 are set against their tests in [testing.md](testing.md#security-and-offline-tests) |
 | 15 | Light, Dark, and System themes work | Holds: scenario S |
-| 16 | Every invariant of section 3 has a named test; scenarios A to S pass; coverage gates hold | Holds on macOS: INV-1 to INV-13 and scenarios A to S are each in the title of a test, the scenarios at the level spec 18.5 names; the coverage floors pass |
-| 17 | Builds for Windows, macOS, and Linux pass packaged smoke tests; manual installation is documented | Open: passes on macOS (Apple silicon). Windows and Linux need the `package` job of `ci`, which has never run. Installation is documented in [user/installation.md](user/installation.md), and not yet tried with a downloaded build |
+| 16 | Every invariant of section 3 has a named test; scenarios A to S pass; coverage gates hold | Holds on all three systems: INV-1 to INV-13 and scenarios A to S are each in the title of a test, the scenarios at the level spec 18.5 names; the coverage floors pass |
+| 17 | Builds for Windows, macOS, and Linux pass packaged smoke tests; manual installation is documented | Holds: the packaged smoke test passes on all three systems in CI. Installation is documented in [user/installation.md](user/installation.md); it was tried on macOS with a build that was downloaded, and not yet on Windows or Linux |
 | 18 | README, docs, ADRs, and user documentation follow section 20 | Holds: the ASCII check passes over 62 files, the links of the user pages were checked, ADRs 0025 and 0026 record the decisions of the phase |
 | 19 | The codebase carries no unnecessary framework or dependency complexity | Holds: Phase 7 added no dependency; what is bundled is listed in [dependencies.md](dependencies.md) |
 
-So V1 is not complete yet by its own definition: point 17 is open, and points 1, 14, and 16 hold on
-one system out of three until CI has run.
+So V1 is complete by its own definition, as far as tests and CI can say. What is left is the
+owner's, by hand: installing on Windows and Linux from a build, a folder carried between two
+systems, and the release itself. The last criterion of the phase, installation from published
+artifacts, stays open until something is published.
 
 ### Decisions
 
@@ -759,8 +761,11 @@ Builds for `main` and for a tag are signed.
   an app that is whole and not notarized. No Open Anyway was offered under Privacy & Security.
   With the mark of the download taken off by the command, the app started and ran. The user page
   describes exactly that.
-- To confirm after the push: the `package` job on macOS is green with the new check, for a pull
-  request, and a build downloaded from that run with a browser behaves like the one tried here.
+- Confirmed by the owner on 2026-11-26, after the change was merged: builds of CI are signed now.
+  The build of the pull request has a whole signature. The build of `main`, downloaded with a
+  browser, is refused at its first start with the message that Apple could not verify it, offers
+  no Open Anyway on macOS 27, and runs once the mark of the download is taken off with the
+  command. The user page describes exactly that.
 
 ### What only the owner can do
 
@@ -869,13 +874,8 @@ For the owner, from the building of Phase 7:
    owner has read it.
 2. The notes of the first release, [releases/1.0.0.md](releases/1.0.0.md), and the user pages on
    installation are written before any build was published. Both are to be read again with the
-   first draft release in hand. No part of them has been tried with a whole build yet.
-3. Signing for macOS. Without a Developer ID certificate and notarization, macOS refuses the first
-   start of a downloaded build, and the user has to run a command in Terminal once for each
-   version; on macOS 27 the system offered no other way. The
-   certificate comes with the Apple Developer Program, for a yearly fee, and the release workflow
-   would need its secrets. It is among the candidates for a later version (spec section 23) and
-   in spec Appendix B. Left as it is unless the owner decides otherwise.
+   first draft release in hand. The part on macOS has been tried with a build that was downloaded;
+   the parts on Windows and Linux have not.
 
 The questions named Q10, Q15, and Q16 below are those of the
 [reference project review](notes/2026-11-12-reference-project-review.md#not-covered-by-the-spec-questions-for-the-owner).
@@ -947,6 +947,11 @@ Settled:
   - A board filter for a priority or a tag that is not offered any more is dropped.
 - A change that waits for a file is tried again from the window (spec 10.4). The owner asked for it
   before Phase 7, on 2026-11-21; see [Outside the phases](#outside-the-phases).
+
+- Decided by the owner on 2026-11-26:
+  - No signing certificate for macOS for now, perhaps later. Until then macOS refuses the first
+    start of a downloaded build, and the user runs one command in Terminal for each version
+    ([user/installation.md](user/installation.md#macos)).
 
 - Decided by the owner on 2026-11-24, after the report on Phase 7:
   - The version of V1 is 1.0.0. `apps/desktop/package.json` says so since that day.
