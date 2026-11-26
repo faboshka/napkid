@@ -42,9 +42,10 @@ The unpacked app keeps its preferences in your user profile, as the installed on
 1. Download the `.dmg` file for your processor. **About This Mac** in the Apple menu names it: a chip
    called Apple is Apple silicon.
 2. Open the file and drag napkid into the Applications folder.
-3. Start napkid. macOS refuses the first start: "Apple could not verify "napkid" is free of malware
-   that may harm your Mac or compromise your privacy." The app was downloaded, and Apple has not
-   checked it. Close that message without moving the app to the Trash.
+3. Start napkid. macOS refuses the first start. Its message is headed **"napkid" Not Opened** and
+   says: "Apple could not verify "napkid" is free of malware that may harm your Mac or compromise
+   your privacy." The app was downloaded, and Apple has not checked it. Choose **Done**, not
+   **Move to Trash**.
 4. Open Terminal and take the mark of the download off the app:
 
    ```sh

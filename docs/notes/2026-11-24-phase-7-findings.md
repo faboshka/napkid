@@ -233,10 +233,13 @@ mark of the download taken off (`xattr -dr com.apple.quarantine`), the app start
 user page therefore gives the command as the way, and names Open Anyway as something other
 versions of macOS may offer.
 
-Two limits of that trial. The disk image was marked by hand and not downloaded by a browser, and
-the system may treat a real download differently in what it offers afterwards. And it was the
-build of the development machine, not one of CI. Both are settled by downloading the build of a
-pull request once the workflow signs it.
+That trial had two limits: the disk image was marked by hand and not downloaded by a browser, and
+it was the build of the development machine. The owner settled both on 2026-11-26, with builds of
+CI that were downloaded with a browser, after the workflow had begun to sign every build. The
+build of the pull request has a whole signature, read on the owner's machine. The build of `main`
+behaved as the trial had: the message headed "napkid" Not Opened, with Done and Move to Trash and
+nothing else, no Open Anyway under Privacy & Security, and the app running once the mark of the
+download was taken off with the command. That is what the user page describes.
 
 ## Not verified
 
