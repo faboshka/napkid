@@ -2,17 +2,21 @@
 
 An offline, local-first Markdown Kanban desktop app: Electron, React, strict TypeScript, pnpm workspaces.
 Each issue is a Markdown file in a folder the user owns; never damaging or losing those files comes first.
+`apps/migrator` is a separate command-line program that turns a GitHub Project into a new workspace.
 
 ## Sources of truth
 
 - `docs/spec.md` is the specification. Its invariants (section 3) win over everything else.
+- `docs/github-migrator-spec.md` is the specification of `apps/migrator`. On the workspace format and
+  the invariants, `docs/spec.md` and the core win over it.
 - `docs/progress.md` says where the work stands: read it first, update it whenever you stop.
 - `docs/adr/` holds decisions; `docs/notes/` holds dated notes on problems and spike results.
 - `docs/workspace-format.md` is the reference for the on-disk format; keep it in step with the spec.
 - `packages/core/fixtures/` is test data whose exact bytes matter: never format or tidy it.
 - Never deviate from the spec silently. If it affects behavior or the on-disk format, stop and ask.
   Otherwise take the simplest option that keeps the invariants, record an ADR, and update the spec.
-- Spec 1.3 (non-goals) and section 23 (V2) are out of scope. Do not build toward them.
+- Spec 1.3 (non-goals) and section 23 (V2) are out of scope, as are sections 4.3 and 35 of the
+  migrator spec. Do not build toward them.
 
 ## Rules with no exceptions
 
@@ -24,14 +28,19 @@ Each issue is a Markdown file in a folder the user owns; never damaging or losin
 - The name-origin line in the README appears exactly once, in `README.md`, and nowhere else in the
   repository: not in docs, code, comments, tests, package metadata, CI files, this file, or suggested
   commit messages. Refer to it only as "the name-origin line in the README".
-- Offline: no network features of any kind. No secrets, tokens, or absolute machine paths in files.
+- Offline: the app, `packages/core`, and `packages/contracts` have no network features of any kind
+  and start no other program. `apps/migrator` is the only code that may, and only as its spec says:
+  reading from GitHub through `gh`, and downloading recognized attachments. No secrets, tokens, or
+  absolute machine paths in files.
+- GitHub: the migrator only reads. No code, test, or script writes to GitHub, and reads against a
+  real project are run by the owner.
 - Never weaken a check to get a green result: no skipped or deleted tests, no `any`, no lint
   suppression or type assertion without a written reason, no lowered thresholds, no loosened compiler
   options. If a check is wrong, say so and propose the fix.
 
 ## Ask before you
 
-Add a production dependency the spec does not name; change the on-disk format; do anything outside
+Add a production dependency that neither spec names; change the on-disk format; do anything outside
 the repository folder; relax any check.
 
 ## Commands
@@ -49,7 +58,8 @@ More in `docs/development.md`, `docs/testing.md`, and `docs/ci.md`.
 
 ## Working loop
 
-One phase of spec section 21 per stretch of work:
+One phase per stretch of work, of spec section 21 for napkid or of section 32 of the migrator spec
+(M0 to M5) for the migrator:
 
 1. Re-read the spec sections the phase touches and write the phase plan into `docs/progress.md`.
 2. Build milestone by milestone, tests alongside the code (test first for the storage core). Each

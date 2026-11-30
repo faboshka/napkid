@@ -33,3 +33,4 @@ for its status; a later record supersedes it. Start a new one from
 | [0024](0024-configuration-open-points.md) | Configuration: what the spec left open | Accepted |
 | [0025](0025-svg-attachments-are-shown-as-images.md) | SVG attachments are shown as images | Accepted |
 | [0026](0026-hardening-and-release-open-points.md) | Hardening and release: what the spec left open | Proposed |
+| [0027](0027-github-migrator-in-the-repository.md) | The GitHub migrator is built now, as a second program in this repository | Accepted |

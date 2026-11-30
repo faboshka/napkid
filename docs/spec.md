@@ -126,6 +126,9 @@ Engineering:
 - Automatic pruning or compaction of issue history; automatic permanent deletion of anything.
 - Board virtualization, unless measurements at the target scale (section 15) require it.
 
+These are the non-goals of the app. The GitHub migrator (6.7) is a separate program; what it does
+and does not do is in [github-migrator-spec.md](github-migrator-spec.md).
+
 ---
 
 ## 2. Terminology
@@ -245,18 +248,27 @@ flowchart TD
   preload["apps/desktop (preload)"] --> contracts
   renderer["apps/desktop (renderer)"] --> contracts
   core --> contracts
+  migrator["apps/migrator"] --> core
+  migrator --> contracts
 ```
 
 | Package | Contains | Must not depend on |
 |---|---|---|
-| `packages/contracts` | DTOs, IPC channel definitions, Zod schemas, error codes | Electron, React, Node.js filesystem APIs |
-| `packages/core` | Domain logic, parsing, persistence, transactions, history, configuration, lifecycle | Electron, React, DOM |
-| `apps/desktop` | Electron main and preload, React UI, renderer state | The renderer must not import `packages/core` |
+| `packages/contracts` | DTOs, IPC channel definitions, Zod schemas, error codes | Electron, React, Node.js filesystem APIs, the migrator |
+| `packages/core` | Domain logic, parsing, persistence, transactions, history, configuration, lifecycle | Electron, React, DOM, the migrator |
+| `apps/desktop` | Electron main and preload, React UI, renderer state | The renderer must not import `packages/core`; no part of it imports the migrator |
+| `apps/migrator` | The GitHub migrator, a command-line program ([github-migrator-spec.md](github-migrator-spec.md)) | Electron, React, the desktop app |
 
-Forbidden imports: renderer -> core, core -> desktop, contracts -> desktop, contracts -> core.
+Forbidden imports: renderer -> core, core -> desktop, contracts -> desktop, contracts -> core, and
+desktop, core, or contracts -> migrator.
+
+The app, the core, and the contracts start no other program and open no connection (14.1). Outside
+their tests they import no built-in module that does either. The migrator is the only code in the
+repository that may ([ADR 0027](adr/0027-github-migrator-in-the-repository.md)).
 
 These rules MUST be enforced automatically: by package manifests where possible (core and contracts do
-not list Electron or React), and by a lint rule or architecture test for the renderer -> core case.
+not list Electron or React), and by a lint rule or architecture test for the renderer -> core case
+and for the modules and functions that reach out of the process.
 
 ### 4.4 Core design rules
 
@@ -284,6 +296,7 @@ napkid/
                          components/, stores/, lib/
       e2e/               Playwright tests
       package.json
+    migrator/            the GitHub migrator (github-migrator-spec.md)
   packages/
     core/
       src/               issues/, markdown/, workspace/, history/, attachments/,
@@ -645,7 +658,8 @@ Creating an issue by writing a file is supported, so that scripts and other tool
   double quote.
 - This is also the route for import tools. An importer is a separate program that writes issue files
   into a workspace; it can keep source identifiers in extra frontmatter keys, which survive edits
-  (INV-2). The app needs no importer of its own and no network access for it (INV-11).
+  (INV-2). The app needs no importer of its own and no network access for it (INV-11). The GitHub
+  migrator is such a program ([github-migrator-spec.md](github-migrator-spec.md)).
 
 ### 6.8 Problems and warnings
 
@@ -1774,6 +1788,13 @@ Each error has a stable code and a message that is safe to show.
 Everything works without a network. V1 contains no telemetry, error-report upload, update check,
 updater, remote configuration, remote fonts or scripts, remote Markdown assets, or remote API calls.
 
+This is a rule about the app and about what it is built from: `apps/desktop`, `packages/core`, and
+`packages/contracts` open no connection and start no other program. The architecture test refuses
+the built-in modules for either in their source, and the linter refuses the functions that open a
+connection (4.3). The GitHub migrator is a separate program, never part of the app, and the only
+code in the repository that uses the network
+([ADR 0027](adr/0027-github-migrator-in-the-repository.md)).
+
 ### 14.2 Renderer hardening
 
 - `nodeIntegration: false`, `contextIsolation: true`, `sandbox: true`, web security on, no `webview`
@@ -2009,6 +2030,8 @@ Each scenario is automated at the named level before V1 ships.
 - Remote images, scripts, styles, and connections are blocked; raw HTML in Markdown does not execute.
 - External links require confirmation and only `https` opens.
 - During an end-to-end session, the request log contains no request to a non-local destination.
+- No source file of the app, the core, or the contracts imports a module that starts a program or
+  opens a connection (14.1).
 
 ---
 
@@ -2023,7 +2046,7 @@ not expose yet.
 - Formatting: line width 120, LF line endings, spaces only (2 per level), no semicolons except where the
   language requires them. Everything else is the formatter default.
 - Linting: recommended rules, plus type-aware rules for unhandled promises, plus the import restriction
-  of 4.3. Warnings fail CI.
+  of 4.3 and the functions that 14.1 rules out. Warnings fail CI.
 - Not formatted or linted: lockfiles, build output, packaging output, coverage and test reports, any
   generated file, and what the packaging tool is given beside the code (`apps/desktop/build`: the
   artwork of the icon and the pictures made from it). Generated UI component files are formatted but
@@ -2103,6 +2126,7 @@ No feature list, roadmap, architecture description, version numbers, or screensh
 docs/
   README.md             index
   spec.md               this document
+  github-migrator-spec.md   the specification of the GitHub migrator
   architecture.md       how the code is organized, with diagrams
   workspace-format.md   on-disk format reference for people and tools
   development.md        setup, scripts, conventions
@@ -2167,6 +2191,9 @@ History and journals are not backups against drive failure or deletion of the wo
 
 Vertical slices. Each phase ends in a working, tested state, with `pnpm check` and CI green and
 `docs/progress.md` current. Later phases must not weaken guarantees established earlier.
+
+The GitHub migrator has phases of its own, M0 to M5
+([github-migrator-spec.md](github-migrator-spec.md#32-development-phases)), under the same rules.
 
 ### Phase 0 - Foundation
 
@@ -2282,8 +2309,7 @@ Full-text search; saved filters; richer sorting; custom field types; inline card
 tag colors, descriptions, and administration; issue cross-references and dependencies; interactive task
 lists; more view layouts; attachment versioning and cleanup tools; configurable history retention,
 compaction, and purge; a read-only mode; schema migrations; richer diagnostics; git-aware features;
-multiple windows; importing from GitHub issues and projects through a separate tool that writes issue
-files (6.7); export; smarter draft recovery; a secondary index; spellcheck with bundled
+multiple windows; export; smarter draft recovery; a secondary index; spellcheck with bundled
 dictionaries; localization; extended keyboard navigation and accessibility; code signing and
 notarization; an ID for a new status or priority that the user can edit before it is first saved
 (12.8); offering to bring back an issue file that was deleted outside the app from its last revision
@@ -2431,7 +2457,10 @@ Each is cheap and closes a usability hole. Remove any you do not want.
 - An earlier, unfinished implementation on another stack exists. It may be consulted as a read-only
   reference during development. It has no authority: this document decides behavior and format. Its
   workspaces do not need to open in napkid, so there is no importer for them.
-- Importing GitHub issues and projects is wanted later, as a separate tool outside the app (6.7, 23).
+- Importing GitHub issues and projects is wanted, as a separate tool outside the app (6.7). It was a
+  V2 candidate until 2026-11-30; since then it is specified in
+  [github-migrator-spec.md](github-migrator-spec.md) and built in `apps/migrator`
+  ([ADR 0027](adr/0027-github-migrator-in-the-repository.md)).
 
 ---
 

@@ -1,7 +1,9 @@
 # Progress
 
 The state of the work, phase by phase. Updated whenever work stops. The phases and their acceptance
-criteria are defined in [spec section 21](spec.md#21-development-phases).
+criteria are defined in [spec section 21](spec.md#21-development-phases). The GitHub migrator has
+phases of its own, M0 to M5, defined in
+[section 32 of its specification](github-migrator-spec.md#32-development-phases).
 
 ## Phase checklist
 
@@ -14,7 +16,18 @@ criteria are defined in [spec section 21](spec.md#21-development-phases).
 | 4 | Updates, attachments, history | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 5 | Archive and trash | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 6 | Configuration | Done. Merged; every job green on Windows, macOS, and Linux. |
-| 7 | Hardening and release | Built and merged. Every job of `ci` is green on Windows, macOS, and Linux, the packaging with its smoke test on all three included, as the owner confirmed on 2026-11-26. Not released yet, and not installed by hand on Windows or Linux: see [Phase 7](#phase-7---hardening-and-release). |
+| 7 | Hardening and release | Built and merged. Every job of `ci` is green on Windows, macOS, and Linux, the packaging with its smoke test on all three included, as the owner confirmed on 2026-11-26. Not released yet, and not installed by hand on Windows or Linux: see [Phase 7](#phase-7---hardening-and-release). The release waits for the baseline of the migrator (M2 and M5), by the owner's decision of 2026-11-30; the installation by hand on Windows does not wait. |
+
+## Migrator checklist
+
+| Phase | Topic | State |
+|---|---|---|
+| M0 | Rules and documents | Written and checked on macOS on 2026-11-30. Not committed and not run in CI yet: see [M0](#m0---rules-and-documents). |
+| M1 | Extraction and the spike | Not started. It needs the owner: see [M0](#what-m1-needs-from-the-owner). |
+| M2 | Baseline migrator | Not started. Its addition to the core does not wait for a release. |
+| M3 | Attachments | Not started. Does not hold the release. |
+| M4 | Historical activity (optional) | Not started. Whether it is built is decided with the results of M1. Does not hold the release. |
+| M5 | Hardening and distribution | Not started. napkid 1.0.0 is released after M2 and M5. |
 
 ## Phase 0 - Foundation
 
@@ -702,7 +715,9 @@ Not run at all: anything on Windows or Linux, and the `package`, `perf`, and `re
 
 ### To try by hand on Windows
 
-With the installer and the ZIP of the `ci` run of the pull request (the artifact `release-assets`):
+With the installer and the ZIP of the `ci` run of the pull request (the artifact `release-assets`).
+Any `ci` run has them; the next is that of the pull request of M0. This list is tried now and not
+left to the release, which waits for the migrator (the owner's decision of 2026-11-30):
 
 1. Start the installer. Note what Windows says about the unsigned program, and whether More info
    and Run anyway are there. It should ask for no administrator rights. napkid is in the Start
@@ -773,9 +788,108 @@ Builds for `main` and for a tag are signed.
 - Read the `package` job of `ci` on the pull request of this phase. It is the first time the
   installers and packages for Windows and Linux are built and started at all.
 - Start the `perf` workflow by hand, after the merge, for numbers from a second machine.
-- For the release: push the tag `v1.0.0` that starts `release`, read the draft, install from its
-  files on Windows by hand, and publish it ([ci.md](ci.md#release)).
+- Now, before the migrator is built: install on Windows by hand from the files of a `ci` run and go
+  through [the list above](#to-try-by-hand-on-windows-7). The pull request of M0 builds them.
+- For the release, after M2 and M5 of the migrator: push the tag `v1.0.0` that starts `release`,
+  read the draft, install from its files on Windows by hand once more, and publish it
+  ([ci.md](ci.md#release)).
 - Open on one system a workspace that was made on another, once per release (scenario L).
+
+## M0 - Rules and documents
+
+From sections 0, 3, 5, and 32 of [the migrator's specification](github-migrator-spec.md). Planned
+and written on 2026-11-30. No product code.
+
+### Decided by the owner when the phase was planned, on 2026-11-30
+
+1. The rules are amended and the migrator lives in this repository
+   ([ADR 0027](adr/0027-github-migrator-in-the-repository.md)).
+2. The author of a GitHub comment is kept as a first line of the update's text and as an `author`
+   attribute on its marker.
+3. The owner's draft of the specification is saved in a revised form, with an appendix that lists
+   every change.
+4. Reads against a real GitHub project are run by the owner, with a script that only reads.
+
+Decided the same day, after M0 was written:
+
+5. napkid 1.0.0 is released after the baseline of the migrator, that is after M2 and M5. M3 and M4
+   do not hold the release, and the addition to the core does not wait for a tag. The installation
+   by hand on Windows is tried before, from a build of CI
+   ([the list](#to-try-by-hand-on-windows-7), [what only the owner can do](#what-only-the-owner-can-do)).
+
+### Milestones
+
+| # | Milestone | State |
+|---|---|---|
+| M0.1 | The check that keeps the app, the core, and the contracts offline: the architecture test for built-in modules, the linter for functions | Done |
+| M0.2 | [github-migrator-spec.md](github-migrator-spec.md): the draft, revised against the repository | Done |
+| M0.3 | [ADR 0027](adr/0027-github-migrator-in-the-repository.md) | Done |
+| M0.4 | The codebase review that the draft asked for ([note](notes/2026-11-30-migrator-codebase-review.md)) | Done |
+| M0.5 | `docs/spec.md` (1.3, 4.3, 4.5, 6.7, 14.1, 18.6, 19.1, 20.2, 21, 23, A.7) and `CLAUDE.md` amended; `architecture.md`, `testing.md`, `development.md` say what the check does | Done |
+
+### Acceptance criteria
+
+| Criterion (migrator spec, section 32) | State |
+|---|---|
+| The format as it exists is understood | Read from the code, with the spec beside it; the note gives what a generator can reuse, function by function. |
+| The points of reuse are written down | In the note, and as section 3 of the specification. |
+| Required changes are apart from optional ones | In the note: one function in the core with two small additions, two exports, a writer for a configuration that is not the default. Nothing else. |
+| No product code | Apart from documents, three files changed: `scripts/dependency-rules.ts`, its test, and `biome.json`. |
+| `pnpm check` passes | Yes: see below. |
+
+### Decisions taken while writing
+
+They are in the specification, most of them in its
+[Appendix A](github-migrator-spec.md#appendix-a-changes-from-the-draft), and wait for the owner's
+reading.
+
+- The offline check covers all of the app, not only the core and the contracts as planned: the main
+  process may not import a module that starts a program or opens a connection either. Nothing had
+  to change for it; no source file did so.
+- `populateWorkspace` takes the configuration together with the issues and writes a complete
+  workspace into an empty directory, `config.yaml` last. The plan had the workspace created and
+  configured through the session first and the issues added after. Then `config.yaml` would have
+  been the first file, and a migration that was cut off would have left a directory that napkid
+  takes for a workspace.
+- Issues are imported in the order of their creation, and stand in their columns in that order.
+- The first revision of an imported issue has source `external` and the time of the migration,
+  which is what napkid records by itself for a file without history (spec 9.3). `migration` was
+  not used: it means a bulk change of the configuration (spec 7.7).
+- A test of an acceptance scenario of the migrator is named `MIG-A` to `MIG-M`, because the bare
+  letters belong to spec 18.5.
+
+### What was run, on macOS, on 2026-11-30
+
+- `pnpm check`: format, lint, the docs check (65 files), 10 type-check projects, 2547 tests passed
+  with the 3 Windows-only ones skipped. Four of the tests are new, in the tooling project.
+- The lint rule, tried with a file written for the purpose and removed again: in the core, an
+  import of `electron` and the use of `fetch` and of `WebSocket` were each refused.
+- gitleaks over the history (32 commits) and over a copy of the files as they are, the new ones
+  included: no finding.
+- The links of the new and the changed documents, with a script written for the purpose: none
+  broken.
+- Not run: `pnpm test:coverage`, `pnpm test:e2e`, `pnpm package`, `pnpm smoke:packaged`. No source
+  file of the app, the core, or the contracts changed.
+
+### CI
+
+To confirm after the push: `static` on Linux (lint with the new rule, the dependency rules) and
+`test` on all three systems. The new tests read `biome.json` from the repository root and use no
+path of one system.
+
+### To try by hand on Windows
+
+Nothing. M0 changes no program.
+
+### What M1 needs from the owner
+
+- `gh` installed and signed in on the machine where the spike is run, with read access to
+  projects (`read:project`).
+- A project to read: best one with archived items, draft issues, a pull request, more than 30
+  items, an issue with more than 100 comments, and attachments in a private repository. What is
+  missing in it stays unanswered until M2.
+- The output of the spike script, which holds the shapes and counts of the answers and no text of
+  an issue.
 
 ## Outside the phases
 
@@ -859,6 +973,11 @@ Storage core:
   of its own; how long a large bulk change takes was not measured.
 - Automatic archiving is evaluated when the window asks for it (spec 8.9).
 
+The migrator:
+
+- Nothing of it exists but its specification. `apps/migrator` is not there yet, and the
+  architecture test does not yet refuse an import of it: that comes with the package (M1).
+
 App shell and release:
 
 - The builds are not signed with a certificate and not notarized (spec Appendix B).
@@ -866,6 +985,11 @@ App shell and release:
 - Nothing has been built, installed, or started on Windows or Linux outside the tests of CI.
 
 ## Open questions
+
+For the owner, from the planning of the migrator: how it is released, and whether historical
+activity is built. They are in
+[Appendix B of its specification](github-migrator-spec.md#appendix-b-open-questions-for-the-owner),
+each with a recommendation.
 
 For the owner, from the building of Phase 7:
 
