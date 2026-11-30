@@ -1,7 +1,8 @@
 import { builtinModules } from "node:module"
 import { posix } from "node:path"
 
-// The package boundaries of spec 4.3, as data and as a check over import statements.
+// The package boundaries of spec 4.3 and the offline rule of spec 14.1, as data and as a check over
+// import statements.
 // Biome enforces the same rules while editing; this check is the one that fails the build.
 
 export interface Violation {
@@ -19,6 +20,8 @@ interface Area {
   readonly forbiddenPackages: readonly string[]
   readonly forbiddenDirectories: readonly string[]
   readonly allowsNodeBuiltins: boolean
+  /** Whether the area may start other programs or open connections itself (spec 14.1). */
+  readonly allowsProcessesAndNetwork: boolean
 }
 
 const AREAS: readonly Area[] = [
@@ -29,6 +32,7 @@ const AREAS: readonly Area[] = [
     forbiddenPackages: ["electron", "react", "react-dom", "@napkid/core", "@napkid/desktop"],
     forbiddenDirectories: [],
     allowsNodeBuiltins: false,
+    allowsProcessesAndNetwork: false,
   },
   {
     name: "core",
@@ -37,6 +41,7 @@ const AREAS: readonly Area[] = [
     forbiddenPackages: ["electron", "react", "react-dom", "@napkid/desktop"],
     forbiddenDirectories: [],
     allowsNodeBuiltins: true,
+    allowsProcessesAndNetwork: false,
   },
   {
     name: "renderer",
@@ -45,6 +50,7 @@ const AREAS: readonly Area[] = [
     forbiddenPackages: ["@napkid/core", "electron"],
     forbiddenDirectories: ["apps/desktop/src/main/", "apps/desktop/src/preload/"],
     allowsNodeBuiltins: false,
+    allowsProcessesAndNetwork: false,
   },
   {
     name: "preload",
@@ -53,6 +59,7 @@ const AREAS: readonly Area[] = [
     forbiddenPackages: ["@napkid/core", "react", "react-dom"],
     forbiddenDirectories: ["apps/desktop/src/main/", "apps/desktop/src/renderer/"],
     allowsNodeBuiltins: false,
+    allowsProcessesAndNetwork: false,
   },
   {
     name: "main",
@@ -61,8 +68,23 @@ const AREAS: readonly Area[] = [
     forbiddenPackages: ["react", "react-dom"],
     forbiddenDirectories: ["apps/desktop/src/renderer/", "apps/desktop/src/preload/"],
     allowsNodeBuiltins: true,
+    allowsProcessesAndNetwork: false,
   },
 ]
+
+// The built-in modules that start another program or open a connection. The app, the core, and the
+// contracts stay offline (spec 14.1, INV-11), so outside their tests none of them may import one.
+const OUTWARD_BUILTINS: ReadonlySet<string> = new Set([
+  "child_process",
+  "cluster",
+  "dgram",
+  "dns",
+  "http",
+  "http2",
+  "https",
+  "net",
+  "tls",
+])
 
 const IMPORT_PATTERNS: readonly RegExp[] = [
   /\b(?:import|export)\b[^'"`;]*?\bfrom\s*["']([^"']+)["']/g,
@@ -90,6 +112,11 @@ function isNodeBuiltin(specifier: string): boolean {
   return specifier.startsWith("node:") || BUILTINS.has(specifier) || BUILTINS.has(specifier.split("/")[0] ?? "")
 }
 
+function isOutwardBuiltin(specifier: string): boolean {
+  const name = specifier.startsWith("node:") ? specifier.slice("node:".length) : specifier
+  return isNodeBuiltin(specifier) && OUTWARD_BUILTINS.has(name.split("/")[0] ?? "")
+}
+
 function namesPackage(specifier: string, packageName: string): boolean {
   return specifier === packageName || specifier.startsWith(`${packageName}/`)
 }
@@ -109,6 +136,8 @@ export function checkSource(file: string, source: string): Violation[] {
     // Tests run under Node.js whatever the area is, so they may use its built-in modules.
     if (!area.allowsNodeBuiltins && !TEST_FILE.test(file) && isNodeBuiltin(specifier)) {
       violations.push({ file, specifier, rule: `${area.name} must not import Node.js built-in modules` })
+    } else if (!area.allowsProcessesAndNetwork && !TEST_FILE.test(file) && isOutwardBuiltin(specifier)) {
+      violations.push({ file, specifier, rule: `${area.name} must not start programs or open connections` })
     }
     if (specifier.startsWith(".")) {
       const target = posix.join(posix.dirname(file), specifier)

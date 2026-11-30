@@ -3,6 +3,7 @@
 | Document | What it covers |
 |---|---|
 | [spec.md](spec.md) | The specification: behavior, on-disk format, guarantees, phases. The source of truth. |
+| [github-migrator-spec.md](github-migrator-spec.md) | The specification of the GitHub migrator, a separate command-line program. |
 | [progress.md](progress.md) | Phase checklist, current state, what is not built yet, open questions. |
 | [architecture.md](architecture.md) | How the code is organized and how the processes talk to each other. |
 | [workspace-format.md](workspace-format.md) | The on-disk format of a workspace, for people and tools. |

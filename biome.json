@@ -148,6 +148,26 @@
       }
     },
     {
+      "includes": ["packages/core/**", "packages/contracts/**", "apps/desktop/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "fetch": "The app, the core, and the contracts open no connection (spec 14.1, INV-11).",
+                  "XMLHttpRequest": "The app, the core, and the contracts open no connection (spec 14.1, INV-11).",
+                  "WebSocket": "The app, the core, and the contracts open no connection (spec 14.1, INV-11).",
+                  "EventSource": "The app, the core, and the contracts open no connection (spec 14.1, INV-11)."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["packages/contracts/src/**", "!**/*.test.ts"],
       "linter": {
         "rules": {

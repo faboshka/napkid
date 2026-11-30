@@ -77,6 +77,81 @@ describe("the check catches every forbidden direction of spec 4.3", () => {
   })
 })
 
+describe("the check keeps the app, the core, and the contracts offline (spec 14.1)", () => {
+  const rules = (file: string, source: string) => checkSource(file, source).map((violation) => violation.rule)
+  const outward = [
+    "node:child_process",
+    "child_process",
+    "node:cluster",
+    "node:dgram",
+    "node:dns",
+    "node:dns/promises",
+    "node:http",
+    "node:http2",
+    "node:https",
+    "https",
+    "node:net",
+    "node:tls",
+  ]
+
+  it("INV-11: core and main -> a module that starts programs or opens connections", () => {
+    for (const specifier of outward) {
+      expect(rules("packages/core/src/a.ts", `import { x } from "${specifier}"`)).toEqual([
+        "core must not start programs or open connections",
+      ])
+      expect(rules("apps/desktop/src/main/a.ts", `const x = await import("${specifier}")`)).toEqual([
+        "main must not start programs or open connections",
+      ])
+    }
+  })
+
+  it("names such a module once where no built-in module is allowed at all", () => {
+    for (const file of [
+      "packages/contracts/src/a.ts",
+      "apps/desktop/src/renderer/a.ts",
+      "apps/desktop/src/preload/a.ts",
+    ]) {
+      expect(rules(file, `import { request } from "node:https"`)).toHaveLength(1)
+    }
+  })
+
+  it("leaves a test free to start a program, and the other built-in modules to core and main", () => {
+    expect(checkSource("packages/core/src/a.test.ts", `import { spawnSync } from "node:child_process"`)).toEqual([])
+    expect(checkSource("apps/desktop/src/main/a.test.ts", `import { createServer } from "node:http"`)).toEqual([])
+    const others = `import { join } from "node:path"\nimport { hostname } from "node:os"\nimport { open } from "node:fs/promises"`
+    expect(checkSource("packages/core/src/a.ts", others)).toEqual([])
+    expect(checkSource("apps/desktop/src/main/a.ts", others)).toEqual([])
+  })
+
+  it("INV-11: the linter refuses the functions that open a connection in the same places", () => {
+    interface Override {
+      readonly includes?: readonly string[]
+      readonly linter?: {
+        readonly rules?: {
+          readonly style?: {
+            readonly noRestrictedGlobals?: {
+              readonly level?: string
+              readonly options?: { readonly deniedGlobals?: Record<string, string> }
+            }
+          }
+        }
+      }
+    }
+    const biome = JSON.parse(readFileSync(join(root, "biome.json"), "utf8")) as { overrides?: readonly Override[] }
+    const rule = (biome.overrides ?? []).find(
+      (override) => override.linter?.rules?.style?.noRestrictedGlobals !== undefined,
+    )
+    expect(rule?.includes).toEqual(["packages/core/**", "packages/contracts/**", "apps/desktop/src/**"])
+    expect(rule?.linter?.rules?.style?.noRestrictedGlobals?.level).toBe("error")
+    expect(Object.keys(rule?.linter?.rules?.style?.noRestrictedGlobals?.options?.deniedGlobals ?? {}).sort()).toEqual([
+      "EventSource",
+      "WebSocket",
+      "XMLHttpRequest",
+      "fetch",
+    ])
+  })
+})
+
 describe("the check accepts what spec 4.3 allows", () => {
   it("main -> core, contracts, Electron, and Node.js", () => {
     const source = `

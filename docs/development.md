@@ -32,7 +32,7 @@ is more than one command is a small Node.js program in `scripts/`, so that no sh
 | `pnpm test` | Unit, component, and tooling tests (Vitest). |
 | `pnpm test:coverage` | The same, with a coverage report in `coverage/`. |
 | `pnpm test:e2e` | Build, then run the end-to-end tests against the built app (Playwright). |
-| `pnpm check:deps` | The architecture test of the package boundaries. Part of `pnpm test`. |
+| `pnpm check:deps` | The architecture test of the package boundaries and of the offline rule. Part of `pnpm test`. |
 | `pnpm check:docs` | Fail on a non-ASCII character in `README.md` or `docs/`. |
 | `pnpm package` | Build, write the third-party notices, then create the distributable artifacts for the current OS in `apps/desktop/release`. |
 | `pnpm smoke:packaged` | Run the packaged build for this machine through the [packaged smoke test](testing.md#packaged-smoke-test). |

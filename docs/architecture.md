@@ -33,6 +33,12 @@ missed configuration cannot hide one:
 | Lint rules | `biome.json` | Restricted imports per area, Node.js built-ins in the renderer and in `contracts`. Reported while editing. |
 | Architecture test | `scripts/dependency-rules.ts` and its test | Every import statement in every source file, and the manifests. Fails `pnpm test` and the CI `static` job. |
 
+The offline rule of spec 14.1 is kept by the same two checks. Outside tests, the architecture test
+refuses the built-in modules that start a program or open a connection (`child_process`, `cluster`,
+`dgram`, `dns`, `http`, `http2`, `https`, `net`, `tls`) in the app, the core, and the contracts. The
+linter refuses `fetch`, `XMLHttpRequest`, `WebSocket`, and `EventSource` in the same places. What
+the running app does about requests is under [Security baseline](#security-baseline).
+
 In addition, each area is type-checked against only the environment it runs in (see
 [development.md](development.md#typescript)), so the renderer cannot even name a Node.js global.
 
