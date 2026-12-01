@@ -37,3 +37,4 @@ for its status; a later record supersedes it. Start a new one from
 | [0028](0028-github-adapter-and-extraction-open-points.md) | The GitHub adapter and the extraction: what the migrator's specification left open | Proposed |
 | [0029](0029-a-workspace-written-in-one-go.md) | A workspace written in one go: `populateWorkspace` in the core | Proposed |
 | [0030](0030-baseline-migrator-open-points.md) | The baseline migrator: what its specification left open | Proposed |
+| [0031](0031-attachments-open-points.md) | Attachments of the migrator: what its specification left open | Proposed |

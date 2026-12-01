@@ -50,7 +50,10 @@ and `editIssueFile`, which read their result back before they return it (W3, W4 
      (`id`, `at`, `edited_at`, `deleted_at`) cannot be a further attribute.
 9. `attachmentFileName` and `attachmentReference` are exported, so that a caller names a file and
    refers to it the way the core does. An attachment is given under the name it is to have, and
-   the function refuses a name that `attachmentFileName` would not give.
+   the function refuses a name that `attachmentFileName` would not give. Its content is given as
+   it is, or as a function that reads it; the function is called when the file is written and not
+   before, one attachment at a time, so that a caller with many large files never holds them all
+   (added on 2026-12-01, with M3 of the migrator).
 10. `createWorkspace` and `populateWorkspace` share the step that writes `config.yaml` and starts
     its history. Nothing else of the existing code changed, and `hasLineBreakOrControl` is exported
     from the contracts.

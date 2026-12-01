@@ -218,7 +218,7 @@ describe("validation by opening (spec 23)", () => {
   it("fails for a folder that does not open", async () => {
     const fs = await workspace()
     await fs.remove(".napkid/config.yaml")
-    expect(await faultOf(fs)).toBe("This folder is not a napkid workspace: it has no .napkid/config.yaml..")
+    expect(await faultOf(fs)).toBe("This folder is not a napkid workspace: it has no .napkid/config.yaml.")
   })
 
   it("fails for a Problem in the workspace", async () => {
@@ -247,7 +247,7 @@ describe("validation by opening (spec 23)", () => {
   it("fails for a warning on an issue, and for an issue that reads otherwise than it was written", async () => {
     const warned = await workspace()
     await replace(warned, "000003.md", (content) => content.replace(/^completed_at: .*\n/m, ""))
-    expect(await faultOf(warned)).toBe("issue 3: The status is a completed one, but no completion time is recorded..")
+    expect(await faultOf(warned)).toBe("issue 3: The status is a completed one, but no completion time is recorded.")
 
     for (const change of [
       (one: PopulateIssue) => ({ ...one, title: "Another title" }),
@@ -289,7 +289,7 @@ describe("validation by opening (spec 23)", () => {
     const warned = await workspace()
     await replace(warned, ".napkid/archive/000004.md", (content) => content.replace("status: todo", "status: done"))
     expect(await faultOf(warned)).toBe(
-      "archived issue 4: The status is a completed one, but no completion time is recorded..",
+      "archived issue 4: The status is a completed one, but no completion time is recorded.",
     )
 
     const updates = withIssue(4, (one) => ({ ...one, updates: [] }))
@@ -299,6 +299,44 @@ describe("validation by opening (spec 23)", () => {
     const revisions = await workspace()
     await revisions.remove(".napkid/history/000004")
     expect(await faultOf(revisions)).toBe("archived issue 4 does not have its first revision and its updates.")
+  })
+
+  it("fails when an attachment is not with its issue, is one too many, or is referred to by nothing", async () => {
+    const attached = (id: number, name: string, referred = true): WorkspaceModel =>
+      withIssue(id, (one) => ({
+        ...one,
+        description: referred ? `![shot](attachments/${String(id).padStart(6, "0")}/${name})` : "No reference.",
+        attachments: [{ name, data: bytes("PNG") }],
+      }))
+    const active = attached(1, "shot.png")
+    await validateWorkspace(await workspace(active), fixedEnvironment(), active)
+
+    const fault = "issue 1 does not have the attachments that were written, each referred to by its text."
+    // The core itself warns about a text that refers to a file that is not there.
+    const missing = await workspace(active)
+    await missing.remove("attachments/000001/shot.png")
+    expect(await faultOf(missing, active)).toBe(
+      'issue 1: The text refers to the attachment "shot.png", which is not in the attachment folder.',
+    )
+    const extra = await workspace(active)
+    await extra.createExclusive("attachments/000001/another.png", bytes("PNG"))
+    expect(await faultOf(extra, active)).toBe(fault)
+    const unreferred = attached(1, "shot.png", false)
+    expect(await faultOf(await workspace(unreferred), unreferred)).toBe(fault)
+    // One that was meant to be written and is not there, with nothing in the text that would miss it.
+    const ghost = withIssue(1, (one) => ({ ...one, attachments: [{ name: "ghost.png", data: bytes("PNG") }] }))
+    expect(await faultOf(await workspace(), ghost)).toBe(fault)
+    // An issue that should have none.
+    const stray = await workspace()
+    await stray.makeDir("attachments/000002")
+    await stray.createExclusive("attachments/000002/stray.png", bytes("PNG"))
+    expect(await faultOf(stray)).toBe(fault.replace("issue 1", "issue 2"))
+
+    const archived = attached(4, "notes.txt")
+    await validateWorkspace(await workspace(archived), fixedEnvironment(), archived)
+    const gone = await workspace(archived)
+    await gone.remove(".napkid/archive/attachments/000004/notes.txt")
+    expect(await faultOf(gone, archived)).toBe("archived issue 4 does not have the attachments that were written.")
   })
 
   it("INV-8: fails when the counter of IDs is not behind the highest ID", async () => {

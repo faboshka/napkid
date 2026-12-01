@@ -24,8 +24,8 @@ phases of its own, M0 to M5, defined in
 |---|---|---|
 | M0 | Rules and documents | Written and checked on macOS on 2026-11-30, and merged that day. What CI showed has not been recorded: see [M0](#m0---rules-and-documents). |
 | M1 | Extraction and the spike | Done. Merged on 2026-12-01; the owner reported CI green. On 2026-12-01 the owner ran the spike four times against two real projects, which corrected one query of the migrator and the spike itself: see [M1](#against-github-on-2026-12-01). Three things were not seen against GitHub, for want of a project that has them: an upload of a private repository, the project of a user, a pull request among the items. |
-| M2 | Baseline migrator | Built and verified on macOS on 2026-12-01: a project becomes a workspace that opens, in the tests and against a stand-in for `gh`. The owner migrated a real project the same day: 974 items became a workspace that validated, and that the owner opened in the app and found right. Committed on a branch; not merged and not run in CI: see [M2](#m2---baseline-migrator). |
-| M3 | Attachments | Not started. M1 showed that uploads of public repositories can be downloaded without credentials; no way to those of a private repository is planned. Does not hold the release. |
+| M2 | Baseline migrator | Built and verified on macOS on 2026-12-01: a project becomes a workspace that opens, in the tests and against a stand-in for `gh`. The owner migrated a real project the same day: 974 items became a workspace that validated, and that the owner opened in the app and found right. Merged on 2026-12-01; the owner reported CI green: see [M2](#m2---baseline-migrator). |
+| M3 | Attachments | Built and verified on macOS on 2026-12-01: the three modes, with downloads tested against a network that exists only in the tests. On the same day the owner migrated the roadmap with downloads: 159 of 163 uploads were fetched, the workspace passed validation, and the pictures of the issue the owner opened in the app show. Not committed and not run in CI: see [M3](#m3---attachments). Does not hold the release. |
 | M4 | Historical activity (optional) | Not started. M1 showed that it can be built, with one rule added; whether it is built is the owner's decision, with a recommendation in [Appendix B of the specification](github-migrator-spec.md#appendix-b-open-questions-for-the-owner). Does not hold the release. |
 | M5 | Hardening and distribution | Not started. napkid 1.0.0 is released after M2 and M5. |
 
@@ -1210,6 +1210,130 @@ given as `--config mapping.yaml`.
 3. Run it a second time against the same folder: it refuses, and the folder is as it was.
 4. Press Ctrl+C while it reads the project: it ends with code 130 and creates nothing.
 
+## M3 - Attachments
+
+From sections 20, 21, 23, 26.3, 27, 28.3, 31.5, and 33 of
+[the migrator's specification](github-migrator-spec.md), and from what the spike of M1 showed
+([note](notes/2026-12-01-migrator-spike-second-runs.md#attachments)). Planned and built on
+2026-12-01.
+
+### Milestones
+
+| # | Milestone | State |
+|---|---|---|
+| M3.1 | Recognizing the uploads of GitHub in a description or a comment, in every form they are written in, and rewriting a reference: to the local file, or away (spec 20.2 to 20.4, 20.6) | Done |
+| M3.2 | The download: without credentials, over HTTPS, to named hosts only, with every redirect checked, and within limits of size, time, and redirects (spec 20.5, 20.7 to 20.9, 28.3) | Done |
+| M3.3 | The core: the content of an attachment is read when it is written, so that a migration holds one file in memory at a time (spec 5.5, 27) | Done |
+| M3.4 | The three modes in the run: `--attachments`, progress, the dry run, cancellation, and the removal of temporary files (spec 6.3, 20.1, 21, 27) | Done |
+| M3.5 | Validation with attachments, and the attachments in the report (spec 23, 26.3) | Done |
+| M3.6 | The scenarios MIG-D with attachments and MIG-G (spec 33) | Done |
+
+Not built: a way to the uploads of a private repository. None was seen to work, because no run
+of the spike had a private repository; such an upload is a failed download whose reference stays
+([ADR 0028](adr/0028-github-adapter-and-extraction-open-points.md), point 21).
+
+### Acceptance criteria
+
+| Criterion (migrator spec, section 32) | State |
+|---|---|
+| Recognized attachments that can be reached are imported | Yes. In the tests, with a network that exists only there: the five forms of address, through the redirects GitHub was seen to send. Against GitHub: the owner's migration of the roadmap fetched 159 of 163 uploads ([below](#the-first-migration-with-downloads-on-2026-12-01)). For the other four GitHub answered 404. The owner opened the workspace in the packaged build: the two pictures of issue 107 show. |
+| A failed download keeps its reference | Yes: the reference stays as it was, and the report has the issue, the address, and the reason (`MIG-G`). |
+| `links-only` downloads nothing | Yes: no request is made, and every reference stays. |
+| `skip` removes recognized references safely | Yes: the text of a link and the description of an image stay, and so does everything around. |
+| Other Markdown is kept | Yes: code, other links, and addresses that only look alike are not touched in any mode. |
+| Nothing unsafe or arbitrary is downloaded | Yes: only the five forms are asked for, from four named hosts, over HTTPS, without credentials; a redirect elsewhere ends the download. |
+| A failed attachment does not fail the migration | Yes (`MIG-G`). |
+
+### Decisions
+
+[ADR 0031](adr/0031-attachments-open-points.md) lists 15 points that the specification left to
+this phase: the forms that are recognized, what each mode does to a reference, the four hosts, the
+limits (100 MB, 60 seconds, three redirects, one download at a time), and where what was fetched
+waits. [ADR 0029](adr/0029-a-workspace-written-in-one-go.md) gained a sentence: the core takes
+the content of an attachment as a function that reads it. Both are marked Proposed until the owner
+has read them.
+
+### What was run, on macOS, on 2026-12-01
+
+- `pnpm check`: 2824 tests passed with the 3 Windows-only ones skipped. 249 of them are the
+  migrator's; 24 are those of `populateWorkspace` in the core, two of them new.
+- `pnpm test:coverage`: the floors hold.
+- 47 deliberate defects, one at a time, in the new code: a host that is not on the list asked, a
+  redirect followed unseen, credentials sent, a file past the limit kept, a failed download that
+  loses its reference, what was fetched left behind, a dry run that downloads, and so on. 43 were
+  caught at once. 3 showed a test that was missing or looked at too little: a file that is no
+  image written as one, an image that links to another upload, and an attachment that was meant
+  and is neither there nor referred to; the tests were added or tightened. 1 showed a condition
+  that decided nothing; it was removed.
+- The built program, started with Node.js against the stand-in for `gh`: `links-only`, `skip`, and
+  the default on a project without uploads each wrote and validated a workspace; a mode that is
+  none ended with code 2; no temporary folder was left. No upload was asked of GitHub.
+- `pnpm test:e2e`: 60 tests passed, once. The app is unchanged; the core takes the content of an
+  attachment in one more form.
+- `pnpm package`, then `pnpm smoke:packaged`: the packaged build started, made a workspace and an
+  issue, and quit. The notices list 215 packages, as before.
+- gitleaks over the history and over a copy of the files as they are: no finding.
+- Not run against GitHub by then: a download. The spike of M1 had asked for the first byte of a
+  few uploads. The owner's migration came afterwards
+  ([below](#the-first-migration-with-downloads-on-2026-12-01)).
+
+### CI
+
+To confirm after the push: `test` on all three systems. New there are tests that write fetched
+files into a temporary folder and remove it, on real disks, and the tests of the download, which
+use the `fetch`, the streams, and the timers of Node.js with answers made up in the test. They
+pass on macOS. That they pass on Windows is expected and not observed.
+
+### The first migration with downloads, on 2026-12-01
+
+Run by the owner on macOS, with the program built from the code of this phase, against the public
+roadmap of GitHub, and with the mapping file of M2, which names `Shipped` as completed.
+
+```text
+pnpm --filter @napkid/migrator build
+node apps/migrator/dist/cli.js github --project https://github.com/orgs/github/projects/4247 --output ../roadmap-with-files --config ../roadmap-mapping.yaml --dry-run
+node apps/migrator/dist/cli.js github --project https://github.com/orgs/github/projects/4247 --output ../roadmap-with-files --config ../roadmap-mapping.yaml
+```
+
+- The dry run found 976 items, two more than the migration of M2 earlier that day: 666 active and
+  310 archived issues, 1052 updates, three warnings. It downloaded nothing and said that a
+  migration would ask GitHub for 163 uploads, which is the number the spike had counted.
+- The migration downloaded 159 uploads; 4 were unavailable. The workspace was written and passed
+  the validation of the migrator, attachments among it. The run ended as completed with warnings:
+  the three of the dry run, and one that says four uploads could not be downloaded and that their
+  references are kept as they are.
+- So a failed download did not fail the migration, as `MIG-G` asks, this time against GitHub.
+- The four failures, from the report of the run, which the owner printed: each is an address of
+  the form `github.com/user-attachments/assets/<id>`, in the issues 1020, 1021, 1031, and 1087 of
+  `github/roadmap`, and for each GitHub answered 404. That is the answer the spike had seen for
+  two of the few uploads it asked for. Whether such an upload is gone or needs a sign-in cannot
+  be told from the answer, and the report says so.
+- Nothing came back that the tests do not have: no host that is not on the list, no redirect
+  elsewhere, no page in place of a file, no file past the limit, and no request out of time.
+
+- In napkid, the packaged build on macOS: the owner opened the workspace and looked at issue 107,
+  which has two pictures. Both show.
+
+Not looked at:
+
+- The other 157 files. That each is with its issue and that a text refers to it is what the
+  validation checks, and it passed; that each is what its name says was seen for two pictures.
+- Whether the Attachments of an issue list its files, and what an issue shows whose upload
+  answered 404, such as 616.
+- How long the downloads took.
+
+`download` is the default. `--attachments links-only` leaves every address as it is, as M2 did;
+`--attachments skip` takes the references out.
+
+### To try by hand on Windows
+
+1. A migration with downloads, into a path with a space in it: the files are in `attachments\`
+   under the workspace, and the system's folder for temporary files holds nothing named
+   `napkid-migrate-` afterwards.
+2. Ctrl+C while it downloads: it ends with code 130, creates no workspace, and leaves no
+   temporary folder.
+3. Open an issue with a downloaded image in napkid: the image shows.
+
 ## Outside the phases
 
 | Change | State |
@@ -1219,7 +1343,7 @@ given as `--config mapping.yaml`.
 | Try again for a change that waits for a file (spec 10.4) | Built on 2026-11-21 on the owner's word, after Phase 6 and before Phase 7 ([note](notes/2026-11-21-try-again-for-a-waiting-change.md)). Verified on macOS, and merged with Phase 6; every job was green. |
 | A shortcut pressed on the button of a card was lost ([note](notes/2026-11-21-shortcut-lost-on-the-button-of-a-card.md)) | Fixed on 2026-11-21, on the branch of Phase 6, after its commit. Found through the `e2e` job on macOS, which failed twice on pushes to `main`, one of them the push of Phase 4, at the same step of `issue.spec.ts`, while the pull requests were green. The fault is shown and fixed; that it is what failed in CI was not reproduced locally. Merged with Phase 6, and every job was green; a failure that came now and then is not proven gone by one run, so if it comes back at that step the note says what to read. |
 | The end-to-end fixtures removed the workspace under the running app ([note](notes/2026-11-21-workspace-removed-under-the-running-app.md)) | Fixed on 2026-11-21, in the fixtures and two tests; the app is unchanged. Found through the `e2e` job on Windows on the pull request of Phase 6: the steps of one test passed, and the cleanup after it ran until the test was out of time. The cause was replayed on macOS; Merged with Phase 6, and `e2e` on Windows was green after it. |
-| A card dragged from column to column without being let go blanked the window ([note](notes/2026-12-01-a-dragged-card-blanked-the-window.md)) | Fixed on 2026-12-01, on the branch of M2, after its commits. Found by the owner in the packaged build, on the first workspace the migrator wrote; it happens on a board of six cards as well and has been there since Phase 2. A card now enters one column per drawn frame. A new end-to-end test fails without the change and passes with it. Verified on macOS, and tried by the owner in the rebuilt packaged build on a board of 100 issues, where dragging felt right; not run in CI yet. Two things are left to the owner: a page that fails while it draws still shows a blank window, and a drag on a very large board has hitches. |
+| A card dragged from column to column without being let go blanked the window ([note](notes/2026-12-01-a-dragged-card-blanked-the-window.md)) | Fixed on 2026-12-01, on the branch of M2, after its commits. Found by the owner in the packaged build, on the first workspace the migrator wrote; it happens on a board of six cards as well and has been there since Phase 2. A card now enters one column per drawn frame. A new end-to-end test fails without the change and passes with it. Verified on macOS, and tried by the owner in the rebuilt packaged build on a board of 100 issues, where dragging felt right. Merged with M2; the owner reported CI green. Two things are left to the owner: a page that fails while it draws still shows a blank window, and a drag on a very large board has hitches. |
 
 What was run for the Try again, on macOS, on 2026-11-21: `pnpm check` (2474 tests, the 3 Windows-only
 ones skipped), `pnpm test:coverage` (floors passed, 92.6% of lines), `pnpm test:e2e` (48 tests, one
@@ -1302,14 +1426,16 @@ The migrator:
 
 - It has migrated one real project (2026-12-01), a public one of an organization, and never the
   project of a user or one with a pull request among its items.
-- Attachments are not processed: every reference stays as it is, and `--attachments` is refused
-  (M3). An upload from GitHub is a remote address in the workspace, which napkid shows as its
-  address and does not fetch.
+- An upload of a private repository is not downloaded: nothing is known that reaches one without
+  taking credentials out of `gh`. Its reference stays an address, and the report names it.
+- Downloads were run against GitHub once (2026-12-01), on the public uploads of one project. Four
+  of 163 were not fetched: GitHub answered 404 for each.
+- A file larger than 100 MB is not downloaded, and a failed download is not tried again within a
+  run.
 - History is not read: every issue in a completed status has the time of the migration as its
   time of completion (M4).
 - There is no README of the migrator and no page of the user documentation, the program is not
   part of a release, and CI does not build it (M5). `--help` is all the help there is.
-- Validation does not look at attachments, because there are none.
 - A run cannot be continued: one that was ended starts again from the beginning.
 
 App shell and release:
@@ -1334,6 +1460,11 @@ For the owner, from the dragged card that blanked the window
 ([note](notes/2026-12-01-a-dragged-card-blanked-the-window.md#still-open-for-the-owner)): should a
 page that fails while it draws show a screen that says so and offers to load the window again, and
 should a drag on a very large board be made smoother before 1.0.0?
+
+For the owner, from the building of M3: [ADR 0031](adr/0031-attachments-open-points.md) lists 15
+points, marked Proposed until the owner has read them. The ones most likely to be wanted
+otherwise: the limit of 100 MB a file, one download at a time, that a failed download is not tried
+again, and that an image without a description of its own is stored as `attachment.png`.
 
 For the owner, from the building of M2:
 

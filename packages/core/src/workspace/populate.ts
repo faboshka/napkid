@@ -39,6 +39,15 @@ export interface PopulateUpdate {
   readonly text: string
 }
 
+export interface PopulateAttachment {
+  readonly name: string
+  /**
+   * The content, or what reads it. A function is called when the file is written and not before,
+   * one attachment at a time, so that a caller with many large files never holds them all.
+   */
+  readonly data: Uint8Array | (() => Promise<Uint8Array>)
+}
+
 export interface PopulateIssue {
   readonly id: number
   readonly title: string
@@ -57,7 +66,7 @@ export interface PopulateIssue {
   /** Keys of the frontmatter that napkid does not know (spec 6.7). */
   readonly extra: Readonly<Record<string, ExtraValue>>
   /** Each under the name it is given, which must be one that `attachmentFileName` would give. */
-  readonly attachments: readonly { readonly name: string; readonly data: Uint8Array }[]
+  readonly attachments: readonly PopulateAttachment[]
 }
 
 export interface PopulateRequest {
@@ -236,7 +245,16 @@ export async function populateWorkspace(
         const directory = archived ? storedAttachmentDirectory("archive", issue.id) : attachmentDirectory(issue.id)
         await fs.makeDir(directory)
         for (const { name, data } of issue.attachments) {
-          await fs.createExclusive(`${directory}/${name}`, data)
+          const content =
+            typeof data === "function"
+              ? await data().catch(() => {
+                  throw new CoreError(
+                    "INTERNAL_ERROR",
+                    `The attachment "${name}" of issue ${issue.id} could not be read when it was to be written.`,
+                  )
+                })
+              : data
+          await fs.createExclusive(`${directory}/${name}`, content)
         }
       }
     }

@@ -1,4 +1,6 @@
-import { readFile } from "node:fs/promises"
+import { mkdtemp, readFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { createNodeFileSystem } from "@napkid/core"
 import { createProcessRunner } from "./github/gh.ts"
 import { main } from "./main.ts"
@@ -15,6 +17,9 @@ process.exitCode = await main(process.argv.slice(2), {
   runner: (ghPath) => createProcessRunner({ file: ghPath, leadingArguments: [] }),
   readTextFile: (path) => readFile(path, "utf8"),
   openFolder: (path) => createNodeFileSystem(path),
+  fetch: (input, init) => fetch(input, init),
+  // Readable by this user only, as the system makes such a folder.
+  temporaryDirectory: () => mkdtemp(join(tmpdir(), "napkid-migrate-")),
   signal: controller.signal,
   now: () => Date.now(),
   sleep: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),

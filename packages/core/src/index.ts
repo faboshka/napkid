@@ -18,6 +18,7 @@ export type { FormerLocks, WorkspaceLockedDetails } from "./workspace/lock"
 export { workspaceDirectory } from "./workspace/node-workspace"
 export type { WorkspaceEvent } from "./workspace/events"
 export {
+  type PopulateAttachment,
   type PopulateIssue,
   type PopulateRequest,
   type PopulateUpdate,

@@ -1,5 +1,13 @@
+import { rm } from "node:fs/promises"
 import { formatTimestamp, SCHEMA_VERSION } from "@napkid/contracts"
 import { createNodeEnvironment, type FileSystem } from "@napkid/core"
+import { DOWNLOAD_LIMITS } from "../attachments/download.ts"
+import {
+  type AttachmentMode,
+  downloadAttachments,
+  type MigratedIssue,
+  withoutDownloads,
+} from "../attachments/process.ts"
 import { MigratorError } from "../errors.ts"
 import { extractProject } from "../github/extract.ts"
 import { createGh, type GhRunner } from "../github/gh.ts"
@@ -29,6 +37,8 @@ export interface MigrationOptions {
   /** The path of the workspace to create, as it was given. */
   readonly output: string
   readonly mapping: Mapping
+  /** What becomes of the uploads that descriptions and comments refer to (spec 20.1). */
+  readonly attachments: AttachmentMode
   readonly dryRun: boolean
   readonly verbose: boolean
 }
@@ -42,6 +52,10 @@ export interface MigrationDeps {
   readonly log: (line: string) => void
   /** The folder of the new workspace as the core writes into it. */
   readonly openFolder: (path: string) => FileSystem
+  /** What fetches an upload. Nothing else of the migrator opens a connection by itself. */
+  readonly fetch: typeof fetch
+  /** Makes a folder of the migrator's own, outside the workspace, for what was fetched and not yet written. */
+  readonly temporaryDirectory: () => Promise<string>
 }
 
 export interface MigrationOutcome {
@@ -60,6 +74,7 @@ function summary(report: MigrationReport): string[] {
     ["Active issues:", counts.active],
     ["Archived issues:", counts.archived],
     ["Updates:", counts.comments],
+    ["Attachments:", report.attachments.downloaded],
     ["Skipped items:", warnings.skipped.length],
     ["Warnings:", warnings.messages.length],
   ]
@@ -124,9 +139,9 @@ export async function migrate(options: MigrationOptions, deps: MigrationDeps): P
   log("")
 
   const migratedAt = formatTimestamp(deps.now())
-  const issues = prepareIssues(project, fields, configuration, migratedAt)
+  const prepared = prepareIssues(project, fields, configuration, migratedAt)
   if (options.verbose) {
-    for (const one of issues) {
+    for (const one of prepared) {
       const place = one.issue.archivedAt === null ? one.issue.status : "archive"
       log(`  ${String(one.issue.id).padStart(6, "0")}  ${place}  ${sourceName(one.source)}`)
     }
@@ -135,71 +150,118 @@ export async function migrate(options: MigrationOptions, deps: MigrationDeps): P
     }
     log("")
   }
-  const report = buildReport({
-    project,
-    fields,
-    configuration,
-    issues,
-    migratedAt,
-    versions: { migrator: MIGRATOR_VERSION, workspaceSchema: SCHEMA_VERSION, gh: ghVersion },
-  })
 
-  if (options.dryRun) {
-    log("Dry run: nothing was written.")
+  // What was fetched waits in a folder of the migrator's own until the workspace is written, and
+  // that folder goes whatever happens (spec 27).
+  let waiting: string | null = null
+  try {
+    let issues: MigratedIssue[]
+    if (options.attachments === "download" && !options.dryRun) {
+      proceed()
+      waiting = await deps.temporaryDirectory()
+      let announced = false
+      issues = await downloadAttachments(prepared, {
+        fetch: deps.fetch,
+        signal: deps.signal,
+        limits: DOWNLOAD_LIMITS,
+        directory: waiting,
+        onProgress: (done, total) => {
+          if (!announced) {
+            log("Processing attachments...")
+            announced = true
+          }
+          if (options.verbose) {
+            log(`  ${done} / ${total} uploads asked for`)
+          }
+        },
+      })
+      if (announced) {
+        const failed = issues.reduce((sum, one) => sum + one.attachments.failed.length, 0)
+        log(`  ${issues.reduce((sum, one) => sum + one.attachments.downloaded, 0)} downloaded`)
+        log(`  ${failed} unavailable`)
+        log("")
+      }
+    } else {
+      // A dry run fetches nothing: what a real run would ask for stays where it is and is counted.
+      issues = withoutDownloads(prepared, options.attachments === "skip" ? "skip" : "links-only")
+    }
+    const report = buildReport({
+      project,
+      fields,
+      configuration,
+      issues,
+      attachments: { mode: options.attachments, dryRun: options.dryRun },
+      migratedAt,
+      versions: { migrator: MIGRATOR_VERSION, workspaceSchema: SCHEMA_VERSION, gh: ghVersion },
+    })
+
+    if (options.dryRun) {
+      log("Dry run: nothing was written.")
+      log("")
+      log(`Would create: ${path}`)
+      log("")
+      for (const line of summary(report)) {
+        log(line)
+      }
+      log("")
+      if (options.attachments === "download" && report.attachments.references > 0) {
+        log(report.attachments.note)
+      }
+      log("Every count was read in full from GitHub; none is an estimate.")
+      return { report, path }
+    }
+
+    const model = { config: configuration.config, issues: issues.map((one) => one.issue) }
+    const environment = {
+      ...createNodeEnvironment({ appVersion: `napkid-migrate ${MIGRATOR_VERSION}` }),
+      now: deps.now,
+    }
+    proceed()
+    await claimDestination(path)
+    const folder = trackWrites(deps.openFolder(path))
+    try {
+      log("Writing workspace...")
+      await writeWorkspace(folder.fs, environment, model)
+      proceed()
+      log("Validating workspace...")
+      await validateWorkspace(folder.fs, environment, model)
+      proceed()
+      log("Writing migration report...")
+      await folder.fs.makeDir(REPORT_DIRECTORY)
+      await folder.fs.createExclusive(`${REPORT_DIRECTORY}/migration-report.md`, encode(renderReport(report)))
+      await folder.fs.createExclusive(
+        `${REPORT_DIRECTORY}/migration-report.json`,
+        encode(`${JSON.stringify(report, null, 2)}\n`),
+      )
+    } catch (error) {
+      // What was written goes, and what was not written stays (spec 22.3).
+      const removed = await folder.removeWritten().then(
+        () => true,
+        () => false,
+      )
+      const released = removed && (await releaseDestination(path))
+      const left = released
+        ? "What was written has been removed."
+        : `Not everything in ${path} could be removed; it is not a workspace.`
+      if (error instanceof MigratorError) {
+        throw new MigratorError(error.code, `${error.message} ${left}`)
+      }
+      const reason = error instanceof Error ? error.message : "an unexpected failure"
+      throw new MigratorError("WRITE_FAILED", `The workspace could not be written: ${reason}. ${left}`)
+    }
+
     log("")
-    log(`Would create: ${path}`)
+    log(`Migration ${report.result}.`)
+    log("")
+    log(`Workspace: ${path}`)
     log("")
     for (const line of summary(report)) {
       log(line)
     }
-    log("")
-    log("Every count was read in full from GitHub; none is an estimate.")
     return { report, path }
-  }
-
-  const model = { config: configuration.config, issues: issues.map((one) => one.issue) }
-  const environment = { ...createNodeEnvironment({ appVersion: `napkid-migrate ${MIGRATOR_VERSION}` }), now: deps.now }
-  proceed()
-  await claimDestination(path)
-  const folder = trackWrites(deps.openFolder(path))
-  try {
-    log("Writing workspace...")
-    await writeWorkspace(folder.fs, environment, model)
-    proceed()
-    log("Validating workspace...")
-    await validateWorkspace(folder.fs, environment, model)
-    proceed()
-    log("Writing migration report...")
-    await folder.fs.makeDir(REPORT_DIRECTORY)
-    await folder.fs.createExclusive(`${REPORT_DIRECTORY}/migration-report.md`, encode(renderReport(report)))
-    await folder.fs.createExclusive(
-      `${REPORT_DIRECTORY}/migration-report.json`,
-      encode(`${JSON.stringify(report, null, 2)}\n`),
-    )
-  } catch (error) {
-    // What was written goes, and what was not written stays (spec 22.3).
-    const removed = await folder.removeWritten().then(
-      () => true,
-      () => false,
-    )
-    const released = removed && (await releaseDestination(path))
-    const left = released
-      ? "What was written has been removed."
-      : `Not everything in ${path} could be removed; it is not a workspace.`
-    if (error instanceof MigratorError) {
-      throw new MigratorError(error.code, `${error.message} ${left}`)
+  } finally {
+    if (waiting !== null) {
+      await rm(waiting, { recursive: true, force: true }).catch(() => undefined)
     }
-    const reason = error instanceof Error ? error.message : "an unexpected failure"
-    throw new MigratorError("WRITE_FAILED", `The workspace could not be written: ${reason}. ${left}`)
   }
-
-  log("")
-  log(`Migration ${report.result}.`)
-  log("")
-  log(`Workspace: ${path}`)
-  log("")
-  for (const line of summary(report)) {
-    log(line)
-  }
-  return { report, path }
 }
