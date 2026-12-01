@@ -326,6 +326,49 @@ describe("populating a workspace (migrator spec 5.5)", () => {
     await session.close()
   })
 
+  it("reads the content of an attachment when it writes it: one at a time, in order, and never for a request it refuses", async () => {
+    const read: string[] = []
+    const later = (name: string) => ({
+      name,
+      data: async () => {
+        read.push(name)
+        return bytes(`content of ${name}`)
+      },
+    })
+    const issues = [
+      issue(1, { attachments: [later("a.txt"), { name: "plain.txt", data: bytes("at hand") }, later("b.txt")] }),
+      issue(2, { archivedAt: WRITTEN, attachments: [later("c.txt")] }),
+    ]
+    const { fs, result } = await populated({ config: configuration(), issues })
+    expectOk(result)
+    expect(read).toEqual(["a.txt", "b.txt", "c.txt"])
+    expect(await readText(fs, "attachments/000001/a.txt")).toBe("content of a.txt")
+    expect(await readText(fs, "attachments/000001/plain.txt")).toBe("at hand")
+    expect(await readText(fs, ".napkid/archive/attachments/000002/c.txt")).toBe("content of c.txt")
+
+    read.length = 0
+    const refused = await populated({
+      config: configuration(),
+      issues: [issue(1, { attachments: [later("a.txt")] }), issue(2, { status: "nowhere" })],
+    })
+    expectError(refused.result, "VALIDATION_ERROR")
+    expect(read).toEqual([])
+  })
+
+  it("fails, with the name of the attachment, when its content cannot be read, and the folder is no workspace", async () => {
+    const gone = {
+      name: "gone.png",
+      data: async (): Promise<Uint8Array> => {
+        throw new Error("the temporary file is not there")
+      },
+    }
+    const { fs, result } = await populated({ config: configuration(), issues: [issue(1, { attachments: [gone] })] })
+    expect(expectError(result, "INTERNAL_ERROR").message).toBe(
+      'The attachment "gone.png" of issue 1 could not be read when it was to be written.',
+    )
+    expect(expectOk(await inspectDirectory(fs)).workspace).toBe(false)
+  })
+
   it("INV-12: writes no path of the machine and nothing that depends on it", async () => {
     const { fs, result } = await populated({ config: configuration(), issues: [RICH] })
     expectOk(result)

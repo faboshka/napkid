@@ -193,6 +193,7 @@ flowchart TD
   migrate --> github["github/: read the project through gh"]
   migrate --> mapping["mapping/: fields, configuration"]
   migrate --> issues["migration/issues.ts, text.ts: the issues napkid gets"]
+  migrate --> attachments["attachments/: find uploads, fetch them, rewrite references"]
   migrate --> generate["migration/generate.ts: claim, write, validate, undo"]
   migrate --> report["reporting/report.ts"]
   generate --> core["@napkid/core: populateWorkspace, openWorkspace"]
@@ -219,6 +220,9 @@ What makes a workspace of it:
 | `mapping/names.ts` | What napkid asks of a name, an ID, a tag, and a color, and how something from GitHub is made to fit. |
 | `migration/text.ts` | The four changes that make a text one that napkid can store: line endings, a code fence that is never closed, a line that is a marker, a character no file can hold. |
 | `migration/issues.ts` | The items as the issues napkid gets: IDs in the order of creation, status, priority, due date, tags, comments as updates with their author, the source identity, and beside each issue what was changed or filled in. |
+| `attachments/references.ts` | Which addresses are an upload of GitHub, the ways a text refers to one, and how a reference is rewritten: to a local file, or away. Code and everything else in a text are left alone. |
+| `attachments/download.ts` | Fetches an upload into a file: without credentials, from four named hosts, with every redirect looked at first, within limits of size, time, and redirects. The only place in the repository that opens a connection by itself. |
+| `attachments/process.ts` | The three modes: download the uploads of every issue and make them its attachments, leave the references as they are, or take them out. |
 | `migration/generate.ts` | Checks and claims the destination, has the core write the workspace, opens it as the app does and compares it with what was meant, and removes exactly what was written when anything fails. |
 | `reporting/report.ts` | The report of a migration, as JSON with everything and as Markdown for a person. |
 | `migration/migrate.ts` | The run: preflight, extraction, mapping, the dry run or the writing, the report. Everything of the outside world is given to it. |
@@ -226,7 +230,8 @@ What makes a workspace of it:
 
 The migrator writes no file of a workspace itself. It describes the workspace to
 `populateWorkspace` of the core ([ADR 0029](adr/0029-a-workspace-written-in-one-go.md)) and writes
-only its two report files, into `.napkid/import/`. `pnpm --filter @napkid/migrator build` makes the
+only its two report files, into `.napkid/import/`. What it downloads waits in a temporary folder
+outside the workspace, and the core reads each file from there when it writes it. `pnpm --filter @napkid/migrator build` makes the
 program one file, `apps/migrator/dist/cli.js`, because Node.js cannot run the source of the core as
 it is.
 

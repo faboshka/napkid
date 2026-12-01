@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest"
+import { type AttachmentMode, withoutDownloads } from "../attachments/process.ts"
 import type { ExtractedProject } from "../github/types.ts"
 import { mapConfiguration } from "../mapping/configuration.ts"
 import { resolveFields } from "../mapping/fields.ts"
@@ -22,15 +23,17 @@ import { buildReport, renderReport, sourceName } from "./report.ts"
 
 afterEach(removeFolders)
 
-function reportOf(project: ExtractedProject, mapping: Mapping = NO_MAPPING) {
+function reportOf(project: ExtractedProject, mapping: Mapping = NO_MAPPING, mode: AttachmentMode = "links-only") {
   const fields = resolveFields(project.fields, mapping)
   const configuration = mapConfiguration(project.title, fields, mapping)
-  const issues = prepareIssues(project, fields, configuration, MIGRATED_AT)
+  const prepared = prepareIssues(project, fields, configuration, MIGRATED_AT)
+  const issues = withoutDownloads(prepared, mode === "skip" ? "skip" : "links-only")
   return buildReport({
     project,
     fields,
     configuration,
     issues,
+    attachments: { mode, dryRun: mode === "download" },
     migratedAt: MIGRATED_AT,
     versions: { migrator: "9.9.9", workspaceSchema: 1, gh: "2.99.0" },
   })
@@ -126,7 +129,7 @@ describe("the migration report (spec 26)", () => {
         unreadable: 1,
         unsupported: 1,
       },
-      attachments: { processed: false },
+      attachments: { mode: "links-only", references: 0, downloaded: 0, failed: [], removed: 0, kept: 0 },
       history: { tried: false, events: 0 },
     })
     // The draft has no usable time and so the time of the migration: it sorts last.
@@ -285,7 +288,14 @@ describe("the migration report (spec 26)", () => {
         "",
         "## Attachments",
         "",
-        "Attachments were not processed: this version downloads nothing. Every reference in a description or a comment is kept as it is.",
+        "Nothing was downloaded: every reference to an upload of GitHub is kept as it is. napkid shows such an image as its address and does not fetch it.",
+        "",
+        "- Mode: links-only",
+        "- References to uploads: 0",
+        "- Downloaded: 0",
+        "- Failed: 0",
+        "- References removed: 0",
+        "- References kept as they are: 0",
         "",
         "## Historical activity",
         "",

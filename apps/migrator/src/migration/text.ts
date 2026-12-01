@@ -11,6 +11,28 @@ const MARKER =
   /^<!--[ \t]*napkid:(description|updates|update):(start|end)((?:[ \t]+[A-Za-z_][A-Za-z0-9_-]*="[^"]*")*)[ \t]*-->[ \t]*$/
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
 
+/** A code fence that is open: what opened it, and how long that was. */
+export interface Fence {
+  readonly character: string
+  readonly length: number
+}
+
+/** The fence that is open after a line, given the one that was open before it. */
+export function fenceAfter(open: Fence | null, line: string): Fence | null {
+  const fence = FENCE.exec(line)
+  if (fence === null) {
+    return open
+  }
+  const run = fence[1] ?? ""
+  const rest = fence[2] ?? ""
+  const character = run.charAt(0)
+  if (open === null) {
+    // As in CommonMark, a backtick fence cannot open on a line that has another backtick later on.
+    return character === "`" && rest.includes("`") ? null : { character, length: run.length }
+  }
+  return character === open.character && run.length >= open.length && /^[ \t]*$/.test(rest) ? null : open
+}
+
 function isMarker(line: string): boolean {
   const match = MARKER.exec(line)
   // Only the start of an update takes attributes; with them, any other marker is plain text to napkid.
@@ -44,22 +66,11 @@ export function storableText(source: string): { text: string; changes: TextChang
     changes.push("line endings")
   }
 
-  let open: { character: string; length: number } | null = null
+  let open: Fence | null = null
   let indented = false
   const lines = unix.split("\n").map((line) => {
     const wasOpen = open !== null
-    const fence = FENCE.exec(line)
-    if (fence !== null) {
-      const run = fence[1] ?? ""
-      const rest = fence[2] ?? ""
-      const character = run.charAt(0)
-      if (open === null) {
-        // As in CommonMark, a backtick fence cannot open on a line that has another backtick later on.
-        open = character === "`" && rest.includes("`") ? null : { character, length: run.length }
-      } else if (character === open.character && run.length >= open.length && /^[ \t]*$/.test(rest)) {
-        open = null
-      }
-    }
+    open = fenceAfter(open, line)
     if (wasOpen || open !== null || !isMarker(line)) {
       return line
     }
@@ -67,7 +78,7 @@ export function storableText(source: string): { text: string; changes: TextChang
     return ` ${line}`
   })
   if (open !== null) {
-    const { character, length } = open as { character: string; length: number }
+    const { character, length } = open as Fence
     if (lines.at(-1) === "") {
       lines.pop()
     }

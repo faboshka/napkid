@@ -120,11 +120,15 @@ export interface RunSetup {
   readonly url?: string
   /** Stands between the program and the fake GitHub CLI. */
   readonly wrapRunner?: (runner: GhRunner) => GhRunner
+  /** What answers a request for an upload. Without it, a request for one fails the test. */
+  readonly fetch?: typeof fetch
 }
 
 /** Runs the command line against a project and a folder that does not exist yet. */
 export async function runMigration(project: FakeProject, setup: RunSetup = {}) {
   const parent = await workFolder()
+  // Where the program keeps what it fetched until it is written: a folder beside, never in, the output.
+  const waiting = await workFolder()
   await setup.prepare?.(parent)
   const output = join(parent, "new workspace")
   const github = fakeGitHub(project, setup.github)
@@ -146,6 +150,12 @@ export async function runMigration(project: FakeProject, setup: RunSetup = {}) {
       return text
     },
     openFolder: setup.openFolder ?? ((path) => createNodeFileSystem(path)),
+    fetch:
+      setup.fetch ??
+      (async (input) => {
+        throw new Error(`The test did not expect a request for ${String(input)}`)
+      }),
+    temporaryDirectory: () => mkdtemp(join(waiting, "fetched-")),
     signal: setup.signal ?? new AbortController().signal,
     now: () => NOW,
     sleep: async () => {},
@@ -156,7 +166,7 @@ export async function runMigration(project: FakeProject, setup: RunSetup = {}) {
     setup.url ??
     `https://github.com/${project.ownerType === "user" ? "users" : "orgs"}/${project.owner}/projects/${project.number}`
   const code = await main(["github", "--project", url, "--output", output, ...(setup.args ?? [])], deps)
-  return { code, out, err, output, parent, github }
+  return { code, out, err, output, parent, github, waiting }
 }
 
 /** Runs the command line with arguments of the test's own. Starting `gh` fails the test: nothing here should need it. */
@@ -177,6 +187,10 @@ export async function runArguments(args: readonly string[], files: Readonly<Reco
       return text
     },
     openFolder: (path) => createNodeFileSystem(path),
+    fetch: async (input) => {
+      throw new Error(`The test did not expect a request for ${String(input)}`)
+    },
+    temporaryDirectory: () => workFolder(),
     signal: new AbortController().signal,
     now: () => NOW,
     sleep: async () => {},

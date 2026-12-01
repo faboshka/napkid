@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util"
 import { SCHEMA_VERSION } from "@napkid/contracts"
 import type { FileSystem } from "@napkid/core"
+import { ATTACHMENT_MODES, type AttachmentMode } from "./attachments/process.ts"
 import { MigratorError, type MigratorErrorCode } from "./errors.ts"
 import type { GhRunner } from "./github/gh.ts"
 import { parseProjectUrl } from "./github/project-url.ts"
@@ -20,19 +21,29 @@ Usage:
                         or https://github.com/orgs/NAME/projects/NUMBER
   --output <folder>     The folder of the new workspace. It must not exist; the folder it is in must.
   --config <file>       A mapping file, for what the discovery of the fields cannot settle
+  --attachments <mode>  What becomes of the files and images that were uploaded to GitHub:
+                        download (the default): fetch them and make them attachments of their issues
+                        links-only: leave every reference as the address it is
+                        skip: take the references out of the text
   --gh <path>           The GitHub CLI to use; gh from PATH otherwise
   --dry-run             Read and map everything, write nothing, and say what would be migrated
   --verbose             Say more: every page that is read, every issue
   --help                Show this text
   --version             Show the version
 
-The GitHub CLI must be installed and signed in (gh auth login). Nothing is ever written to GitHub.`
+The GitHub CLI must be installed and signed in (gh auth login). Nothing is ever written to GitHub.
+An upload is downloaded without credentials; one that GitHub does not hand out that way keeps its
+address in the text, and the report names it.`
 
 export interface MainDeps {
   /** What starts the GitHub CLI at the given path. */
   readonly runner: (ghPath: string) => GhRunner
   readonly readTextFile: (path: string) => Promise<string>
   readonly openFolder: (path: string) => FileSystem
+  /** What fetches an upload of GitHub. */
+  readonly fetch: typeof fetch
+  /** Makes a folder for what was fetched and is not written yet. */
+  readonly temporaryDirectory: () => Promise<string>
   readonly signal: AbortSignal
   readonly now: () => number
   readonly sleep: (milliseconds: number) => Promise<void>
@@ -55,9 +66,6 @@ function invalid(message: string): MigratorError {
 }
 
 function readArguments(args: readonly string[]) {
-  if (args.some((argument) => argument === "--attachments" || argument.startsWith("--attachments="))) {
-    throw invalid("--attachments is not available in this version: every reference to an attachment is kept as it is.")
-  }
   try {
     return parseArgs({
       args: [...args],
@@ -67,6 +75,7 @@ function readArguments(args: readonly string[]) {
         project: { type: "string" },
         output: { type: "string" },
         config: { type: "string" },
+        attachments: { type: "string" },
         gh: { type: "string" },
         "dry-run": { type: "boolean" },
         verbose: { type: "boolean" },
@@ -98,6 +107,10 @@ async function run(args: readonly string[], deps: MainDeps): Promise<void> {
   if (values.output.trim() === "" || values.gh?.trim() === "" || values.config?.trim() === "") {
     throw invalid("A path that is given must not be empty.")
   }
+  const attachments = (values.attachments ?? "download") as AttachmentMode
+  if (!ATTACHMENT_MODES.includes(attachments)) {
+    throw invalid(`--attachments is one of ${ATTACHMENT_MODES.join(", ")}; "${values.attachments}" is none of them.`)
+  }
   const project = parseProjectUrl(values.project)
   let mapping: Mapping = NO_MAPPING
   if (values.config !== undefined) {
@@ -112,6 +125,7 @@ async function run(args: readonly string[], deps: MainDeps): Promise<void> {
       project,
       output: values.output,
       mapping,
+      attachments,
       dryRun: values["dry-run"] === true,
       verbose: values.verbose === true,
     },
@@ -122,6 +136,8 @@ async function run(args: readonly string[], deps: MainDeps): Promise<void> {
       sleep: deps.sleep,
       log: deps.out,
       openFolder: deps.openFolder,
+      fetch: deps.fetch,
+      temporaryDirectory: deps.temporaryDirectory,
     },
   )
 }

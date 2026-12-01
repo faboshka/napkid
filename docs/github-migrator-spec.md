@@ -349,9 +349,7 @@ napkid-migrate github `
 | `--help` | No | false |
 | `--version` | No | false |
 
-`--attachments` is accepted from M3 on, which builds what it chooses between. Until then it is
-refused, and every reference to an attachment stays as it is
-([ADR 0030](adr/0030-baseline-migrator-open-points.md)).
+`--attachments` takes `download`, `links-only`, or `skip` ([20](#20-attachment-policies)).
 
 ### 6.4 Naming the project
 
@@ -1049,6 +1047,13 @@ becomes
 An `<img>` element that refers to a downloaded attachment becomes a Markdown image, because napkid
 shows raw HTML as text.
 
+As built ([ADR 0031](adr/0031-attachments-open-points.md)): an address that stood by itself becomes
+the Markdown the core writes for an attachment. A file that napkid does not show as an image, such
+as a video, is linked, also where it was written as an image. An upload is fetched once for an
+issue, however often its text refers to it. The name of the file is the one GitHub's answer gives,
+else the last part of the address when that is a file name, else what the reference called it with
+the ending of its type.
+
 ### 20.3 links-only
 
 References stay as they are, and nothing is downloaded. The app does not fetch remote images: it
@@ -1059,6 +1064,9 @@ shows the alternative text and the address. That is expected.
 Recognized references are removed and nothing is downloaded. The Markdown around them, other
 links, ordinary text, and a useful label or alternative text stay. A paragraph or a comment is not
 removed because it held an attachment.
+
+The text of a link and the description of an image are what stays of a reference. A description
+that is only the word GitHub puts there by itself, `image`, is not kept.
 
 ### 20.5 Failed downloads
 
@@ -1072,6 +1080,21 @@ unsafe content or names.
 Only resources of GitHub that are explicitly allowed. There is no general downloader for addresses
 found in issues. Links to other sites stay unchanged.
 
+Recognized are the uploads of GitHub, by the form of their address:
+
+```text
+https://github.com/user-attachments/assets/<id>
+https://github.com/user-attachments/files/<number>/<name>
+https://github.com/OWNER/REPO/assets/<number>/<id>
+https://github.com/OWNER/REPO/files/<number>/<name>
+https://user-images.githubusercontent.com/<number>/<name>
+```
+
+An address with a query or a fragment is not recognized: a signed address expires. A reference is
+found where it is written as a Markdown image or link, as an `<img>` element, as the address in
+another element, between angle brackets, or by itself; never inside code
+([ADR 0031](adr/0031-attachments-open-points.md)).
+
 ### 20.7 Authentication
 
 The existing `gh` session where it can be used safely for the resource. Not every private
@@ -1079,15 +1102,35 @@ attachment can be reached with it. Where a download cannot be done safely and si
 stays and the failure is reported. Credentials are never taken out of `gh` or stored to reach more
 attachments.
 
+As built: no credentials are sent for an upload, and the `gh` session is not used for one. What
+GitHub hands out without credentials is downloaded: the uploads of public repositories. An upload
+of a private repository answers 404 and is a failed download
+([ADR 0031](adr/0031-attachments-open-points.md)).
+
 ### 20.8 Redirects
 
 Addresses and every redirect are validated. HTTPS only. Credentials of GitHub never go to another
 host. No address may reach the local machine or a private network.
 
+Four hosts may be asked, and no other: `github.com`, `user-images.githubusercontent.com`,
+`objects.githubusercontent.com`, and `github-production-user-asset-6210df.s3.amazonaws.com`. The
+last two are where GitHub sends a request for an upload on to. A redirect is looked at before it
+is followed, and one to any other host, to another scheme, or to a port of its own ends the
+download.
+
 ### 20.9 Limits
 
 On the size of a file, the duration of a download, the number of redirects, and the downloads that
-run at once. The values are chosen in M3 and documented. There is no administration of attachments.
+run at once. There is no administration of attachments.
+
+| Limit | Value |
+|---|---|
+| The size of a file | 100 MB |
+| The time of one request, to its last byte | 60 seconds |
+| Redirects | 3 |
+| Downloads at once | 1 |
+
+A download is not tried a second time. An answer that is a page is not taken for a file.
 
 ### 20.10 Ownership
 
@@ -1248,7 +1291,7 @@ A workspace that fails any of these is removed as in [22.3](#223-a-failed-migrat
 validating need neither `gh` nor a network.
 
 The counter of IDs is read before the workspace is opened, because opening moves it past every ID
-that is there. Attachments are checked from M3 on; before it there are none.
+that is there.
 
 ---
 
@@ -1423,7 +1466,9 @@ source identifiers.
 - Raw answers of the API are not kept. They are processed in memory, or in temporary files where
   that is needed.
 - Temporary files are in a controlled local directory with fitting permissions, are not logged,
-  and are removed after success and, where safe, after failure.
+  and are removed after success and, where safe, after failure. The only ones are the uploads that
+  were fetched and wait for the workspace to be written: they are in a folder of their own in the
+  system's place for temporary files, which the migrator removes however the run ends.
 - A migration of a private project makes local copies of private content. The documentation says
   so. The workspace is not encrypted.
 
@@ -1799,7 +1844,6 @@ documents (ASCII, mermaid diagrams, the name written `napkid`); that is not list
 | 6.5, 21, 22 | A staging directory beside the destination, then a rename that does not replace | The destination is created exclusively and written in place; `config.yaml` last | A rename replaces an empty directory on POSIX; renaming a tree that was just written is fragile on Windows; the core needs its root to exist; an exclusive create is atomic everywhere |
 | 7.1 | - | `.cmd` and `.bat` are refused | They cannot be started without a shell |
 | 7.4 | - | `gh` is started with its prompts switched off | The program never asks (6.7), so neither may `gh` |
-| 6.3 | `--attachments` among the arguments | Accepted from M3 on | The baseline has nothing for it to choose between |
 | 7.7, 28.5 | Read-only as a rule | Read-only by a fixed list of invocations and constant queries, with a test | A rule that a test can hold |
 | 8.1 | - | Adds: the items are asked for in both states, archived and not | Left to itself GitHub lists only those that are not archived |
 | 8.5 | Honor what an answer says about when to come back | A fixed pause after a rate limit | `gh` does not pass on the header that says it |
@@ -1822,6 +1866,7 @@ documents (ASCII, mermaid diagrams, the name written `napkid`); that is not list
 | 19.2, 26.2 | `.kanban/` | `.napkid/` | The name of the directory |
 | 19.4 | An import-time value "if required" | `completed_at` and `archived_at` get the time of the migration when GitHub gives none, which for `archived_at` is always | A completed status without `completed_at` is a warning on the board; GitHub records no time of archiving |
 | 20.2 | Rewrite Markdown references | Also `<img>` elements of downloaded attachments | Raw HTML is shown as text |
+| 20.2, 20.4, 20.6 to 20.9 | Rules in general terms, values "chosen in M3" | The forms that are recognized, the hosts, the limits, and that no credentials are sent | Built in M3 ([ADR 0031](adr/0031-attachments-open-points.md)), on what the spike of M1 showed |
 | 23 | A list of properties | The same, as what opening through the core must show; the counter of IDs is read before opening | There is no validator apart from opening; opening is what the app does, and it corrects the counter |
 | 24.5 | Four exit codes | The same, with what counts as "invalid arguments" | A script has to tell a wrong call from a failed run |
 | 26.3 | Contents of the report | Adds: the changes made for napkid (texts, names, titles, labels) | Every adjustment of 12.1, 14.2, 16.3, and 16.4 has to be visible |
@@ -1832,10 +1877,10 @@ documents (ASCII, mermaid diagrams, the name written `napkid`); that is not list
 | 32 | Phases 0 to 5 | M0 to M5; the review of Phase 0 is part of M0 | spec.md has phases 0 to 7 of its own |
 | 33 | Scenarios A to M | MIG-A to MIG-M | spec.md 18.5 uses the bare letters in test titles |
 
-Not changed in substance: sections 1, 2.1 to 2.5, 4.1, 4.2, 6.1, 6.2, 6.4, 6.6, 6.7, 7.2, 7.3, 7.5,
+Not changed in substance: sections 1, 2.1 to 2.5, 4.1, 4.2, 6.1 to 6.4, 6.6, 6.7, 7.2, 7.3, 7.5,
 7.6, 8.2 to 8.4, 8.6, 9, 10.1, 10.3, 10.4, 11, 12.4 to 12.6, 13.3, 14.3, 15.3, 16.1, 17.1, 17.2,
-17.6, 17.7, 18.1 to 18.3, 18.7, 19.1, 19.3, 19.5, 20.1, 20.3 to 20.12, 24.1 to 24.4, 25, 27,
-28.1 to 28.4, 28.6, 35, 36, 37.
+17.6, 17.7, 18.1 to 18.3, 18.7, 19.1, 19.3, 19.5, 20.1, 20.3, 20.5, 20.10 to 20.12, 24.1 to 24.4,
+25, 28.1 to 28.4, 28.6, 35, 36, 37.
 
 ---
 

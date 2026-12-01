@@ -267,6 +267,16 @@ async function faultOf(fs: FileSystem, session: WorkspaceSession, model: Workspa
     ) {
       return `${name} does not have the updates that were written`
     }
+    // Every attachment is with its issue, and the text refers to each (spec 23).
+    const attached = await session.listAttachments(wanted.id)
+    const names = wanted.attachments.map((attachment) => attachment.name).sort()
+    if (
+      !attached.ok ||
+      !isDeepStrictEqual(attached.data.map((attachment) => attachment.name).sort(), names) ||
+      attached.data.some((attachment) => !attachment.referenced)
+    ) {
+      return `${name} does not have the attachments that were written, each referred to by its text`
+    }
     // The first revision is the file (INV-6): the history starts with what is there.
     const revisions = await session.listRevisions(wanted.id)
     const first = await session.getRevision(wanted.id, 1)
@@ -311,6 +321,10 @@ async function faultOf(fs: FileSystem, session: WorkspaceSession, model: Workspa
     if (detail.data.revisions !== 1 || detail.data.issue.updates.length !== wanted.updates.length) {
       return `${name} does not have its first revision and its updates`
     }
+    const names = wanted.attachments.map((attachment) => attachment.name).sort()
+    if (!isDeepStrictEqual([...detail.data.attachments].sort(), names)) {
+      return `${name} does not have the attachments that were written`
+    }
   }
 
   return null
@@ -326,7 +340,11 @@ export async function validateWorkspace(
   model: WorkspaceModel,
 ): Promise<void> {
   const invalid = (reason: string) =>
-    new MigratorError("WORKSPACE_INVALID", `The workspace was written and does not open as it should: ${reason}.`)
+    new MigratorError(
+      "WORKSPACE_INVALID",
+      // What the core says ends with a full stop of its own.
+      `The workspace was written and does not open as it should: ${reason.replace(/\.$/, "")}.`,
+    )
   // Looked at before the workspace is opened: opening moves the counter of IDs past every ID it
   // finds, and what is checked here is what was written. The next issue must get an ID that nothing
   // has (INV-8).

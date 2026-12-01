@@ -89,6 +89,7 @@ describe("napkid-migrate github", () => {
       "Active issues:   3",
       "Archived issues: 0",
       "Updates:         2",
+      "Attachments:     0",
       "Skipped items:   1",
       "Warnings:        2",
       "  - 1 pull request was skipped: pull requests are not migrated.",
@@ -406,6 +407,7 @@ describe("napkid-migrate github --dry-run (spec 6.6)", () => {
       "Active issues:   1",
       "Archived issues: 1",
       "Updates:         1",
+      "Attachments:     0",
       "Skipped items:   1",
       "Warnings:        3",
       "  - 1 pull request was skipped: pull requests are not migrated.",
@@ -742,12 +744,12 @@ describe("napkid-migrate: its arguments (spec 6.3, 24.5)", () => {
         "ARGUMENTS_INVALID: A path that is given must not be empty.",
       ],
       [
-        ["github", "--project", URL, "--output", output, "--attachments", "download"],
-        "ARGUMENTS_INVALID: --attachments is not available in this version: every reference to an attachment is kept as it is.",
+        ["github", "--project", URL, "--output", output, "--attachments", "all"],
+        'ARGUMENTS_INVALID: --attachments is one of download, links-only, skip; "all" is none of them.',
       ],
       [
-        ["github", "--project", URL, "--output", output, "--attachments=skip"],
-        "ARGUMENTS_INVALID: --attachments is not available in this version: every reference to an attachment is kept as it is.",
+        ["github", "--project", URL, "--output", output, "--attachments="],
+        'ARGUMENTS_INVALID: --attachments is one of download, links-only, skip; "" is none of them.',
       ],
     ]
     for (const [args, message] of cases) {

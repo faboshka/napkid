@@ -1,7 +1,9 @@
+import type { AttachmentMode, MigratedIssue } from "../attachments/process.ts"
+import { referencesIn } from "../attachments/references.ts"
 import type { ExtractedProject, GitHubSource } from "../github/types.ts"
 import type { MappedConfiguration } from "../mapping/configuration.ts"
 import type { FieldMapping } from "../mapping/fields.ts"
-import type { FallbackTime, PreparedIssue } from "../migration/issues.ts"
+import type { FallbackTime } from "../migration/issues.ts"
 import type { TextChange } from "../migration/text.ts"
 
 // The report of a migration (migrator spec 26): what was migrated, what was changed so that napkid
@@ -62,7 +64,19 @@ export interface MigrationReport {
     readonly unreadable: number
     readonly unsupported: number
   }
-  readonly attachments: { readonly processed: false; readonly note: string }
+  readonly attachments: {
+    readonly mode: AttachmentMode
+    /** How often a description or a comment refers to an upload of GitHub. */
+    readonly references: number
+    readonly downloaded: number
+    /** Uploads that could not be downloaded, each with its address and the reason. Their references stay. */
+    readonly failed: readonly (IssueReference & { readonly address: string; readonly reason: string })[]
+    /** References that were taken out of the text. */
+    readonly removed: number
+    /** References that are still the addresses they were. */
+    readonly kept: number
+    readonly note: string
+  }
   readonly history: { readonly tried: false; readonly events: 0; readonly note: string }
   readonly changes: {
     readonly names: readonly { readonly what: string; readonly from: string; readonly to: string }[]
@@ -91,7 +105,9 @@ export interface ReportInput {
   readonly project: ExtractedProject
   readonly fields: FieldMapping
   readonly configuration: MappedConfiguration
-  readonly issues: readonly PreparedIssue[]
+  readonly issues: readonly MigratedIssue[]
+  /** The mode that was asked for, and whether this was a dry run, which fetches nothing. */
+  readonly attachments: { readonly mode: AttachmentMode; readonly dryRun: boolean }
   readonly migratedAt: string
   readonly versions: { readonly migrator: string; readonly workspaceSchema: number; readonly gh: string }
 }
@@ -101,8 +117,18 @@ export function sourceName(source: GitHubSource): string {
   return source.kind === "issue" ? `${source.repository}#${source.number}` : `draft ${source.draftIssueId}`
 }
 
-const ATTACHMENTS_NOTE =
-  "Attachments were not processed: this version downloads nothing. Every reference in a description or a comment is kept as it is."
+function attachmentsNote(mode: AttachmentMode, dryRun: boolean, uploads: number): string {
+  if (mode === "skip") {
+    return "Nothing was downloaded, and every reference to an upload of GitHub was taken out of the text."
+  }
+  if (mode === "links-only") {
+    return "Nothing was downloaded: every reference to an upload of GitHub is kept as it is. napkid shows such an image as its address and does not fetch it."
+  }
+  if (dryRun) {
+    return `A dry run downloads nothing. A migration would ask GitHub for ${plural(uploads, "upload", "uploads")}.`
+  }
+  return "Uploads of GitHub were downloaded where GitHub hands them out without credentials, and are attachments of their issues now. A reference to an upload that could not be downloaded is kept as it is."
+}
 const HISTORY_NOTE =
   "Historical activity was not imported: this version does not read it. The workspace holds the current state of every issue and every comment that could be read, as napkid updates. No history was made up: the first revision of each issue records the file as the migration wrote it."
 
@@ -110,10 +136,21 @@ function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`
 }
 
+/** The addresses of the uploads an issue still refers to. */
+function uploadsOf(one: MigratedIssue): string[] {
+  return [one.issue.description, ...one.issue.updates.map((update) => update.text)]
+    .flatMap(referencesIn)
+    .flatMap((found) => (found.kind === "linked image" ? [found.url, found.target] : [found.url]))
+}
+
 export function buildReport(input: ReportInput): MigrationReport {
   const { project, fields, configuration, issues, migratedAt, versions } = input
-  const reference = (one: PreparedIssue): IssueReference => ({ id: one.issue.id, source: sourceName(one.source) })
-  const where = (test: (one: PreparedIssue) => boolean) => issues.filter(test).map(reference)
+  const reference = (one: MigratedIssue): IssueReference => ({ id: one.issue.id, source: sourceName(one.source) })
+  const where = (test: (one: MigratedIssue) => boolean) => issues.filter(test).map(reference)
+  const sum = (count: (one: MigratedIssue) => number) => issues.reduce((total, one) => total + count(one), 0)
+  const failedDownloads = issues.flatMap((one) =>
+    one.attachments.failed.map(({ url, reason }) => ({ ...reference(one), address: url, reason })),
+  )
   const fallback = (time: FallbackTime) => where((one) => one.notes.fallbackTimes.includes(time))
 
   const skippedFor = (reason: string) => project.skipped.filter((item) => item.reason === reason).length
@@ -197,6 +234,11 @@ export function buildReport(input: ReportInput): MigrationReport {
     unknownAuthors.reduce((sum, one) => sum + one.comments, 0),
     (n) => `${plural(n, "comment has", "comments have")} an author that GitHub no longer knows.`,
   )
+  warn(
+    failedDownloads.length,
+    (n) =>
+      `${plural(n, "upload", "uploads")} could not be downloaded. ${n === 1 ? "Its reference is" : "Their references are"} kept as ${n === 1 ? "it is" : "they are"}.`,
+  )
   if (configuration.priorityOrder === "as on GitHub") {
     messages.push(
       "The order of the priorities is the order of the options on GitHub, which need not be an order of importance. A mapping file can give one, as priorities.order.",
@@ -241,7 +283,20 @@ export function buildReport(input: ReportInput): MigrationReport {
       not_mapped: fields.unmapped.map((field) => ({ name: field.name, type: field.dataType })),
     },
     counts,
-    attachments: { processed: false, note: ATTACHMENTS_NOTE },
+    attachments: {
+      mode: input.attachments.mode,
+      references: sum((one) => one.attachments.references),
+      downloaded: sum((one) => one.attachments.downloaded),
+      failed: failedDownloads,
+      removed: sum((one) => one.attachments.removed),
+      kept: sum((one) => one.attachments.kept),
+      note: attachmentsNote(
+        input.attachments.mode,
+        input.attachments.dryRun,
+        // Each upload once for each issue that refers to it: what a migration would ask for.
+        sum((one) => new Set(uploadsOf(one)).size),
+      ),
+    },
     history: { tried: false, events: 0, note: HISTORY_NOTE },
     changes: {
       names: configuration.changes.map(({ what, from, to }) => ({ what, from, to })),
@@ -359,6 +414,19 @@ export function renderReport(report: MigrationReport): string {
     "## Attachments",
     "",
     report.attachments.note,
+    "",
+    `- Mode: ${report.attachments.mode}`,
+    `- References to uploads: ${report.attachments.references}`,
+    `- Downloaded: ${report.attachments.downloaded}`,
+    `- Failed: ${report.attachments.failed.length}`,
+    `- References removed: ${report.attachments.removed}`,
+    `- References kept as they are: ${report.attachments.kept}`,
+    ...report.attachments.failed
+      .slice(0, SHOWN)
+      .map((one) => `  - ${String(one.id).padStart(6, "0")} (${one.source}): ${one.address}: ${one.reason}`),
+    ...(report.attachments.failed.length > SHOWN
+      ? [`  - and ${report.attachments.failed.length - SHOWN} more: all of them are in migration-report.json`]
+      : []),
     "",
     "## Historical activity",
     "",
