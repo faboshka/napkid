@@ -12,7 +12,9 @@ import { MigratorError } from "../errors.ts"
 import { extractProject } from "../github/extract.ts"
 import { createGh, type GhRunner } from "../github/gh.ts"
 import { DEFAULT_RETRY } from "../github/graphql.ts"
+import { readHistory, recordsChangesOf } from "../github/history.ts"
 import type { ProjectReference } from "../github/project-url.ts"
+import type { ExtractedHistory } from "../github/types.ts"
 import { mapConfiguration } from "../mapping/configuration.ts"
 import { resolveFields } from "../mapping/fields.ts"
 import type { Mapping } from "../mapping/mapping-file.ts"
@@ -138,8 +140,35 @@ export async function migrate(options: MigrationOptions, deps: MigrationDeps): P
   log(`  Due date: ${fields.dueDate?.name ?? "not mapped"}`)
   log("")
 
+  // A change of status on GitHub is one of the field of that name (spec 18.5). Where another field
+  // gives the workspace its statuses, or none does, such a change says nothing about an issue here.
+  let history: ExtractedHistory | null = null
+  if (recordsChangesOf(fields.status)) {
+    log("Reading the history...")
+    history = await readHistory(
+      {
+        gh,
+        retry: DEFAULT_RETRY,
+        sleep: deps.sleep,
+        onIssues: (settled, total) => {
+          if (options.verbose) {
+            log(`  ${settled} / ${total} issues asked`)
+          }
+        },
+      },
+      project,
+    )
+    const found = [...history.changes.values()].reduce((sum, changes) => sum + changes.length, 0)
+    log(`  ${found} ${found === 1 ? "change" : "changes"} of status`)
+    if (history.unread.size > 0) {
+      log(`  ${history.unread.size} ${history.unread.size === 1 ? "issue" : "issues"} unavailable`)
+    }
+    log("")
+    proceed()
+  }
+
   const migratedAt = formatTimestamp(deps.now())
-  const prepared = prepareIssues(project, fields, configuration, migratedAt)
+  const prepared = prepareIssues(project, fields, configuration, migratedAt, history)
   if (options.verbose) {
     for (const one of prepared) {
       const place = one.issue.archivedAt === null ? one.issue.status : "archive"
@@ -191,6 +220,7 @@ export async function migrate(options: MigrationOptions, deps: MigrationDeps): P
       configuration,
       issues,
       attachments: { mode: options.attachments, dryRun: options.dryRun },
+      history,
       migratedAt,
       versions: { migrator: MIGRATOR_VERSION, workspaceSchema: SCHEMA_VERSION, gh: ghVersion },
     })

@@ -32,6 +32,8 @@ Usage:
   --version             Show the version
 
 The GitHub CLI must be installed and signed in (gh auth login). Nothing is ever written to GitHub.
+Where GitHub has the change of status that brought an issue into its completed status, the time of
+that change is its time of completion; nothing else of the past of an issue is migrated.
 An upload is downloaded without credentials; one that GitHub does not hand out that way keeps its
 address in the text, and the report names it.`
 

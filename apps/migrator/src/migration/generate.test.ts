@@ -180,7 +180,7 @@ describe("validation by opening (spec 23)", () => {
   const configuration = mapConfiguration(project.title, fields, NO_MAPPING)
   const model: WorkspaceModel = {
     config: configuration.config,
-    issues: prepareIssues(project, fields, configuration, MIGRATED_AT).map((one) => one.issue),
+    issues: prepareIssues(project, fields, configuration, MIGRATED_AT, null).map((one) => one.issue),
   }
 
   async function workspace(written: WorkspaceModel = model) {

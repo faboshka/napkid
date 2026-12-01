@@ -12,18 +12,16 @@ flowchart TD
   preload["apps/desktop: preload"] --> contracts
   renderer["apps/desktop: renderer"] --> contracts
   core --> contracts
-  migrator["apps/migrator"] -.-> core
-  migrator -.-> contracts
+  migrator["apps/migrator"] --> core
+  migrator --> contracts
 ```
-
-The dotted arrows are allowed and not used yet: the migrator does not write a workspace before M2.
 
 | Package | Holds today |
 |---|---|
 | `packages/contracts` | Error codes, the result envelope, channel names, the schemas of the `app` calls, the type of the preload API; the value rules of the issue fields, the schema of the configuration, and the shapes of issues, changes, Problems, and Warnings. Depends on Zod only. |
 | `packages/core` | The storage core: reading and editing issue files, configuration, transactions, lock, workspace session. See [below](#the-storage-core-packagescore). The app uses its durable write for the preferences file. |
 | `apps/desktop` | The Electron app: `src/main`, `src/preload`, `src/renderer`, end-to-end tests in `e2e`. |
-| `apps/migrator` | The GitHub migrator, a program of its own ([specification](github-migrator-spec.md)). Today: reading a GitHub Project through the GitHub CLI. See [below](#the-migrator-appsmigrator). Depends on Zod only. |
+| `apps/migrator` | The GitHub migrator, a program of its own ([specification](github-migrator-spec.md)). It reads a GitHub Project through the GitHub CLI and has the core write the workspace. See [below](#the-migrator-appsmigrator). Depends on the core, the contracts, Zod, and `yaml`. |
 
 Workspace packages are consumed as TypeScript source; nothing is built before it is imported.
 
@@ -208,6 +206,8 @@ The reading side, in `src/github`:
 | `graphql.ts` | Reads an answer: the data in the form a query asks for, the errors beside it, and what a refusal means. Sends a request again after a failure that passes, a bounded number of times. |
 | `queries.ts` | Every query the migrator has, as constants, each with the form of its answer. |
 | `extract.ts` | Reads a project: fields, items whether archived or not, and for each issue its field values, labels, and comments, every connection to its end, counted against what GitHub counts. |
+| `history.ts` | Reads the changes of status of every issue, in requests of its own after the project is read, and keeps those of this project. What fails here is named and never ends a run ([ADR 0032](adr/0032-historical-activity-open-points.md)). |
+| `connection.ts` | What the two readings share: a connection read to its end, a thing that comes twice kept once, and the requests counted. |
 | `types.ts` | What was read, in the one form the rest works with. |
 
 What makes a workspace of it:
@@ -219,13 +219,13 @@ What makes a workspace of it:
 | `mapping/configuration.ts` | The configuration of the new workspace: statuses with their categories and the default, priorities from the lowest to the highest, the modes of the fields, automatic archiving off. |
 | `mapping/names.ts` | What napkid asks of a name, an ID, a tag, and a color, and how something from GitHub is made to fit. |
 | `migration/text.ts` | The four changes that make a text one that napkid can store: line endings, a code fence that is never closed, a line that is a marker, a character no file can hold. |
-| `migration/issues.ts` | The items as the issues napkid gets: IDs in the order of creation, status, priority, due date, tags, comments as updates with their author, the source identity, and beside each issue what was changed or filled in. |
+| `migration/issues.ts` | The items as the issues napkid gets: IDs in the order of creation, status, priority, due date, tags, comments as updates with their author, the source identity, the time of completion from a change of status where GitHub has the one that counts, and beside each issue what was changed or filled in. |
 | `attachments/references.ts` | Which addresses are an upload of GitHub, the ways a text refers to one, and how a reference is rewritten: to a local file, or away. Code and everything else in a text are left alone. |
 | `attachments/download.ts` | Fetches an upload into a file: without credentials, from four named hosts, with every redirect looked at first, within limits of size, time, and redirects. The only place in the repository that opens a connection by itself. |
 | `attachments/process.ts` | The three modes: download the uploads of every issue and make them its attachments, leave the references as they are, or take them out. |
 | `migration/generate.ts` | Checks and claims the destination, has the core write the workspace, opens it as the app does and compares it with what was meant, and removes exactly what was written when anything fails. |
 | `reporting/report.ts` | The report of a migration, as JSON with everything and as Markdown for a person. |
-| `migration/migrate.ts` | The run: preflight, extraction, mapping, the dry run or the writing, the report. Everything of the outside world is given to it. |
+| `migration/migrate.ts` | The run: preflight, extraction, mapping, the history, the dry run or the writing, the report. Everything of the outside world is given to it. |
 | `main.ts`, `cli.ts` | The arguments and the exit code; and the entry, which is the one place that touches the process. |
 
 The migrator writes no file of a workspace itself. It describes the workspace to

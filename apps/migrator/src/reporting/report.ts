@@ -1,9 +1,10 @@
 import type { AttachmentMode, MigratedIssue } from "../attachments/process.ts"
 import { referencesIn } from "../attachments/references.ts"
-import type { ExtractedProject, GitHubSource } from "../github/types.ts"
+import { STATUS_FIELD } from "../github/history.ts"
+import type { ExtractedHistory, ExtractedProject, GitHubSource } from "../github/types.ts"
 import type { MappedConfiguration } from "../mapping/configuration.ts"
 import type { FieldMapping } from "../mapping/fields.ts"
-import type { FallbackTime } from "../migration/issues.ts"
+import type { Completion, FallbackTime } from "../migration/issues.ts"
 import type { TextChange } from "../migration/text.ts"
 
 // The report of a migration (migrator spec 26): what was migrated, what was changed so that napkid
@@ -77,7 +78,26 @@ export interface MigrationReport {
     readonly kept: number
     readonly note: string
   }
-  readonly history: { readonly tried: false; readonly events: 0; readonly note: string }
+  readonly history: {
+    /** Whether GitHub was asked for the changes of status of the issues. */
+    readonly tried: boolean
+    /** Changes of status in this project that were read. */
+    readonly events: number
+    /** Changes on the same timelines that belong to other projects, and were left out. */
+    readonly other_projects: number
+    /** The issues in a completed status, by where their time of completion comes from. */
+    readonly completion: {
+      readonly from_github: readonly (IssueReference & { readonly at: string })[]
+      readonly from_migration: readonly (IssueReference & { readonly reason: Completion })[]
+    }
+    /** Issues whose changes could not be read, each with the reason. */
+    readonly not_read: readonly (IssueReference & { readonly reason: string })[]
+    /** Every change that was read, by issue, the oldest first. A status is null where there was none. */
+    readonly changes: readonly (IssueReference & {
+      readonly changes: readonly { readonly at: string; readonly from: string | null; readonly to: string | null }[]
+    })[]
+    readonly note: string
+  }
   readonly changes: {
     readonly names: readonly { readonly what: string; readonly from: string; readonly to: string }[]
     readonly titles: readonly IssueReference[]
@@ -108,6 +128,8 @@ export interface ReportInput {
   readonly issues: readonly MigratedIssue[]
   /** The mode that was asked for, and whether this was a dry run, which fetches nothing. */
   readonly attachments: { readonly mode: AttachmentMode; readonly dryRun: boolean }
+  /** What was read of the changes of status; null when GitHub was not asked for them. */
+  readonly history: ExtractedHistory | null
   readonly migratedAt: string
   readonly versions: { readonly migrator: string; readonly workspaceSchema: number; readonly gh: string }
 }
@@ -129,8 +151,30 @@ function attachmentsNote(mode: AttachmentMode, dryRun: boolean, uploads: number)
   }
   return "Uploads of GitHub were downloaded where GitHub hands them out without credentials, and are attachments of their issues now. A reference to an upload that could not be downloaded is kept as it is."
 }
-const HISTORY_NOTE =
-  "Historical activity was not imported: this version does not read it. The workspace holds the current state of every issue and every comment that could be read, as napkid updates. No history was made up: the first revision of each issue records the file as the migration wrote it."
+const HISTORY_HELD =
+  "The workspace holds the current state of every issue and every comment that could be read, as napkid updates. No history was made up: the first revision of each issue records the file as the migration wrote it."
+
+/** What the report says about the past: what was asked of GitHub, what became of it, and what was never asked (spec 18, 26.3). */
+function historyNote(fields: FieldMapping, history: ExtractedHistory | null, events: number, issues: number): string {
+  if (history === null) {
+    const why =
+      fields.status === null
+        ? "no field of the project gives the workspace its statuses, so a change of status on GitHub says nothing about an issue here"
+        : `GitHub records the changes of the field "${STATUS_FIELD}", and the statuses of this workspace come from the field "${fields.status.name}"`
+    return `Historical activity was not read: ${why}. ${HISTORY_HELD}`
+  }
+  return `GitHub was asked for the changes of status of every issue in this project and has ${plural(events, "change", "changes")} on ${plural(issues, "issue", "issues")}. migration-report.json lists them by issue. None is written into the history of an issue: a napkid revision is a complete copy of the file, and GitHub has no such copy of the past. What a change gives is the time of completion, where the last change of an issue went to the status it has now. GitHub need not have every change. ${HISTORY_HELD}`
+}
+
+/** Why an issue in a completed status has the time of the migration as its time of completion. */
+const WHY_NOT_FROM_GITHUB: Readonly<Record<Exclude<Completion, "change of status">, string>> = {
+  "changes not read": "the changes of status were not read",
+  draft: "it is a draft issue, which has no changes of status on GitHub",
+  "issue not read": "its changes of status could not be read",
+  "no change": "GitHub has no change of status for it in this project",
+  "another name": "its last change went to another name than its status has today",
+  "unusable time": "one of its changes has a time that cannot be used",
+}
 
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`
@@ -144,7 +188,7 @@ function uploadsOf(one: MigratedIssue): string[] {
 }
 
 export function buildReport(input: ReportInput): MigrationReport {
-  const { project, fields, configuration, issues, migratedAt, versions } = input
+  const { project, fields, configuration, issues, migratedAt, versions, history } = input
   const reference = (one: MigratedIssue): IssueReference => ({ id: one.issue.id, source: sourceName(one.source) })
   const where = (test: (one: MigratedIssue) => boolean) => issues.filter(test).map(reference)
   const sum = (count: (one: MigratedIssue) => number) => issues.reduce((total, one) => total + count(one), 0)
@@ -179,6 +223,28 @@ export function buildReport(input: ReportInput): MigrationReport {
   const unknownAuthors = issues.flatMap((one) =>
     one.notes.unknownAuthors === 0 ? [] : [{ ...reference(one), comments: one.notes.unknownAuthors }],
   )
+  const changesByIssue = issues.flatMap((one) => {
+    const changes = history?.changes.get(one.projectItemId) ?? []
+    return changes.length === 0
+      ? []
+      : [{ ...reference(one), changes: changes.map(({ at, from, to }) => ({ at, from, to })) }]
+  })
+  const events = changesByIssue.reduce((total, one) => total + one.changes.length, 0)
+  const completed = issues.filter((one) => one.notes.completion !== null)
+  const fromGitHub = completed.flatMap((one) =>
+    one.notes.completion === "change of status" && one.issue.completedAt !== null
+      ? [{ ...reference(one), at: one.issue.completedAt }]
+      : [],
+  )
+  const fromMigration = completed.flatMap((one) =>
+    one.notes.completion === null || one.notes.completion === "change of status"
+      ? []
+      : [{ ...reference(one), reason: one.notes.completion }],
+  )
+  const notRead = issues.flatMap((one) => {
+    const reason = history?.unread.get(one.projectItemId)
+    return reason === undefined ? [] : [{ ...reference(one), reason }]
+  })
   const standard = configuration.config.statuses.options.find(
     (option) => option.id === configuration.config.statuses.default,
   )
@@ -211,10 +277,15 @@ export function buildReport(input: ReportInput): MigrationReport {
       `The project has no status field: the workspace has napkid's own statuses, and every issue is in "${standard?.name ?? ""}".`,
     )
   }
-  warn(
-    fallbackTimes.completed_at.length,
-    (n) =>
-      `${plural(n, "issue is", "issues are")} in a completed status. When the work was finished was not read from GitHub: the time of the migration stands in as the time of completion.`,
+  warn(notRead.length, (n) =>
+    n === 1
+      ? "The changes of status of 1 issue could not be read. The report names it, with the reason."
+      : `The changes of status of ${n} issues could not be read. The report names them, each with the reason.`,
+  )
+  warn(fallbackTimes.completed_at.length, (n) =>
+    history === null
+      ? `${plural(n, "issue is", "issues are")} in a completed status. When the work was finished was not read from GitHub: the time of the migration stands in as the time of completion.`
+      : `${n} of ${plural(completed.length, "issue", "issues")} in a completed status ${n === 1 ? "has" : "have"} the time of the migration as the time of completion: GitHub has no change of status that says when the work was finished. The report gives the reason for each.`,
   )
   warn(
     fallbackTimes.archived_at.length,
@@ -297,7 +368,15 @@ export function buildReport(input: ReportInput): MigrationReport {
         sum((one) => new Set(uploadsOf(one)).size),
       ),
     },
-    history: { tried: false, events: 0, note: HISTORY_NOTE },
+    history: {
+      tried: history !== null,
+      events,
+      other_projects: history?.ofOtherProjects ?? 0,
+      completion: { from_github: fromGitHub, from_migration: fromMigration },
+      not_read: notRead,
+      changes: changesByIssue,
+      note: historyNote(fields, history, events, changesByIssue.length),
+    },
     changes: {
       names: configuration.changes.map(({ what, from, to }) => ({ what, from, to })),
       titles: where((one) => one.notes.fullTitle !== null),
@@ -329,6 +408,33 @@ function listed(references: readonly IssueReference[]): string[] {
   const lines = references.slice(0, SHOWN).map((one) => `  - ${String(one.id).padStart(6, "0")} (${one.source})`)
   const more = references.length - SHOWN
   return more > 0 ? [...lines, `  - and ${more} more: all of them are in migration-report.json`] : lines
+}
+
+/** The counts of the past, for a person: the changes are listed in the JSON report and counted here. */
+function historyLines(history: MigrationReport["history"]): string[] {
+  if (!history.tried) {
+    return []
+  }
+  const { from_github: fromGitHub, from_migration: fromMigration } = history.completion
+  const reasons = Object.entries(WHY_NOT_FROM_GITHUB).flatMap(([reason, sentence]) => {
+    const count = fromMigration.filter((one) => one.reason === reason).length
+    return count === 0 ? [] : [`  - with the time of the migration, because ${sentence}: ${count}`]
+  })
+  return [
+    `- Changes of status read: ${history.events}`,
+    `- Changes of other projects on the same issues, left out: ${history.other_projects}`,
+    `- Issues in a completed status: ${fromGitHub.length + fromMigration.length}`,
+    `  - with the time of the change into that status, from GitHub: ${fromGitHub.length}`,
+    ...reasons,
+    `- Issues whose changes of status could not be read: ${history.not_read.length}`,
+    ...history.not_read
+      .slice(0, SHOWN)
+      .map((one) => `  - ${String(one.id).padStart(6, "0")} (${one.source}): ${one.reason}`),
+    ...(history.not_read.length > SHOWN
+      ? [`  - and ${history.not_read.length - SHOWN} more: all of them are in migration-report.json`]
+      : []),
+    "",
+  ]
 }
 
 /** The report for a person. Line endings are counted here and listed in the JSON report (ADR 0030). */
@@ -432,6 +538,7 @@ export function renderReport(report: MigrationReport): string {
     "",
     report.history.note,
     "",
+    ...historyLines(report.history),
     "## Configuration",
     "",
     "Automatic archiving is switched off, so that issues completed long ago stay on the board. It can be switched on in Settings.",

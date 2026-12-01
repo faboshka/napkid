@@ -1,32 +1,43 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { type AttachmentMode, withoutDownloads } from "../attachments/process.ts"
-import type { ExtractedProject } from "../github/types.ts"
+import { recordsChangesOf } from "../github/history.ts"
+import type { ExtractedHistory, ExtractedProject } from "../github/types.ts"
 import { mapConfiguration } from "../mapping/configuration.ts"
 import { resolveFields } from "../mapping/fields.ts"
-import { type Mapping, NO_MAPPING } from "../mapping/mapping-file.ts"
+import { type Mapping, NO_MAPPING, parseMapping } from "../mapping/mapping-file.ts"
 import { prepareIssues } from "../migration/issues.ts"
 import {
   comment,
   DUE,
   draft,
   due,
+  historyOf,
   issue,
   MIGRATED_AT,
+  noChanges,
   PRIORITY,
   priority,
   projectOf,
   STATUS,
   status,
+  statusChange,
 } from "../test-support/extracted.ts"
 import { fakeIssue, fakeProject, filesIn, readText, removeFolders, runMigration } from "../test-support/migration.ts"
 import { buildReport, renderReport, sourceName } from "./report.ts"
 
 afterEach(removeFolders)
 
-function reportOf(project: ExtractedProject, mapping: Mapping = NO_MAPPING, mode: AttachmentMode = "links-only") {
+function reportOf(
+  project: ExtractedProject,
+  mapping: Mapping = NO_MAPPING,
+  mode: AttachmentMode = "links-only",
+  read?: ExtractedHistory,
+) {
   const fields = resolveFields(project.fields, mapping)
   const configuration = mapConfiguration(project.title, fields, mapping)
-  const prepared = prepareIssues(project, fields, configuration, MIGRATED_AT)
+  // As a migration does it: GitHub is asked for the changes of the field it records them for.
+  const history = recordsChangesOf(fields.status) ? (read ?? noChanges(project)) : null
+  const prepared = prepareIssues(project, fields, configuration, MIGRATED_AT, history)
   const issues = withoutDownloads(prepared, mode === "skip" ? "skip" : "links-only")
   return buildReport({
     project,
@@ -34,6 +45,7 @@ function reportOf(project: ExtractedProject, mapping: Mapping = NO_MAPPING, mode
     configuration,
     issues,
     attachments: { mode, dryRun: mode === "download" },
+    history,
     migratedAt: MIGRATED_AT,
     versions: { migrator: "9.9.9", workspaceSchema: 1, gh: "2.99.0" },
   })
@@ -130,7 +142,7 @@ describe("the migration report (spec 26)", () => {
         unsupported: 1,
       },
       attachments: { mode: "links-only", references: 0, downloaded: 0, failed: [], removed: 0, kept: 0 },
-      history: { tried: false, events: 0 },
+      history: { tried: true, events: 0, other_projects: 0, not_read: [], changes: [] },
     })
     // The draft has no usable time and so the time of the migration: it sorts last.
     expect(report.issues).toEqual([
@@ -162,7 +174,7 @@ describe("the migration report (spec 26)", () => {
         "1 item could not be read and was skipped.",
         "1 item is of a kind that is not supported and was skipped.",
         '2 items had no status and got the default status, "Todo".',
-        "1 issue is in a completed status. When the work was finished was not read from GitHub: the time of the migration stands in as the time of completion.",
+        "1 of 1 issue in a completed status has the time of the migration as the time of completion: GitHub has no change of status that says when the work was finished. The report gives the reason for each.",
         "1 archived issue has the time of the migration as the time of archiving: GitHub records none.",
         "1 time of creation or of the last change came in a form that could not be used: the time of the migration stands in.",
         "1 due date could not be used and was left out.",
@@ -216,7 +228,7 @@ describe("the migration report (spec 26)", () => {
     }))
     expect(reportOf(projectOf(items, { skipped })).warnings.messages).toEqual([
       "2 pull requests were skipped: pull requests are not migrated.",
-      "2 issues are in a completed status. When the work was finished was not read from GitHub: the time of the migration stands in as the time of completion.",
+      "2 of 2 issues in a completed status have the time of the migration as the time of completion: GitHub has no change of status that says when the work was finished. The report gives the reason for each.",
       "2 archived issues have the time of the migration as the time of archiving: GitHub records none.",
     ])
   })
@@ -299,7 +311,14 @@ describe("the migration report (spec 26)", () => {
         "",
         "## Historical activity",
         "",
-        "Historical activity was not imported: this version does not read it. The workspace holds the current state of every issue and every comment that could be read, as napkid updates. No history was made up: the first revision of each issue records the file as the migration wrote it.",
+        "GitHub was asked for the changes of status of every issue in this project and has 0 changes on 0 issues. migration-report.json lists them by issue. None is written into the history of an issue: a napkid revision is a complete copy of the file, and GitHub has no such copy of the past. What a change gives is the time of completion, where the last change of an issue went to the status it has now. GitHub need not have every change. The workspace holds the current state of every issue and every comment that could be read, as napkid updates. No history was made up: the first revision of each issue records the file as the migration wrote it.",
+        "",
+        "- Changes of status read: 0",
+        "- Changes of other projects on the same issues, left out: 0",
+        "- Issues in a completed status: 1",
+        "  - with the time of the change into that status, from GitHub: 0",
+        "  - with the time of the migration, because GitHub has no change of status for it in this project: 1",
+        "- Issues whose changes of status could not be read: 0",
         "",
         "## Configuration",
         "",
@@ -311,7 +330,7 @@ describe("the migration report (spec 26)", () => {
         "- 1 item could not be read and was skipped.",
         "- 1 item is of a kind that is not supported and was skipped.",
         '- 2 items had no status and got the default status, "Todo".',
-        "- 1 issue is in a completed status. When the work was finished was not read from GitHub: the time of the migration stands in as the time of completion.",
+        "- 1 of 1 issue in a completed status has the time of the migration as the time of completion: GitHub has no change of status that says when the work was finished. The report gives the reason for each.",
         "- 1 archived issue has the time of the migration as the time of archiving: GitHub records none.",
         "- 1 time of creation or of the last change came in a form that could not be used: the time of the migration stands in.",
         "- 1 due date could not be used and was left out.",
@@ -364,6 +383,162 @@ describe("the migration report (spec 26)", () => {
         '- The color "TEAL" became "#8893A4".',
       ].join("\n"),
     )
+  })
+})
+
+describe("the migration report: historical activity (spec 18.5, 24.4, 26.3)", () => {
+  const item = (number: number) => `PVTI_some-org/frontend_${number}`
+  const source = (number: number) => `some-org/frontend#${number}`
+  const done = (number: number) => issue(number, { fieldValues: [status("O_done")] })
+  const PAST = projectOf([
+    done(1),
+    done(2),
+    done(3),
+    done(4),
+    issue(5, { fieldValues: [status("O_todo")] }),
+    draft(6, { fieldValues: [status("O_done")] }),
+  ])
+  const READ = historyOf(
+    {
+      [item(1)]: [statusChange(1, "In progress"), statusChange(2, "Done", "In progress")],
+      [item(2)]: [statusChange(3, "Finished")],
+      [item(3)]: [],
+      [item(5)]: [statusChange(4, "Todo", null)],
+    },
+    { [item(4)]: "GitHub did not answer." },
+    7,
+  )
+
+  it("lists every change by its issue, and says for each completed issue where its time comes from", () => {
+    const { history } = reportOf(PAST, NO_MAPPING, "links-only", READ)
+    expect(history).toEqual({
+      tried: true,
+      events: 4,
+      other_projects: 7,
+      completion: {
+        from_github: [{ id: 1, source: source(1), at: "2026-04-02T09:00:00Z" }],
+        from_migration: [
+          { id: 2, source: source(2), reason: "another name" },
+          { id: 3, source: source(3), reason: "no change" },
+          { id: 4, source: source(4), reason: "issue not read" },
+          { id: 6, source: "draft DI_6", reason: "draft" },
+        ],
+      },
+      not_read: [{ id: 4, source: source(4), reason: "GitHub did not answer." }],
+      changes: [
+        {
+          id: 1,
+          source: source(1),
+          changes: [
+            { at: "2026-04-01T09:00:00Z", from: "Todo", to: "In progress" },
+            { at: "2026-04-02T09:00:00Z", from: "In progress", to: "Done" },
+          ],
+        },
+        { id: 2, source: source(2), changes: [{ at: "2026-04-03T09:00:00Z", from: "Todo", to: "Finished" }] },
+        { id: 5, source: source(5), changes: [{ at: "2026-04-04T09:00:00Z", from: null, to: "Todo" }] },
+      ],
+      note: expect.stringMatching(
+        /^GitHub was asked for the changes of status of every issue in this project and has 4 changes on 3 issues\. .* No history was made up: /,
+      ),
+    })
+  })
+
+  it("warns of what could not be read and of every time that is the migration's, and of nothing else", () => {
+    const report = reportOf(PAST, NO_MAPPING, "links-only", READ)
+    expect(report.warnings.messages).toEqual([
+      "The changes of status of 1 issue could not be read. The report names it, with the reason.",
+      "4 of 5 issues in a completed status have the time of the migration as the time of completion: GitHub has no change of status that says when the work was finished. The report gives the reason for each.",
+    ])
+    expect(report.warnings.fallback_times.completed_at.map((one) => one.id)).toEqual([2, 3, 4, 6])
+
+    const unread = historyOf(
+      { [item(1)]: [statusChange(1, "Done")] },
+      { [item(2)]: "a", [item(3)]: "b", [item(4)]: "c" },
+    )
+    expect(reportOf(PAST, NO_MAPPING, "links-only", unread).warnings.messages[0]).toBe(
+      "The changes of status of 3 issues could not be read. The report names them, each with the reason.",
+    )
+
+    const whole = projectOf([done(1), issue(2, { fieldValues: [status("O_todo")] })])
+    const all = reportOf(
+      whole,
+      NO_MAPPING,
+      "links-only",
+      historyOf({ [item(1)]: [statusChange(1, "Done")], [item(2)]: [] }),
+    )
+    expect(all.result).toBe("completed")
+    expect(all.history.completion).toEqual({
+      from_github: [{ id: 1, source: source(1), at: "2026-04-01T09:00:00Z" }],
+      from_migration: [],
+    })
+    expect(all.history.note).toContain("has 1 change on 1 issue.")
+  })
+
+  it("renders the counts for a person, with a line for each reason that occurs", () => {
+    const text = renderReport(reportOf(PAST, NO_MAPPING, "links-only", READ))
+    const section = text.slice(text.indexOf("## Historical activity"), text.indexOf("## Configuration"))
+    expect(section.split("\n").slice(3)).toEqual([
+      "",
+      "- Changes of status read: 4",
+      "- Changes of other projects on the same issues, left out: 7",
+      "- Issues in a completed status: 5",
+      "  - with the time of the change into that status, from GitHub: 1",
+      "  - with the time of the migration, because it is a draft issue, which has no changes of status on GitHub: 1",
+      "  - with the time of the migration, because its changes of status could not be read: 1",
+      "  - with the time of the migration, because GitHub has no change of status for it in this project: 1",
+      "  - with the time of the migration, because its last change went to another name than its status has today: 1",
+      "- Issues whose changes of status could not be read: 1",
+      "  - 000004 (some-org/frontend#4): GitHub did not answer.",
+      "",
+      "",
+    ])
+    const broken = historyOf({ [item(1)]: [{ ...statusChange(1, "Done"), at: "soon" }] })
+    expect(renderReport(reportOf(projectOf([done(1)]), NO_MAPPING, "links-only", broken))).toContain(
+      "  - with the time of the migration, because one of its changes has a time that cannot be used: 1\n",
+    )
+  })
+
+  it("shows the first twenty issues that could not be read and says where the rest is", () => {
+    const many = Array.from({ length: 23 }, (_, index) =>
+      issue(1, {}, `some-org/repo-${String(index).padStart(2, "0")}`),
+    )
+    const unread = Object.fromEntries(many.map((one) => [one.projectItemId, "GitHub did not answer."]))
+    const text = renderReport(reportOf(projectOf(many), NO_MAPPING, "links-only", historyOf({}, unread)))
+    expect(text).toContain(
+      "- Issues whose changes of status could not be read: 23\n  - 000001 (some-org/repo-00#1): GitHub did not answer.\n",
+    )
+    expect(text).toContain(
+      "  - 000020 (some-org/repo-19#1): GitHub did not answer.\n  - and 3 more: all of them are in migration-report.json\n",
+    )
+    expect(text).not.toContain("000021 (some-org/repo-20#1): GitHub did not answer.")
+  })
+
+  it("says that GitHub was not asked, and why, where its changes of status are those of another field", () => {
+    const stage = { ...STATUS, id: "F_stage", name: "Stage" }
+    const other = parseMapping("fields:\n  status: Stage\n")
+    const staged = issue(1, { fieldValues: [{ kind: "single-select", fieldId: "F_stage", optionId: "O_done" }] })
+    const report = reportOf(projectOf([staged], { fields: [STATUS, stage] }), other)
+    expect(report.history).toEqual({
+      tried: false,
+      events: 0,
+      other_projects: 0,
+      completion: { from_github: [], from_migration: [{ id: 1, source: source(1), reason: "changes not read" }] },
+      not_read: [],
+      changes: [],
+      note: 'Historical activity was not read: GitHub records the changes of the field "Status", and the statuses of this workspace come from the field "Stage". The workspace holds the current state of every issue and every comment that could be read, as napkid updates. No history was made up: the first revision of each issue records the file as the migration wrote it.',
+    })
+    expect(report.warnings.messages).toEqual([
+      "1 issue is in a completed status. When the work was finished was not read from GitHub: the time of the migration stands in as the time of completion.",
+    ])
+    expect(renderReport(report)).toContain(`## Historical activity\n\n${report.history.note}\n\n## Configuration\n`)
+
+    const none = reportOf(projectOf([issue(1)], { fields: [PRIORITY] }))
+    expect(none.history).toMatchObject({
+      tried: false,
+      note: expect.stringMatching(
+        /^Historical activity was not read: no field of the project gives the workspace its statuses, so a change of status on GitHub says nothing about an issue here\. The workspace holds /,
+      ),
+    })
   })
 })
 

@@ -4,6 +4,7 @@ import { createNodeFileSystem, type FileSystem, FileSystemError } from "@napkid/
 import { createFaultFileSystem } from "@napkid/core/testing"
 import { afterEach, describe, expect, it } from "vitest"
 import manifest from "../package.json" with { type: "json" }
+import { MigratorError } from "./errors.ts"
 import { isReadOnlyInvocation } from "./github/gh.ts"
 import { USAGE } from "./main.ts"
 import type { FakeItem } from "./test-support/fake-github.ts"
@@ -78,6 +79,9 @@ describe("napkid-migrate github", () => {
       "  Priority: Priority",
       "  Due date: Target date",
       "",
+      "Reading the history...",
+      "  0 changes of status",
+      "",
       "Writing workspace...",
       "Validating workspace...",
       "Writing migration report...",
@@ -93,7 +97,7 @@ describe("napkid-migrate github", () => {
       "Skipped items:   1",
       "Warnings:        2",
       "  - 1 pull request was skipped: pull requests are not migrated.",
-      "  - 1 issue is in a completed status. When the work was finished was not read from GitHub: the time of the migration stands in as the time of completion.",
+      "  - 1 of 1 issue in a completed status has the time of the migration as the time of completion: GitHub has no change of status that says when the work was finished. The report gives the reason for each.",
     ])
     expect(await filesIn(output)).toEqual([
       ".napkid/.gitignore",
@@ -225,20 +229,37 @@ describe("napkid-migrate github", () => {
     await session.close()
   })
 
-  it("MIG-F: migrates the current state without any history, says so, and makes none up", async () => {
-    const { code, output } = await runMigration(
+  it("MIG-F: migrates the current state when GitHub shows no change of status, says what is missing, and makes no history up", async () => {
+    const { code, output, github } = await runMigration(
       fakeProject([fakeIssue(1, { status: "O_done", comments: [comment(1)] })]),
     )
     expect(code).toBe(0)
+    // GitHub was asked, and had nothing.
+    expect(github.requests.filter((request) => request.name === "ProjectHistory")).toHaveLength(1)
     const report = JSON.parse(await readText(output, ".napkid/import/migration-report.json"))
     expect(report.history).toEqual({
-      tried: false,
+      tried: true,
       events: 0,
-      note: expect.stringContaining("Historical activity was not imported"),
+      other_projects: 0,
+      completion: {
+        from_github: [],
+        from_migration: [{ id: 1, source: "some-org/frontend#1", reason: "no change" }],
+      },
+      not_read: [],
+      changes: [],
+      note: expect.stringContaining("and has 0 changes on 0 issues."),
     })
-    expect(await readText(output, ".napkid/import/migration-report.md")).toContain(
-      "## Historical activity\n\nHistorical activity was not imported",
-    )
+    expect(report.warnings.fallback_times.completed_at).toEqual([{ id: 1, source: "some-org/frontend#1" }])
+    const text = await readText(output, ".napkid/import/migration-report.md")
+    expect(text).toContain("## Historical activity\n\nGitHub was asked for the changes of status of every issue")
+    expect(text).toContain("because GitHub has no change of status for it in this project: 1\n")
+    expect(text).toContain("No history was made up: the first revision of each issue records the file")
+
+    const session = await openWritten(output)
+    const issue = await session.getIssue(1)
+    expect(issue.ok && issue.data).toMatchObject({ status: "done", completedAt: MIGRATED_AT, warnings: [] })
+    expect(issue.ok && issue.data.updates.map((update) => update.id)).toEqual(["IC_1"])
+    await session.close()
     // One revision, of today, that says the file was found: nothing dated back, nothing invented.
     expect(await readdir(join(output, ".napkid", "history", "000001"))).toEqual(["000001.json", "000001.md"])
     expect(JSON.parse(await readText(output, ".napkid/history/000001/000001.json"))).toMatchObject({
@@ -364,7 +385,7 @@ describe("napkid-migrate github", () => {
     }
     const project = fakeProject([item], { fields: [FIELDS.status, FIELDS.priority, stage] })
     const mapping = "fields:\n  status: Stage\nstatuses:\n  completed: [Shipped]\npriorities:\n  order: [P0, P1]\n"
-    const { code, output } = await runMigration(project, {
+    const { code, out, output, github } = await runMigration(project, {
       args: ["--config", "mapping.yaml"],
       files: { "mapping.yaml": mapping },
     })
@@ -384,8 +405,268 @@ describe("napkid-migrate github", () => {
       ["shipped", MIGRATED_AT],
     ])
     await session.close()
+    // GitHub records the changes of its field Status, which is not the one the statuses come from.
+    expect(github.requests.map((request) => request.name)).not.toContain("ProjectHistory")
+    expect(out).not.toContain("Reading the history...")
+    const report = JSON.parse(await readText(output, ".napkid/import/migration-report.json"))
+    expect(report.history).toMatchObject({
+      tried: false,
+      note: expect.stringContaining('the statuses of this workspace come from the field "Stage"'),
+    })
     // The file belongs to the migrator: nothing of it is in the workspace (spec 11.4).
     expect(await filesIn(output)).not.toContain("mapping.yaml")
+  })
+})
+
+describe("napkid-migrate github: historical activity (spec 18, 19.4)", () => {
+  const moved = (day: number, to: string, more: object = {}) => ({
+    id: `SC_${day}`,
+    at: `2026-04-0${day}T09:00:00Z`,
+    from: "Todo",
+    to,
+    ...more,
+  })
+  const PAST = fakeProject([
+    fakeIssue(1, {
+      status: "O_done",
+      statusChanges: [moved(1, "In progress"), moved(2, "Done", { from: "In progress" })],
+    }),
+    fakeIssue(2, { status: "O_done" }),
+    fakeIssue(3, { status: "O_done", archived: true, statusChanges: [moved(3, "Done")] }),
+    fakeIssue(4, { status: "O_doing", statusChanges: [moved(4, "Done"), moved(5, "In progress", { from: "Done" })] }),
+    fakeIssue(5, { status: "O_done", statusChanges: [moved(6, "Done", { project: "PVT_other" })] }),
+    { ...DRAFT, values: [{ kind: "single-select", fieldId: "F_status", optionId: "O_done" }] },
+  ])
+
+  it("gives an issue the time of its change into the status it has now, and writes no change into its history (spec 18.5)", async () => {
+    const { code, out, output } = await runMigration(PAST)
+    expect(code).toBe(0)
+    expect(out.slice(out.indexOf("Reading the history..."), out.indexOf("Writing workspace..."))).toEqual([
+      "Reading the history...",
+      "  5 changes of status",
+      "",
+    ])
+    expect(out).toContain(
+      "  - 3 of 5 issues in a completed status have the time of the migration as the time of completion: GitHub has no change of status that says when the work was finished. The report gives the reason for each.",
+    )
+
+    const session = await openWritten(output)
+    expect(session.problems()).toEqual([])
+    const times = session
+      .listActive()
+      .map(({ id, status, completedAt, warnings }) => [id, status, completedAt, warnings])
+    expect(times.sort()).toEqual([
+      // The draft: it has no changes on GitHub.
+      [1, "done", MIGRATED_AT, []],
+      [2, "done", "2026-04-02T09:00:00Z", []],
+      [3, "done", MIGRATED_AT, []],
+      // In a status that is not completed: no time, whatever it once was.
+      [5, "in-progress", null, []],
+      // Its only change belongs to another project (spec 18.3).
+      [6, "done", MIGRATED_AT, []],
+    ])
+    const stored = await session.listStored("archive")
+    expect(stored.ok && stored.data).toEqual([expect.objectContaining({ id: 4, status: "done", problem: null })])
+    // napkid's own history is as it is for every imported issue: one revision, of the migration.
+    const revisions = await session.listRevisions(2)
+    expect(revisions.ok && revisions.data).toHaveLength(1)
+    await session.close()
+    expect(await readText(output, "000002.md")).toContain('completed_at: "2026-04-02T09:00:00Z"')
+    expect(await readText(output, ".napkid/archive/000004.md")).toContain('completed_at: "2026-04-03T09:00:00Z"')
+    expect(await readdir(join(output, ".napkid", "history", "000002"))).toEqual(["000001.json", "000001.md"])
+    expect(JSON.parse(await readText(output, ".napkid/history/000002/000001.json"))).toMatchObject({
+      revision: 1,
+      timestamp: MIGRATED_AT,
+      source: "external",
+      events: [{ type: "issue_created" }],
+    })
+
+    const report = JSON.parse(await readText(output, ".napkid/import/migration-report.json"))
+    expect(report.history).toMatchObject({
+      tried: true,
+      events: 5,
+      other_projects: 1,
+      completion: {
+        from_github: [
+          { id: 2, source: "some-org/frontend#1", at: "2026-04-02T09:00:00Z" },
+          { id: 4, source: "some-org/frontend#3", at: "2026-04-03T09:00:00Z" },
+        ],
+        from_migration: [
+          { id: 1, source: "draft DI_1", reason: "draft" },
+          { id: 3, source: "some-org/frontend#2", reason: "no change" },
+          { id: 6, source: "some-org/frontend#5", reason: "no change" },
+        ],
+      },
+      not_read: [],
+    })
+    expect(report.history.changes.map((one: { id: number; changes: unknown[] }) => [one.id, one.changes])).toEqual([
+      [
+        2,
+        [
+          { at: "2026-04-01T09:00:00Z", from: "Todo", to: "In progress" },
+          { at: "2026-04-02T09:00:00Z", from: "In progress", to: "Done" },
+        ],
+      ],
+      [4, [{ at: "2026-04-03T09:00:00Z", from: "Todo", to: "Done" }]],
+      [
+        5,
+        [
+          { at: "2026-04-04T09:00:00Z", from: "Todo", to: "Done" },
+          { at: "2026-04-05T09:00:00Z", from: "Done", to: "In progress" },
+        ],
+      ],
+    ])
+    expect(report.warnings.fallback_times.completed_at.map((one: { id: number }) => one.id)).toEqual([1, 3, 6])
+  })
+
+  it("MIG-H: reads the changes of every issue over pages of items and of a long timeline", async () => {
+    const long = [
+      moved(1, "In progress"),
+      moved(2, "Todo"),
+      moved(3, "In progress"),
+      moved(4, "Todo"),
+      moved(5, "Done"),
+    ]
+    const items = [fakeIssue(1, { status: "O_done", statusChanges: long }), fakeIssue(2), fakeIssue(3)]
+    const { code, output, github } = await runMigration(fakeProject(items), { github: { pageSize: 2 } })
+    expect(code).toBe(0)
+    expect(github.requests.filter((request) => request.name === "ProjectHistory")).toHaveLength(2)
+    expect(github.requests.filter((request) => request.name === "IssueStatusChanges")).toHaveLength(2)
+    const session = await openWritten(output)
+    const first = await session.getIssue(1)
+    expect(first.ok && first.data.completedAt).toBe("2026-04-05T09:00:00Z")
+    await session.close()
+  })
+
+  it("migrates all the same when GitHub does not answer for the history, and names every issue it could not ask about (spec 8.6, 24.2)", async () => {
+    const { code, out, err, output } = await runMigration(PAST, {
+      github: {
+        respond: (request) =>
+          request.name === "ProjectHistory" ? ghOutput("", 1, "gh: Bad Gateway (HTTP 502)\n") : null,
+      },
+    })
+    expect(err).toEqual([])
+    expect(code).toBe(0)
+    expect(out.slice(out.indexOf("Reading the history..."), out.indexOf("Writing workspace..."))).toEqual([
+      "Reading the history...",
+      "  0 changes of status",
+      "  5 issues unavailable",
+      "",
+    ])
+    expect(out).toContain(
+      "  - The changes of status of 5 issues could not be read. The report names them, each with the reason.",
+    )
+    const report = JSON.parse(await readText(output, ".napkid/import/migration-report.json"))
+    const reason = "GitHub could not be reached or did not answer (ProjectHistory)."
+    expect(report.history.not_read).toHaveLength(5)
+    expect(report.history.not_read[0]).toEqual({ id: 2, source: "some-org/frontend#1", reason })
+    expect(report.history.completion.from_github).toEqual([])
+    expect(report.history.completion.from_migration.map((one: { reason: string }) => one.reason)).toEqual([
+      "draft",
+      "issue not read",
+      "issue not read",
+      "issue not read",
+      "issue not read",
+    ])
+    const session = await openWritten(output)
+    expect(session.problems()).toEqual([])
+    expect(session.listActive().every((issue) => issue.warnings.length === 0)).toBe(true)
+    await session.close()
+  })
+
+  it("names one issue whose history GitHub answers with an error, and reads the others (spec 8.6)", async () => {
+    const { code, out, output } = await runMigration(PAST, {
+      github: { withoutHistory: { "PVTI_some-org/frontend_1": "Something went wrong." } },
+    })
+    expect(code).toBe(0)
+    expect(out).toContain("  3 changes of status")
+    expect(out).toContain("  1 issue unavailable")
+    expect(out).toContain(
+      "  - The changes of status of 1 issue could not be read. The report names it, with the reason.",
+    )
+    const text = await readText(output, ".napkid/import/migration-report.md")
+    expect(text).toContain(
+      "- Issues whose changes of status could not be read: 1\n  - 000002 (some-org/frontend#1): Something went wrong.\n",
+    )
+    const session = await openWritten(output)
+    const first = await session.getIssue(2)
+    expect(first.ok && first.data.completedAt).toBe(MIGRATED_AT)
+    await session.close()
+    expect(await readText(output, ".napkid/archive/000004.md")).toContain('completed_at: "2026-04-03T09:00:00Z"')
+  })
+
+  it("a dry run asks for the history too, and says of the times what a migration says (spec 6.6)", async () => {
+    const real = await runMigration(PAST)
+    const dry = await runMigration(PAST, { args: ["--dry-run"] })
+    expect(dry.code).toBe(0)
+    expect(dry.github.requests.filter((request) => request.name === "ProjectHistory")).toHaveLength(1)
+    const warnings = (out: readonly string[]) => out.filter((line) => line.startsWith("  - "))
+    expect(warnings(dry.out)).toEqual(warnings(real.out))
+    expect(warnings(dry.out)).toEqual([
+      "  - 3 of 5 issues in a completed status have the time of the migration as the time of completion: GitHub has no change of status that says when the work was finished. The report gives the reason for each.",
+      "  - 1 archived issue has the time of the migration as the time of archiving: GitHub records none.",
+    ])
+    expect(dry.out).toContain("  5 changes of status")
+    expect(await readdir(dry.parent)).toEqual([])
+  })
+
+  it("ends with 130 and creates nothing when the run is cancelled while the history is read (spec 22.4)", async () => {
+    const controller = new AbortController()
+    const { code, err, out, parent } = await runMigration(PAST, {
+      signal: controller.signal,
+      onRequest: (name) => {
+        if (name === "ProjectHistory") {
+          controller.abort()
+        }
+      },
+    })
+    expect(code).toBe(130)
+    expect(err).toEqual(["CANCELLED: Cancelled."])
+    expect(out).not.toContain("Writing workspace...")
+    expect(await readdir(parent)).toEqual([])
+  })
+
+  it("ends a dry run with 130 too, and does not say what would be migrated, when it is cancelled while the history is read", async () => {
+    const controller = new AbortController()
+    const { code, err, out } = await runMigration(PAST, {
+      args: ["--dry-run"],
+      signal: controller.signal,
+      onRequest: (name) => {
+        if (name === "ProjectHistory") {
+          controller.abort()
+        }
+      },
+    })
+    expect(code).toBe(130)
+    expect(err).toEqual(["CANCELLED: Cancelled."])
+    expect(out).not.toContain("Dry run: nothing was written.")
+  })
+
+  it("says one change as one", async () => {
+    const { code, out } = await runMigration(
+      fakeProject([fakeIssue(1, { status: "O_done", statusChanges: [moved(1, "Done")] })]),
+      { args: ["--dry-run"] },
+    )
+    expect(code).toBe(0)
+    expect(out).toContain("  1 change of status")
+    expect(out).toContain("Warnings:        0")
+  })
+
+  it("ends with 130 as well when the GitHub CLI is ended with the run, in the middle of the question", async () => {
+    const controller = new AbortController()
+    const { code, err, parent } = await runMigration(PAST, {
+      signal: controller.signal,
+      wrapRunner: (runner) => async (args, options) => {
+        if (args.join(" ").includes("query ProjectHistory")) {
+          controller.abort()
+          throw new MigratorError("GH_CANCELLED", "The request to the GitHub CLI was cancelled.")
+        }
+        return runner(args, options)
+      },
+    })
+    expect(code).toBe(130)
+    expect(err).toEqual(["CANCELLED: The request to the GitHub CLI was cancelled."])
+    expect(await readdir(parent)).toEqual([])
   })
 })
 
@@ -702,6 +983,7 @@ describe("napkid-migrate --verbose (spec 25)", () => {
     expect(more).toEqual([
       "  2 / 3 items read",
       "  3 / 3 items read",
+      "  2 / 2 issues asked",
       "  000001  in-progress  some-org/frontend#1",
       "  000002  archive  some-org/frontend#2",
       "  skipped  pull-request  PVTI_pr",

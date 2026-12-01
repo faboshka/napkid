@@ -67,6 +67,30 @@ export interface SkippedItem {
   readonly detail: string
 }
 
+/**
+ * A change of the status of an item, as the timeline of its issue has it (spec 18.4). The statuses
+ * are text: what they were called on that day, tied to no option. Null stands for no status.
+ */
+export interface ExtractedStatusChange {
+  readonly id: string
+  readonly at: string
+  readonly from: string | null
+  readonly to: string | null
+}
+
+/**
+ * What GitHub has of the past of the items (spec 18): their changes of status in this project.
+ * Every issue of the project is in exactly one of the two maps, by the ID of its project item.
+ */
+export interface ExtractedHistory {
+  /** The changes of an issue, the oldest first. Empty when GitHub has none. */
+  readonly changes: ReadonlyMap<string, readonly ExtractedStatusChange[]>
+  /** The issues whose changes could not be read, each with the reason. */
+  readonly unread: ReadonlyMap<string, string>
+  /** Changes on the same timelines that are those of other projects, and are left out (spec 18.3). */
+  readonly ofOtherProjects: number
+}
+
 export interface ExtractedProject {
   readonly id: string
   readonly number: number

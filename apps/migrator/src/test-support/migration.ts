@@ -4,7 +4,14 @@ import { join } from "node:path"
 import { createNodeEnvironment, createNodeFileSystem, type FileSystem, openWorkspace } from "@napkid/core"
 import type { GhRunner } from "../github/gh.ts"
 import { type MainDeps, main } from "../main.ts"
-import { type FakeField, type FakeItem, type FakeOptions, type FakeProject, fakeGitHub } from "./fake-github.ts"
+import {
+  type FakeField,
+  type FakeItem,
+  type FakeOptions,
+  type FakeProject,
+  type FakeStatusChange,
+  fakeGitHub,
+} from "./fake-github.ts"
 
 // A migration from the command line to the folder, with a GitHub that exists only in the test. The
 // folders are real: what is written is written by the code that writes it for a user.
@@ -59,6 +66,7 @@ export interface FakeIssue {
   readonly priority?: "O_p0" | "O_p1"
   readonly due?: string
   readonly archived?: boolean
+  readonly statusChanges?: readonly FakeStatusChange[]
 }
 
 export function fakeIssue(number: number, more: FakeIssue = {}): FakeItem {
@@ -85,6 +93,7 @@ export function fakeIssue(number: number, more: FakeIssue = {}): FakeItem {
       ...(more.author === undefined ? { author: "octocat" } : { author: more.author }),
       labels: more.labels ?? [],
       comments: more.comments ?? [],
+      ...(more.statusChanges === undefined ? {} : { statusChanges: more.statusChanges }),
     },
   }
 }

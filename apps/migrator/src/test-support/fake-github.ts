@@ -13,6 +13,18 @@ export interface FakeComment {
   readonly author?: string
 }
 
+/** A change of status on the timeline of an issue. */
+export interface FakeStatusChange {
+  readonly id: string
+  readonly at: string
+  /** Leave out for no status before. */
+  readonly from?: string
+  /** Leave out for a change that took the status away. */
+  readonly to?: string
+  /** The ID of the project it belongs to: that of the fake project unless said otherwise, null for one that is gone. */
+  readonly project?: string | null
+}
+
 export type FakeValue =
   | { readonly kind: "single-select"; readonly fieldId: string; readonly optionId: string | null }
   | { readonly kind: "date"; readonly fieldId: string; readonly date: string | null }
@@ -29,6 +41,8 @@ export type FakeContent =
       readonly author?: string
       readonly labels: readonly string[]
       readonly comments: readonly FakeComment[]
+      /** In the order GitHub lists them. `null` stands for an entry that GitHub does not show. */
+      readonly statusChanges?: readonly (FakeStatusChange | null)[]
     }
   | {
       readonly kind: "draft"
@@ -79,6 +93,8 @@ export interface FakeOptions {
   readonly unreadable?: Readonly<Record<string, string>>
   /** Items whose content comes with an error about a part of it, by ID, with the message. */
   readonly damaged?: Readonly<Record<string, string>>
+  /** Issues whose timeline GitHub answers with an error, by the ID of the item, with the message. */
+  readonly withoutHistory?: Readonly<Record<string, string>>
   /** Answers of the test's own, tried before the project is asked. The last argument is the document as it was sent. */
   readonly respond?: (request: FakeRequest, count: number, query: string) => GhOutput | null
 }
@@ -176,6 +192,23 @@ export function fakeGitHub(project: FakeProject, options: FakeOptions = {}): Fak
       cursor,
     ),
   })
+
+  const timeline = (all: readonly (FakeStatusChange | null)[] | undefined, cursor?: string) =>
+    page(
+      (all ?? []).map((one) =>
+        one === null
+          ? null
+          : {
+              __typename: "ProjectV2ItemStatusChangedEvent",
+              id: one.id,
+              createdAt: one.at,
+              previousStatus: one.from ?? "",
+              status: one.to ?? "",
+              project: one.project === null ? null : { id: one.project ?? project.id },
+            },
+      ),
+      cursor,
+    )
 
   const content = (item: FakeItem) => {
     const one = item.content
@@ -279,6 +312,33 @@ export function fakeGitHub(project: FakeProject, options: FakeOptions = {}): Fak
       const data = { node: { items: { totalCount: count(listed), pageInfo: items.pageInfo, nodes } } }
       return errors.length > 0 ? { data, errors } : { data }
     }
+    if (name === "ProjectHistory") {
+      const items = page(listed, cursor)
+      const withoutHistory = options.withoutHistory ?? {}
+      const errors = items.nodes.flatMap((item, index) => {
+        const message = withoutHistory[item.id]
+        const where = ["node", "items", "nodes", index, "content", "timelineItems"]
+        return message === undefined ? [] : [{ path: where, message }]
+      })
+      const nodes = items.nodes.map((item) => {
+        const one = item.content
+        // As GitHub does it: what fails inside the content takes the whole content with it.
+        if (one === null || withoutHistory[item.id] !== undefined) {
+          return { id: item.id, content: null }
+        }
+        if (one.kind !== "issue") {
+          const typename =
+            one.kind === "draft" ? "DraftIssue" : one.kind === "pull-request" ? "PullRequest" : one.typename
+          return { id: item.id, content: { __typename: typename } }
+        }
+        return {
+          id: item.id,
+          content: { __typename: "Issue", id: one.id, timelineItems: timeline(one.statusChanges) },
+        }
+      })
+      const data = { node: variables.project === project.id ? { items: { pageInfo: items.pageInfo, nodes } } : null }
+      return errors.length > 0 ? { data, errors } : { data }
+    }
     if (name === "ItemFieldValues") {
       const item = project.items.find((one) => one.id === variables.item)
       return { data: { node: item === undefined ? null : { fieldValues: values(item, cursor) } } }
@@ -289,6 +349,9 @@ export function fakeGitHub(project: FakeProject, options: FakeOptions = {}): Fak
     }
     if (name === "IssueComments") {
       return { data: { node: found === null ? null : { comments: comments(found.comments, cursor) } } }
+    }
+    if (name === "IssueStatusChanges") {
+      return { data: { node: found === null ? null : { timelineItems: timeline(found.statusChanges, cursor) } } }
     }
     throw new Error(`The fake GitHub does not know the query "${name}".`)
   }

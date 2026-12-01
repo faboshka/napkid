@@ -1,15 +1,16 @@
 import { populateWorkspace, openWorkspace } from "@napkid/core"
 import { createMemoryFileSystem } from "@napkid/core/testing"
 import { describe, expect, it } from "vitest"
-import type { ExtractedProject } from "../github/types.ts"
+import type { ExtractedHistory, ExtractedProject } from "../github/types.ts"
 import { mapConfiguration } from "../mapping/configuration.ts"
 import { resolveFields } from "../mapping/fields.ts"
-import { type Mapping, NO_MAPPING } from "../mapping/mapping-file.ts"
+import { type Mapping, NO_MAPPING, parseMapping } from "../mapping/mapping-file.ts"
 import {
   comment,
   draft,
   due,
   fixedEnvironment,
+  historyOf,
   issue,
   MIGRATED_AT,
   PRIORITY,
@@ -17,18 +18,23 @@ import {
   projectOf,
   STATUS,
   status,
+  statusChange,
 } from "../test-support/extracted.ts"
 import { prepareIssues } from "./issues.ts"
 
-function prepared(project: ExtractedProject, mapping: Mapping = NO_MAPPING) {
+function prepared(project: ExtractedProject, mapping: Mapping = NO_MAPPING, history: ExtractedHistory | null = null) {
   const fields = resolveFields(project.fields, mapping)
   const configuration = mapConfiguration(project.title, fields, mapping)
-  return { configuration, issues: prepareIssues(project, fields, configuration, MIGRATED_AT) }
+  return { configuration, issues: prepareIssues(project, fields, configuration, MIGRATED_AT, history) }
 }
 
 /** Writes what was prepared through the core, in memory, and opens the result as the app would. */
-async function written(project: ExtractedProject, mapping: Mapping = NO_MAPPING) {
-  const { configuration, issues } = prepared(project, mapping)
+async function written(
+  project: ExtractedProject,
+  mapping: Mapping = NO_MAPPING,
+  history: ExtractedHistory | null = null,
+) {
+  const { configuration, issues } = prepared(project, mapping, history)
   const fs = createMemoryFileSystem()
   const result = await populateWorkspace(fs, fixedEnvironment(), {
     config: configuration.config,
@@ -85,6 +91,7 @@ describe("the issues napkid gets (spec 14 to 17, 19)", () => {
       texts: [],
       defaultStatus: false,
       fallbackTimes: [],
+      completion: null,
       unusableDueDate: null,
       rawHtml: false,
       unknownAuthors: 0,
@@ -207,6 +214,7 @@ describe("the issues napkid gets (spec 14 to 17, 19)", () => {
     const [one] = prepared(projectOf([done])).issues
     expect(one?.issue).toMatchObject({ status: "done", completedAt: MIGRATED_AT, createdAt: "2025-01-01T00:00:00Z" })
     expect(one?.notes.fallbackTimes).toEqual(["completed_at"])
+    expect(one?.notes.completion).toBe("changes not read")
     expect(prepared(projectOf([issue(1)])).issues[0]?.issue.completedAt).toBeNull()
   })
 
@@ -232,6 +240,104 @@ describe("the issues napkid gets (spec 14 to 17, 19)", () => {
     ).issues
     expect(one?.issue).toMatchObject({ createdAt: MIGRATED_AT, updatedAt: "2026-02-03T04:05:06Z" })
     expect(one?.notes.fallbackTimes).toEqual(["created_at"])
+  })
+})
+
+describe("the time of completion from the changes of status (spec 18.5, 19.4)", () => {
+  const ITEM = "PVTI_some-org/frontend_1"
+  const done = issue(1, { fieldValues: [status("O_done")] })
+  const completionOf = (history: ExtractedHistory | null, item = done, mapping: Mapping = NO_MAPPING) => {
+    const [one] = prepared(projectOf([item]), mapping, history).issues
+    return [one?.issue.completedAt, one?.notes.completion, one?.notes.fallbackTimes]
+  }
+
+  it("is the time of the last change, when that change went to the name the status has today", () => {
+    const history = historyOf({ [ITEM]: [statusChange(1, "In progress"), statusChange(2, "Done", "In progress")] })
+    expect(completionOf(history)).toEqual(["2026-04-02T09:00:00Z", "change of status", []])
+  })
+
+  it("is the time of the last way into the status, for an issue that left it and came back", () => {
+    const changes = [statusChange(1, "Done"), statusChange(2, "Todo", "Done"), statusChange(3, "Done")]
+    expect(completionOf(historyOf({ [ITEM]: changes }))).toEqual(["2026-04-03T09:00:00Z", "change of status", []])
+  })
+
+  it("is written as napkid writes a time", () => {
+    const change = { ...statusChange(1, "Done"), at: "2026-04-01T09:00:00.123Z" }
+    expect(completionOf(historyOf({ [ITEM]: [change] }))[0]).toBe("2026-04-01T09:00:00Z")
+  })
+
+  it("stays the time of the migration when the last change went to another name: a status that was renamed since, or one the item has left without a change on record", () => {
+    const renamed = historyOf({ [ITEM]: [statusChange(1, "Finished")] })
+    expect(completionOf(renamed)).toEqual([MIGRATED_AT, "another name", ["completed_at"]])
+    const left = historyOf({ [ITEM]: [statusChange(1, "Done"), statusChange(2, "In progress", "Done")] })
+    expect(completionOf(left)).toEqual([MIGRATED_AT, "another name", ["completed_at"]])
+    const cleared = historyOf({ [ITEM]: [statusChange(1, "Done"), statusChange(2, null, "Done")] })
+    expect(completionOf(cleared)).toEqual([MIGRATED_AT, "another name", ["completed_at"]])
+  })
+
+  it("compares the names as they are written: another case is another name", () => {
+    expect(completionOf(historyOf({ [ITEM]: [statusChange(1, "done")] }))[1]).toBe("another name")
+    expect(completionOf(historyOf({ [ITEM]: [statusChange(1, "Done ")] }))[1]).toBe("another name")
+  })
+
+  it("compares with the name on GitHub, whole, also where napkid's name of the status is a shorter one", () => {
+    const long = `Done ${"and checked ".repeat(4)}`.trim()
+    const field = { ...STATUS, options: [{ id: "O_long", name: long, color: "GREEN" }, ...(STATUS.options ?? [])] }
+    const mapping = parseMapping(`statuses:\n  completed:\n    - "${long}"\n`)
+    const item = issue(1, { fieldValues: [status("O_long")] })
+    const project = projectOf([item], { fields: [field, PRIORITY] })
+    const of = (to: string) =>
+      prepared(project, mapping, historyOf({ [ITEM]: [statusChange(1, to)] })).issues[0]?.notes.completion
+    expect(long.length).toBeGreaterThan(40)
+    expect(of(long)).toBe("change of status")
+    expect(of(long.slice(0, 40))).toBe("another name")
+  })
+
+  it("stays the time of the migration, with the reason, where GitHub has nothing to go by", () => {
+    const fallback = (reason: string) => [MIGRATED_AT, reason, ["completed_at"]]
+    expect(completionOf(null)).toEqual(fallback("changes not read"))
+    expect(completionOf(historyOf({ [ITEM]: [] }))).toEqual(fallback("no change"))
+    expect(completionOf(historyOf({}, { [ITEM]: "GitHub did not answer." }))).toEqual(fallback("issue not read"))
+    // An issue that is in neither list was never asked about: that is not the same as having no change.
+    expect(completionOf(historyOf({}))).toEqual(fallback("issue not read"))
+  })
+
+  it("stays the time of the migration for a draft, which has no changes on GitHub, whatever is listed for its item", () => {
+    const item = draft(1, { fieldValues: [status("O_done")] })
+    const history = historyOf({ PVTI_draft_1: [statusChange(1, "Done")] })
+    expect(completionOf(history, item)).toEqual([MIGRATED_AT, "draft", ["completed_at"]])
+  })
+
+  it("stays the time of the migration when a time cannot be read: which change was the last is then not known", () => {
+    const broken = { ...statusChange(2, "Todo", "Done"), at: "soon" }
+    // As the reading hands them on: the one without a usable time comes last, and might have been the last.
+    expect(completionOf(historyOf({ [ITEM]: [statusChange(1, "Done"), broken] }))[1]).toBe("unusable time")
+    const fits = { ...statusChange(2, "Done"), at: "soon" }
+    expect(completionOf(historyOf({ [ITEM]: [fits] }))).toEqual([MIGRATED_AT, "unusable time", ["completed_at"]])
+    // Also when the change at the end fits and one before it has no usable time.
+    const early = { ...statusChange(1, "In progress"), at: "once" }
+    expect(completionOf(historyOf({ [ITEM]: [early, statusChange(3, "Done")] }))[1]).toBe("unusable time")
+  })
+
+  it("gives no time of completion to an issue that is not in a completed status, whatever its changes say", () => {
+    const open = issue(1, { fieldValues: [status("O_doing")] })
+    const history = historyOf({ [ITEM]: [statusChange(1, "Done"), statusChange(2, "In progress", "Done")] })
+    expect(completionOf(history, open)).toEqual([null, null, []])
+    expect(completionOf(history, issue(1))).toEqual([null, null, []])
+  })
+
+  it("INV-8: an issue with a time of completion from GitHub is written and opens without a warning", async () => {
+    const history = historyOf({ [ITEM]: [statusChange(1, "Done")] })
+    const { session } = await written(
+      projectOf([done, issue(2, { fieldValues: [status("O_done")] })]),
+      NO_MAPPING,
+      history,
+    )
+    const first = await session.getIssue(1)
+    const second = await session.getIssue(2)
+    expect(first.ok && first.data).toMatchObject({ completedAt: "2026-04-01T09:00:00Z", warnings: [] })
+    expect(second.ok && second.data).toMatchObject({ completedAt: MIGRATED_AT, warnings: [] })
+    await session.close()
   })
 })
 
