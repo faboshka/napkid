@@ -29,7 +29,7 @@ const AREAS: readonly Area[] = [
     name: "contracts",
     directory: "packages/contracts/",
     packageDirectory: "packages/contracts/",
-    forbiddenPackages: ["electron", "react", "react-dom", "@napkid/core", "@napkid/desktop"],
+    forbiddenPackages: ["electron", "react", "react-dom", "@napkid/core", "@napkid/desktop", "@napkid/migrator"],
     forbiddenDirectories: [],
     allowsNodeBuiltins: false,
     allowsProcessesAndNetwork: false,
@@ -38,7 +38,7 @@ const AREAS: readonly Area[] = [
     name: "core",
     directory: "packages/core/",
     packageDirectory: "packages/core/",
-    forbiddenPackages: ["electron", "react", "react-dom", "@napkid/desktop"],
+    forbiddenPackages: ["electron", "react", "react-dom", "@napkid/desktop", "@napkid/migrator"],
     forbiddenDirectories: [],
     allowsNodeBuiltins: true,
     allowsProcessesAndNetwork: false,
@@ -47,7 +47,7 @@ const AREAS: readonly Area[] = [
     name: "renderer",
     directory: "apps/desktop/src/renderer/",
     packageDirectory: "apps/desktop/",
-    forbiddenPackages: ["@napkid/core", "electron"],
+    forbiddenPackages: ["@napkid/core", "@napkid/migrator", "electron"],
     forbiddenDirectories: ["apps/desktop/src/main/", "apps/desktop/src/preload/"],
     allowsNodeBuiltins: false,
     allowsProcessesAndNetwork: false,
@@ -56,7 +56,7 @@ const AREAS: readonly Area[] = [
     name: "preload",
     directory: "apps/desktop/src/preload/",
     packageDirectory: "apps/desktop/",
-    forbiddenPackages: ["@napkid/core", "react", "react-dom"],
+    forbiddenPackages: ["@napkid/core", "@napkid/migrator", "react", "react-dom"],
     forbiddenDirectories: ["apps/desktop/src/main/", "apps/desktop/src/renderer/"],
     allowsNodeBuiltins: false,
     allowsProcessesAndNetwork: false,
@@ -65,10 +65,20 @@ const AREAS: readonly Area[] = [
     name: "main",
     directory: "apps/desktop/src/main/",
     packageDirectory: "apps/desktop/",
-    forbiddenPackages: ["react", "react-dom"],
+    forbiddenPackages: ["react", "react-dom", "@napkid/migrator"],
     forbiddenDirectories: ["apps/desktop/src/renderer/", "apps/desktop/src/preload/"],
     allowsNodeBuiltins: true,
     allowsProcessesAndNetwork: false,
+  },
+  {
+    // The GitHub migrator: a program of its own, and the only area that reaches out (ADR 0027).
+    name: "migrator",
+    directory: "apps/migrator/",
+    packageDirectory: "apps/migrator/",
+    forbiddenPackages: ["electron", "react", "react-dom", "@napkid/desktop"],
+    forbiddenDirectories: [],
+    allowsNodeBuiltins: true,
+    allowsProcessesAndNetwork: true,
   },
 ]
 
@@ -154,13 +164,22 @@ export function checkSource(file: string, source: string): Violation[] {
 }
 
 const MANIFEST_RULES: Readonly<Record<string, readonly string[]>> = {
-  "packages/contracts/package.json": ["electron", "react", "react-dom", "@napkid/core", "@napkid/desktop"],
-  "packages/core/package.json": ["electron", "react", "react-dom", "@napkid/desktop"],
+  "packages/contracts/package.json": [
+    "electron",
+    "react",
+    "react-dom",
+    "@napkid/core",
+    "@napkid/desktop",
+    "@napkid/migrator",
+  ],
+  "packages/core/package.json": ["electron", "react", "react-dom", "@napkid/desktop", "@napkid/migrator"],
+  "apps/desktop/package.json": ["@napkid/migrator"],
+  "apps/migrator/package.json": ["electron", "react", "react-dom", "@napkid/desktop"],
 }
 
 const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]
 
-/** Checks one package manifest: contracts and core must not even list what they must not import. */
+/** Checks one package manifest: a package must not even list what it must not import. */
 export function checkManifest(file: string, manifest: Readonly<Record<string, unknown>>): Violation[] {
   const forbidden = MANIFEST_RULES[file] ?? []
   const listed = DEPENDENCY_FIELDS.flatMap((field) => {

@@ -20,6 +20,9 @@ blob-report/
 logs/
 *.log
 
+# Reports of the migrator's spike: they hold the names of the fields and options of a GitHub Project
+/spike-*.json
+
 # Environment files
 .env
 .env.*

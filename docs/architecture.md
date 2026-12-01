@@ -12,13 +12,18 @@ flowchart TD
   preload["apps/desktop: preload"] --> contracts
   renderer["apps/desktop: renderer"] --> contracts
   core --> contracts
+  migrator["apps/migrator"] -.-> core
+  migrator -.-> contracts
 ```
+
+The dotted arrows are allowed and not used yet: the migrator does not write a workspace before M2.
 
 | Package | Holds today |
 |---|---|
 | `packages/contracts` | Error codes, the result envelope, channel names, the schemas of the `app` calls, the type of the preload API; the value rules of the issue fields, the schema of the configuration, and the shapes of issues, changes, Problems, and Warnings. Depends on Zod only. |
 | `packages/core` | The storage core: reading and editing issue files, configuration, transactions, lock, workspace session. See [below](#the-storage-core-packagescore). The app uses its durable write for the preferences file. |
 | `apps/desktop` | The Electron app: `src/main`, `src/preload`, `src/renderer`, end-to-end tests in `e2e`. |
+| `apps/migrator` | The GitHub migrator, a program of its own ([specification](github-migrator-spec.md)). Today: reading a GitHub Project through the GitHub CLI. See [below](#the-migrator-appsmigrator). Depends on Zod only. |
 
 Workspace packages are consumed as TypeScript source; nothing is built before it is imported.
 
@@ -38,6 +43,10 @@ refuses the built-in modules that start a program or open a connection (`child_p
 `dgram`, `dns`, `http`, `http2`, `https`, `net`, `tls`) in the app, the core, and the contracts. The
 linter refuses `fetch`, `XMLHttpRequest`, `WebSocket`, and `EventSource` in the same places. What
 the running app does about requests is under [Security baseline](#security-baseline).
+
+The migrator is the one area that may reach out. In return, the same three mechanisms keep it away
+from the rest: the app, the core, and the contracts may neither import `@napkid/migrator` nor list
+it in a manifest, and the migrator may not import Electron, React, or the desktop app.
 
 In addition, each area is type-checked against only the environment it runs in (see
 [development.md](development.md#typescript)), so the renderer cannot even name a Node.js global.
@@ -172,6 +181,27 @@ sequenceDiagram
   [0020](adr/0020-updates-and-restoring-a-revision.md) (updates and restoring),
   [0021](adr/0021-lifecycle-transactions.md) (archive and trash),
   [0023](adr/0023-configuration-changes.md) (configuration).
+
+## The migrator: `apps/migrator`
+
+A command-line program that will turn a GitHub Project into a new workspace. What exists is the
+reading side, in `src/github`:
+
+| Module | Does |
+|---|---|
+| `project-url.ts` | Reads the address of a project: github.com over https, a user or an organization, a number. |
+| `gh.ts` | Starts the GitHub CLI as a process without a shell, and is the only place that does. It can start three things: the version, the status of the session, and a GraphQL query. A document is a query made by `defineQuery`, which refuses anything that could write. |
+| `graphql.ts` | Reads an answer: the data in the form a query asks for, the errors beside it, and what a refusal means. Sends a request again after a failure that passes, a bounded number of times. |
+| `queries.ts` | Every query the migrator has, as constants, each with the form of its answer. |
+| `extract.ts` | Reads a project: fields, items whether archived or not, and for each issue its field values, labels, and comments, every connection to its end, counted against what GitHub counts. |
+| `types.ts` | What was read, in the one form the rest will work with. |
+
+Nothing here knows napkid yet, and nothing writes a file. `spike/` holds a script that reads a real
+project with this code and reports its shapes; the owner runs it
+([progress](progress.md#m1---extraction-and-the-spike)).
+
+Tests replace the process with a function. `src/test-support/fake-github.ts` is a GitHub that
+answers the queries from a project a test describes, in pages as small as the test wants.
 
 ## Processes
 

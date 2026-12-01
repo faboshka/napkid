@@ -1,0 +1,14 @@
+{
+  "name": "@napkid/migrator",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Turns a GitHub Project into a new napkid workspace. A command-line program, and the only package that uses the network.",
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "vitest": "5.1.0"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

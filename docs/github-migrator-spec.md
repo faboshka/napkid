@@ -239,6 +239,7 @@ apps/
       mapping/       mapping file, fields, statuses, priorities, issues
       migration/     preflight, extract, normalize, text, generate, validate
       reporting/     report, format
+    spike/           the script of M1 that the owner runs against a real project
     package.json
     tsconfig.json
     README.md
@@ -248,7 +249,8 @@ packages/
 ```
 
 A guideline, like the layout in spec.md 4.5: a file exists when it has content. Tests stand beside
-the code they test, as `*.test.ts`.
+the code they test, as `*.test.ts`. The source names its own files with their extension, so that
+what does not import the core runs under Node.js without a build.
 
 ### 5.3 Dependency direction
 
@@ -469,9 +471,11 @@ REST where it is simpler or more reliable.
 ### 7.7 Read-only, by construction
 
 The adapter can start only a fixed list of invocations: the version, the authentication status,
-GraphQL queries, and REST requests with GET. The GraphQL documents are constants in the source, and
-each is a query. There are no mutations, no edits of issues, no comments, no changes to project
-items or repositories. A GraphQL query travels as an HTTP POST; that permits nothing else.
+and GraphQL queries. A REST request with GET may join the list when something needs one; none does
+yet ([ADR 0028](adr/0028-github-adapter-and-extraction-open-points.md)). The GraphQL documents are
+constants in the source, and each is a query. There are no mutations, no edits of issues, no
+comments, no changes to project items or repositories. A GraphQL query travels as an HTTP POST; that
+permits nothing else.
 
 A test fails when a document is a mutation or an invocation uses another method
 ([28.5](#285-no-writes-to-github)).
@@ -483,6 +487,9 @@ A test fails when a document is a mutation or an invocation uses another method
 ### 8.1 Of the project
 
 ID, name, owner, number, URL, the relevant field definitions with their options, the items.
+
+The items are asked for in both states, archived and not: left to itself GitHub lists and counts
+only those that are not archived ([ADR 0028](adr/0028-github-adapter-and-extraction-open-points.md)).
 
 ### 8.2 Of each supported item
 
@@ -506,9 +513,13 @@ that is cut short without explanation is not accepted.
 
 ### 8.5 Rate limits
 
-Bounded concurrency, starting conservatively. Bounded retries with a growing pause for network
-failures, server failures that pass, and rate limiting, honoring what the answer says about when to
-come back. A permanent authorization or validation failure is not retried.
+Bounded concurrency, starting conservatively: as built, one request after the other. Bounded retries
+with a growing pause for network failures, server failures that pass, and rate limiting. A permanent
+authorization or validation failure is not retried.
+
+After a rate limit the pause is at least a minute and doubles. What an answer says about when to
+come back is in headers that `gh` does not pass on, so it is not read
+([ADR 0028](adr/0028-github-adapter-and-extraction-open-points.md)).
 
 ### 8.6 Partial answers
 
@@ -910,6 +921,11 @@ GitHub may not show every transition, every change of a field, deleted comments,
 descriptions, or complete earlier snapshots. History is best effort. An empty answer does not prove
 that nothing happened.
 
+A change of status names the status before and the status after as text, as they were called on
+that day. It is not tied to an option: when an option is renamed or removed, the events of before
+keep the old name, and an item that lost its status with a removed option has no event that says
+so ([note](notes/2026-12-01-migrator-spike-second-runs.md#history)).
+
 ### 18.5 Revisions are not events
 
 A napkid revision is a complete copy of the issue file that can be restored, and the Activity view
@@ -966,7 +982,8 @@ Original times are kept where GitHub establishes them. A time of completion is n
 creation of the issue, its general time of change, or its closing: those can be other events.
 
 napkid expects `completed_at` on an issue in a completed status and warns without it (spec.md
-6.8), and an archived issue has `archived_at`. Where GitHub does not give the time:
+6.8), and an archived issue has `archived_at`. GitHub records no time of archiving, so for
+`archived_at` it never gives the time. Where GitHub does not give the time:
 
 - the time of the migration is written;
 - the report names it as a fallback of the migration, per issue;
@@ -1754,6 +1771,8 @@ documents (ASCII, mermaid diagrams, the name written `napkid`); that is not list
 | 7.1 | - | `.cmd` and `.bat` are refused | They cannot be started without a shell |
 | 7.4 | - | `gh` is started with its prompts switched off | The program never asks (6.7), so neither may `gh` |
 | 7.7, 28.5 | Read-only as a rule | Read-only by a fixed list of invocations and constant queries, with a test | A rule that a test can hold |
+| 8.1 | - | Adds: the items are asked for in both states, archived and not | Left to itself GitHub lists only those that are not archived |
+| 8.5 | Honor what an answer says about when to come back | A fixed pause after a rate limit | `gh` does not pass on the header that says it |
 | 12.1, 13.1 | "Preserve display names and colors where practical" | The ID rule, names of at most 40 characters, a table from named colors to `#RRGGBB` | What the configuration schema accepts |
 | 13.4, 14.1 | "Hide or disable" | `mode: off` | The setting that exists |
 | 14.2 | "Apply napkid's tag rules" | The rules, and what happens to a label that breaks one | 50 characters, no comma, no line break; compared exactly |
@@ -1766,10 +1785,11 @@ documents (ASCII, mermaid diagrams, the name written `napkid`); that is not list
 | 17.3 | An `author` attribute if compatible, else visible text; example with `kanban:` markers and an author in the heading | Both, by the owner's decision; the example as the core writes it | Markers are `napkid:`; the heading is made from `at` and is not content; an unknown attribute survives but is not shown |
 | 17.4 | "Preserve comment identifiers where practical" | The node ID of the comment is the update ID | Any ID without a double quote is valid |
 | 17.5 | "Preserve edit metadata where supported" | `edited_at` | It is a native attribute |
+| 18.4 | - | Adds: a change of status names the statuses as text, as they were called then | Seen against GitHub in M1; it decides which events can give a time of completion |
 | 18.5 | An `imported-events.jsonl` beside the revisions, shown by a small extension | No second kind of history; events feed `completed_at` and the JSON report | Activity is computed from revision metadata only; anything shown in the app is a change of format and app |
 | 18.6 | A first native revision | Source `external`, event `issue_created`, time of the migration | What spec.md 9.3 defines for a file without history; `migration` means a bulk change of the configuration (spec.md 7.7) |
 | 19.2, 26.2 | `.kanban/` | `.napkid/` | The name of the directory |
-| 19.4 | An import-time value "if required" | `completed_at` and `archived_at` get the time of the migration when GitHub gives none | A completed status without `completed_at` is a warning on the board |
+| 19.4 | An import-time value "if required" | `completed_at` and `archived_at` get the time of the migration when GitHub gives none, which for `archived_at` is always | A completed status without `completed_at` is a warning on the board; GitHub records no time of archiving |
 | 20.2 | Rewrite Markdown references | Also `<img>` elements of downloaded attachments | Raw HTML is shown as text |
 | 23 | A list of properties | The same, as what opening through the core must show | There is no validator apart from opening; opening is what the app does |
 | 26.3 | Contents of the report | Adds: the changes made for napkid (texts, names, titles, labels) | Every adjustment of 12.1, 14.2, 16.3, and 16.4 has to be visible |
@@ -1781,8 +1801,8 @@ documents (ASCII, mermaid diagrams, the name written `napkid`); that is not list
 | 33 | Scenarios A to M | MIG-A to MIG-M | spec.md 18.5 uses the bare letters in test titles |
 
 Not changed in substance: sections 1, 2.1 to 2.5, 4.1, 4.2, 6.1 to 6.4, 6.6, 6.7, 7.2, 7.3, 7.5,
-7.6, 8, 9, 10, 11, 12.2 to 12.6, 13.2, 13.3, 14.3, 15.3, 16.1, 17.1, 17.2, 17.6, 17.7, 18.1 to 18.4,
-18.7, 19.1, 19.3, 19.5, 20.1, 20.3 to 20.12, 24, 25, 27, 28.1 to 28.4, 28.6, 35, 36, 37.
+7.6, 8.2 to 8.4, 8.6, 9, 10, 11, 12.2 to 12.6, 13.2, 13.3, 14.3, 15.3, 16.1, 17.1, 17.2, 17.6, 17.7,
+18.1 to 18.3, 18.7, 19.1, 19.3, 19.5, 20.1, 20.3 to 20.12, 24, 25, 27, 28.1 to 28.4, 28.6, 35, 36, 37.
 
 ---
 
@@ -1795,3 +1815,12 @@ Not changed in substance: sections 1, 2.1 to 2.5, 4.1, 4.2, 6.1 to 6.4, 6.6, 6.7
    without the app.
 2. Historical activity (M4). Whether to build it at all is decided with the results of the spike of
    M1. [18.5](#185-revisions-are-not-events) is the recommended shape.
+
+   The spike showed ([note](notes/2026-12-01-migrator-spike-second-runs.md#history)): GitHub has
+   the changes of status of an issue, each with its time and its project, and they hold the names
+   of the statuses as they were then. Recommended: build it, after M2 and M3, with one rule added
+   to 18.5. The time of a change becomes `completed_at` only when the change went to the name that
+   the status of the item has today; otherwise the fallback of [19.4](#194-lifecycle-times) applies
+   and the report says so. In one real project that gave a true time for 14 of 15 issues. In
+   another, whose status field had been reshaped, it gave one for 4 of the 5 issues that still had
+   a status, of 15 that were asked; no change ever went to another status that still exists.

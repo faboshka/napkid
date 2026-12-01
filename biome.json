@@ -61,6 +61,26 @@
   },
   "overrides": [
     {
+      "includes": ["apps/desktop/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["@napkid/migrator", "@napkid/migrator/**"],
+                    "message": "The app must not import the migrator (spec 4.3)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["apps/desktop/src/renderer/**"],
       "linter": {
         "rules": {
@@ -79,6 +99,10 @@
                   {
                     "group": ["@napkid/core/**", "electron/**", "**/main/**", "**/preload/**"],
                     "message": "The renderer must not import the core, Electron, or main-process code (spec 4.3)."
+                  },
+                  {
+                    "group": ["@napkid/migrator", "@napkid/migrator/**"],
+                    "message": "The app must not import the migrator (spec 4.3)."
                   }
                 ]
               }
@@ -105,9 +129,11 @@
                       "react-dom",
                       "react-dom/**",
                       "@napkid/desktop",
-                      "@napkid/desktop/**"
+                      "@napkid/desktop/**",
+                      "@napkid/migrator",
+                      "@napkid/migrator/**"
                     ],
-                    "message": "The core must not depend on Electron, React, or the desktop app (spec 4.3)."
+                    "message": "The core must not depend on Electron, React, the desktop app, or the migrator (spec 4.3)."
                   }
                 ]
               }
@@ -136,9 +162,11 @@
                       "@napkid/core",
                       "@napkid/core/**",
                       "@napkid/desktop",
-                      "@napkid/desktop/**"
+                      "@napkid/desktop/**",
+                      "@napkid/migrator",
+                      "@napkid/migrator/**"
                     ],
-                    "message": "The contracts must not depend on Electron, React, the core, or the desktop app (spec 4.3)."
+                    "message": "The contracts must not depend on Electron, React, the core, the desktop app, or the migrator (spec 4.3)."
                   }
                 ]
               }
@@ -173,6 +201,35 @@
         "rules": {
           "correctness": {
             "noNodejsModules": "error"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/migrator/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "electron",
+                      "electron/**",
+                      "react",
+                      "react/**",
+                      "react-dom",
+                      "react-dom/**",
+                      "@napkid/desktop",
+                      "@napkid/desktop/**"
+                    ],
+                    "message": "The migrator must not depend on Electron, React, or the desktop app (spec 4.3)."
+                  }
+                ]
+              }
+            }
           }
         }
       }

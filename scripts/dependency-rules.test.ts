@@ -75,6 +75,29 @@ describe("the check catches every forbidden direction of spec 4.3", () => {
     expect(rules("apps/desktop/src/main/index.ts", `import { App } from "../renderer/app/App"`)).toHaveLength(1)
     expect(rules("apps/desktop/src/main/index.ts", `import { createElement } from "react"`)).toHaveLength(1)
   })
+
+  it("the app, the core, and the contracts -> the migrator", () => {
+    for (const [file, area] of [
+      ["packages/contracts/src/a.ts", "contracts"],
+      ["packages/core/src/a.ts", "core"],
+      ["apps/desktop/src/renderer/a.ts", "renderer"],
+      ["apps/desktop/src/preload/a.ts", "preload"],
+      ["apps/desktop/src/main/a.ts", "main"],
+    ] as const) {
+      expect(rules(file, `import { x } from "@napkid/migrator"`)).toEqual([`${area} must not import @napkid/migrator`])
+      expect(rules(file, `const x = await import("@napkid/migrator/github")`)).toHaveLength(1)
+    }
+    expect(rules("packages/core/src/a.ts", `import { x } from "../../../apps/migrator/src/cli"`)).toEqual([
+      "core must not import from outside its package",
+    ])
+  })
+
+  it("migrator -> desktop, Electron, and React", () => {
+    expect(rules("apps/migrator/src/a.ts", `import { x } from "@napkid/desktop"`)).toHaveLength(1)
+    expect(rules("apps/migrator/src/a.ts", `import { app } from "electron"`)).toHaveLength(1)
+    expect(rules("apps/migrator/src/a.ts", `import { useState } from "react"`)).toHaveLength(1)
+    expect(rules("apps/migrator/src/a.ts", `import { x } from "../../desktop/src/main/index"`)).toHaveLength(1)
+  })
 })
 
 describe("the check keeps the app, the core, and the contracts offline (spec 14.1)", () => {
@@ -182,6 +205,17 @@ describe("the check accepts what spec 4.3 allows", () => {
     expect(checkSource("packages/contracts/src/a.test.ts", `import { join } from "node:path"`)).toEqual([])
   })
 
+  it("migrator -> core, contracts, Node.js, and the modules that start programs and open connections", () => {
+    const source = `
+      import { x } from "@napkid/core"
+      import { y } from "@napkid/contracts"
+      import { execFile } from "node:child_process"
+      import { request } from "node:https"
+      import { z } from "./github/gh.ts"
+    `
+    expect(checkSource("apps/migrator/src/cli.ts", source)).toEqual([])
+  })
+
   it("files outside the checked areas", () => {
     expect(checkSource("scripts/typecheck.ts", `import { app } from "electron"`)).toEqual([])
   })
@@ -196,6 +230,20 @@ describe("manifest check", () => {
     expect(
       checkManifest("packages/contracts/package.json", { dependencies: { "@napkid/core": "workspace:*" } }),
     ).toHaveLength(1)
+  })
+
+  it("catches the migrator in the manifests of the app, the core, and the contracts, and the app in its own", () => {
+    for (const file of ["apps/desktop/package.json", "packages/core/package.json", "packages/contracts/package.json"]) {
+      expect(checkManifest(file, { dependencies: { "@napkid/migrator": "workspace:*" } })).toHaveLength(1)
+    }
+    expect(
+      checkManifest("apps/migrator/package.json", { devDependencies: { "@napkid/desktop": "workspace:*" } }),
+    ).toHaveLength(1)
+    expect(
+      checkManifest("apps/migrator/package.json", {
+        dependencies: { "@napkid/core": "workspace:*", "@napkid/contracts": "workspace:*", zod: "4.6.7" },
+      }),
+    ).toEqual([])
   })
 
   it("accepts core depending on contracts", () => {
@@ -217,6 +265,7 @@ describe("this repository", () => {
       "packages/core/",
       "apps/desktop/src/renderer/",
       "apps/desktop/src/main/",
+      "apps/migrator/",
     ]) {
       expect(sourceFiles.some((file) => file.startsWith(directory))).toBe(true)
     }
@@ -227,7 +276,7 @@ describe("this repository", () => {
     expect(violations).toEqual([])
   })
 
-  it("keeps Electron and React out of the manifests of contracts and core", () => {
+  it("keeps every manifest free of what its package must not import", () => {
     const violations = CHECKED_MANIFESTS.flatMap((file) =>
       checkManifest(file, JSON.parse(readFileSync(join(root, file), "utf8")) as Record<string, unknown>),
     )
