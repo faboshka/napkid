@@ -12,7 +12,7 @@ exist and how they are written.
 | Integration: core on real directories | `packages/core/src/integration/*.test.ts` | `pnpm test` |
 | Unit and integration: main process | `apps/desktop/src/main/**/*.test.ts` | `pnpm test` |
 | Component: renderer | `apps/desktop/src/renderer/**/*.test.tsx` | `pnpm test` |
-| Unit: migrator | `apps/migrator/src/**/*.test.ts`, `apps/migrator/spike/*.test.ts`. Nothing reaches GitHub: the process is replaced by a function, except in the tests of the process runner, where the Node.js executable stands in for `gh`. The GitHub of the tests (`src/test-support/fake-github.ts`) behaves as GitHub was seen to: it leaves archived items out of a list and of its count unless the query asks for them | `pnpm test` |
+| Unit: migrator | `apps/migrator/src/**/*.test.ts`, `apps/migrator/spike/*.test.ts`. Nothing reaches GitHub: the process is replaced by a function, except in the tests of the process runner, where the Node.js executable stands in for `gh`. The GitHub of the tests (`src/test-support/fake-github.ts`) behaves as GitHub was seen to: it leaves archived items out of a list and of its count unless the query asks for them. A whole migration is tested from the command line to the folder (`src/main.test.ts`): the folders are real temporary ones, written through the core, and opened again through the core as the app would | `pnpm test` |
 | Tooling and architecture | `scripts/*.test.ts` | `pnpm test`, `pnpm check:deps` |
 | End-to-end | `apps/desktop/e2e/*.spec.ts` | `pnpm test:e2e` |
 | Packaged smoke | `scripts/smoke-packaged.ts` | `pnpm package`, then `pnpm smoke:packaged` |

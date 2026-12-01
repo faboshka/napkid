@@ -1,0 +1,385 @@
+import type { ExtractedProject, GitHubSource } from "../github/types.ts"
+import type { MappedConfiguration } from "../mapping/configuration.ts"
+import type { FieldMapping } from "../mapping/fields.ts"
+import type { FallbackTime, PreparedIssue } from "../migration/issues.ts"
+import type { TextChange } from "../migration/text.ts"
+
+// The report of a migration (migrator spec 26): what was migrated, what was changed so that napkid
+// accepts it, and what is missing. It is written as JSON, which holds everything, and as Markdown,
+// which a person reads. It names issues by where they come from and holds none of their text.
+
+/** An issue as the report names it: its ID in the workspace, and what it is on GitHub. */
+export interface IssueReference {
+  readonly id: number
+  readonly source: string
+}
+
+export interface MigrationReport {
+  readonly format: 1
+  readonly result: "completed" | "completed with warnings"
+  readonly source: {
+    readonly project: string
+    readonly url: string
+    readonly id: string
+    readonly owner: string
+    readonly number: number
+  }
+  readonly migrated_at: string
+  readonly environment: { readonly migrator: string; readonly workspace_schema: number; readonly gh: string }
+  readonly fields: {
+    readonly status: {
+      readonly field: string | null
+      readonly default: string
+      readonly statuses: readonly {
+        readonly github: string
+        readonly id: string
+        readonly name: string
+        readonly category: string
+        readonly color: string
+      }[]
+    }
+    readonly priority: {
+      readonly field: string | null
+      readonly order: string | null
+      readonly priorities: readonly {
+        readonly github: string
+        readonly id: string
+        readonly name: string
+        readonly color: string
+      }[]
+    }
+    readonly due_date: { readonly field: string | null }
+    readonly not_mapped: readonly { readonly name: string; readonly type: string }[]
+  }
+  readonly counts: {
+    readonly project_items: number
+    readonly issues: number
+    readonly draft_issues: number
+    readonly active: number
+    readonly archived: number
+    readonly comments: number
+    readonly pull_requests_skipped: number
+    readonly unreadable: number
+    readonly unsupported: number
+  }
+  readonly attachments: { readonly processed: false; readonly note: string }
+  readonly history: { readonly tried: false; readonly events: 0; readonly note: string }
+  readonly changes: {
+    readonly names: readonly { readonly what: string; readonly from: string; readonly to: string }[]
+    readonly titles: readonly IssueReference[]
+    readonly labels: readonly (IssueReference & { readonly from: string; readonly to: string | null })[]
+    readonly texts: readonly (IssueReference & { readonly where: string; readonly changes: readonly TextChange[] })[]
+    readonly raw_html: readonly IssueReference[]
+  }
+  readonly warnings: {
+    readonly messages: readonly string[]
+    readonly default_status: readonly IssueReference[]
+    readonly fallback_times: Readonly<Record<FallbackTime, readonly IssueReference[]>>
+    readonly unusable_due_dates: readonly (IssueReference & { readonly value: string })[]
+    readonly unknown_authors: readonly (IssueReference & { readonly comments: number })[]
+    readonly skipped: readonly {
+      readonly project_item_id: string
+      readonly reason: string
+      readonly detail: string
+      readonly archived: boolean
+    }[]
+  }
+  readonly issues: readonly (IssueReference & { readonly archived: boolean })[]
+}
+
+export interface ReportInput {
+  readonly project: ExtractedProject
+  readonly fields: FieldMapping
+  readonly configuration: MappedConfiguration
+  readonly issues: readonly PreparedIssue[]
+  readonly migratedAt: string
+  readonly versions: { readonly migrator: string; readonly workspaceSchema: number; readonly gh: string }
+}
+
+/** What an issue is on GitHub, in a few characters: `owner/repository#12`, or the ID of a draft. */
+export function sourceName(source: GitHubSource): string {
+  return source.kind === "issue" ? `${source.repository}#${source.number}` : `draft ${source.draftIssueId}`
+}
+
+const ATTACHMENTS_NOTE =
+  "Attachments were not processed: this version downloads nothing. Every reference in a description or a comment is kept as it is."
+const HISTORY_NOTE =
+  "Historical activity was not imported: this version does not read it. The workspace holds the current state of every issue and every comment that could be read, as napkid updates. No history was made up: the first revision of each issue records the file as the migration wrote it."
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`
+}
+
+export function buildReport(input: ReportInput): MigrationReport {
+  const { project, fields, configuration, issues, migratedAt, versions } = input
+  const reference = (one: PreparedIssue): IssueReference => ({ id: one.issue.id, source: sourceName(one.source) })
+  const where = (test: (one: PreparedIssue) => boolean) => issues.filter(test).map(reference)
+  const fallback = (time: FallbackTime) => where((one) => one.notes.fallbackTimes.includes(time))
+
+  const skippedFor = (reason: string) => project.skipped.filter((item) => item.reason === reason).length
+  const counts = {
+    project_items: project.items.length + project.skipped.length,
+    issues: issues.filter((one) => one.source.kind === "issue").length,
+    draft_issues: issues.filter((one) => one.source.kind === "draft").length,
+    active: issues.filter((one) => one.issue.archivedAt === null).length,
+    archived: issues.filter((one) => one.issue.archivedAt !== null).length,
+    comments: issues.reduce((sum, one) => sum + one.issue.updates.length, 0),
+    pull_requests_skipped: skippedFor("pull-request"),
+    unreadable: skippedFor("inaccessible"),
+    unsupported: skippedFor("unsupported"),
+  }
+
+  const defaultStatus = where((one) => one.notes.defaultStatus)
+  const fallbackTimes = {
+    created_at: fallback("created_at"),
+    updated_at: fallback("updated_at"),
+    completed_at: fallback("completed_at"),
+    archived_at: fallback("archived_at"),
+  }
+  const unusableDueDates = issues.flatMap((one) =>
+    one.notes.unusableDueDate === null ? [] : [{ ...reference(one), value: one.notes.unusableDueDate }],
+  )
+  const unknownAuthors = issues.flatMap((one) =>
+    one.notes.unknownAuthors === 0 ? [] : [{ ...reference(one), comments: one.notes.unknownAuthors }],
+  )
+  const standard = configuration.config.statuses.options.find(
+    (option) => option.id === configuration.config.statuses.default,
+  )
+
+  const messages: string[] = [...fields.notes]
+  const warn = (count: number, message: (count: number) => string) => {
+    if (count > 0) {
+      messages.push(message(count))
+    }
+  }
+  warn(
+    counts.pull_requests_skipped,
+    (n) => `${plural(n, "pull request was", "pull requests were")} skipped: pull requests are not migrated.`,
+  )
+  warn(
+    counts.unreadable,
+    (n) => `${plural(n, "item", "items")} could not be read and ${n === 1 ? "was" : "were"} skipped.`,
+  )
+  warn(
+    counts.unsupported,
+    (n) =>
+      `${plural(n, "item is", "items are")} of a kind that is not supported and ${n === 1 ? "was" : "were"} skipped.`,
+  )
+  warn(
+    defaultStatus.length,
+    (n) => `${plural(n, "item", "items")} had no status and got the default status, "${standard?.name ?? ""}".`,
+  )
+  if (fields.status === null) {
+    messages.push(
+      `The project has no status field: the workspace has napkid's own statuses, and every issue is in "${standard?.name ?? ""}".`,
+    )
+  }
+  warn(
+    fallbackTimes.completed_at.length,
+    (n) =>
+      `${plural(n, "issue is", "issues are")} in a completed status. When the work was finished was not read from GitHub: the time of the migration stands in as the time of completion.`,
+  )
+  warn(
+    fallbackTimes.archived_at.length,
+    (n) =>
+      `${plural(n, "archived issue has", "archived issues have")} the time of the migration as the time of archiving: GitHub records none.`,
+  )
+  warn(
+    fallbackTimes.created_at.length + fallbackTimes.updated_at.length,
+    (n) =>
+      `${plural(n, "time", "times")} of creation or of the last change came in a form that could not be used: the time of the migration stands in.`,
+  )
+  warn(
+    unusableDueDates.length,
+    (n) => `${plural(n, "due date", "due dates")} could not be used and ${n === 1 ? "was" : "were"} left out.`,
+  )
+  warn(
+    unknownAuthors.reduce((sum, one) => sum + one.comments, 0),
+    (n) => `${plural(n, "comment has", "comments have")} an author that GitHub no longer knows.`,
+  )
+  if (configuration.priorityOrder === "as on GitHub") {
+    messages.push(
+      "The order of the priorities is the order of the options on GitHub, which need not be an order of importance. A mapping file can give one, as priorities.order.",
+    )
+  }
+
+  return {
+    format: 1,
+    result: messages.length === 0 ? "completed" : "completed with warnings",
+    source: {
+      project: project.title,
+      url: project.url,
+      id: project.id,
+      owner: project.owner.login,
+      number: project.number,
+    },
+    migrated_at: migratedAt,
+    environment: { migrator: versions.migrator, workspace_schema: versions.workspaceSchema, gh: versions.gh },
+    fields: {
+      status: {
+        field: fields.status?.name ?? null,
+        default: configuration.config.statuses.default,
+        statuses: configuration.statuses.map(({ githubName, id, name, category, color }) => ({
+          github: githubName,
+          id,
+          name,
+          category,
+          color,
+        })),
+      },
+      priority: {
+        field: fields.priority?.name ?? null,
+        order: configuration.priorityOrder,
+        priorities: configuration.priorities.map(({ githubName, id, name, color }) => ({
+          github: githubName,
+          id,
+          name,
+          color,
+        })),
+      },
+      due_date: { field: fields.dueDate?.name ?? null },
+      not_mapped: fields.unmapped.map((field) => ({ name: field.name, type: field.dataType })),
+    },
+    counts,
+    attachments: { processed: false, note: ATTACHMENTS_NOTE },
+    history: { tried: false, events: 0, note: HISTORY_NOTE },
+    changes: {
+      names: configuration.changes.map(({ what, from, to }) => ({ what, from, to })),
+      titles: where((one) => one.notes.fullTitle !== null),
+      labels: issues.flatMap((one) => one.notes.labels.map((label) => ({ ...reference(one), ...label }))),
+      texts: issues.flatMap((one) => one.notes.texts.map((text) => ({ ...reference(one), ...text }))),
+      raw_html: where((one) => one.notes.rawHtml),
+    },
+    warnings: {
+      messages,
+      default_status: defaultStatus,
+      fallback_times: fallbackTimes,
+      unusable_due_dates: unusableDueDates,
+      unknown_authors: unknownAuthors,
+      skipped: project.skipped.map(({ projectItemId, reason, detail, archived }) => ({
+        project_item_id: projectItemId,
+        reason,
+        detail,
+        archived,
+      })),
+    },
+    issues: issues.map((one) => ({ ...reference(one), archived: one.issue.archivedAt !== null })),
+  }
+}
+
+/** How many entries of a list the Markdown report shows; the JSON report has them all. */
+const SHOWN = 20
+
+function listed(references: readonly IssueReference[]): string[] {
+  const lines = references.slice(0, SHOWN).map((one) => `  - ${String(one.id).padStart(6, "0")} (${one.source})`)
+  const more = references.length - SHOWN
+  return more > 0 ? [...lines, `  - and ${more} more: all of them are in migration-report.json`] : lines
+}
+
+/** The report for a person. Line endings are counted here and listed in the JSON report (ADR 0030). */
+export function renderReport(report: MigrationReport): string {
+  const { counts, fields, changes, warnings } = report
+  const lines: string[] = [
+    "# napkid migration report",
+    "",
+    `Source: ${report.source.project} (<${report.source.url}>)`,
+    `Migrated at: ${report.migrated_at}`,
+    `Written by: napkid-migrate ${report.environment.migrator}, workspace format ${report.environment.workspace_schema}, GitHub CLI ${report.environment.gh}`,
+    "",
+    "## Result",
+    "",
+    `Migration ${report.result}.`,
+    "",
+    `- Project items found: ${counts.project_items}`,
+    `- Issues imported: ${counts.issues}`,
+    `- Draft issues imported: ${counts.draft_issues}`,
+    `- Active issues: ${counts.active}`,
+    `- Archived issues: ${counts.archived}`,
+    `- Imported comments: ${counts.comments}`,
+    `- Skipped pull requests: ${counts.pull_requests_skipped}`,
+    `- Items that could not be read: ${counts.unreadable}`,
+    `- Items of a kind that is not supported: ${counts.unsupported}`,
+    "",
+    "## Fields",
+    "",
+    `- Status: ${fields.status.field === null ? "no field of the project; the workspace has napkid's own statuses" : `"${fields.status.field}"`}`,
+    ...fields.status.statuses.map(
+      (status) =>
+        `  - "${status.github}" is \`${status.id}\`, ${status.category}${status.id === fields.status.default ? ", the default" : ""}`,
+    ),
+    `- Priority: ${fields.priority.field === null ? "not mapped; the field is switched off" : `"${fields.priority.field}", from the lowest to the highest (${fields.priority.order})`}`,
+    ...fields.priority.priorities.map((priority) => `  - "${priority.github}" is \`${priority.id}\``),
+    `- Due date: ${fields.due_date.field === null ? "not mapped; the field is switched off" : `"${fields.due_date.field}"`}`,
+    `- Fields of the project that were not mapped: ${fields.not_mapped.length === 0 ? "none" : fields.not_mapped.map((field) => `"${field.name}"`).join(", ")}`,
+    "",
+    "## Changes made for napkid",
+    "",
+  ]
+  const count = (kind: TextChange) => changes.texts.filter((text) => text.changes.includes(kind))
+  const rare = (kind: TextChange, sentence: string) => {
+    const found = count(kind)
+    if (found.length > 0) {
+      lines.push(`- ${sentence}: ${found.length}`, ...listed(found))
+    }
+  }
+  const before = lines.length
+  for (const change of changes.names) {
+    lines.push(`- The ${change.what} "${change.from}" became "${change.to}".`)
+  }
+  if (changes.titles.length > 0) {
+    lines.push(
+      `- Titles made to fit; the whole title is kept in the frontmatter of the issue, under \`github\`: ${changes.titles.length}`,
+      ...listed(changes.titles),
+    )
+  }
+  for (const label of changes.labels.slice(0, SHOWN)) {
+    const became = label.to === null ? "was left out" : `became the tag "${label.to}"`
+    lines.push(`- The label "${label.from}" ${became} (${label.source}).`)
+  }
+  if (changes.labels.length > SHOWN) {
+    lines.push(`- and ${changes.labels.length - SHOWN} more labels: all of them are in migration-report.json`)
+  }
+  const endings = count("line endings").length
+  if (endings > 0) {
+    lines.push(
+      `- Texts whose line endings became LF: ${endings}. They read the same; migration-report.json lists each.`,
+    )
+  }
+  rare("code fence closed", "Texts with a code fence that was never closed, closed at their end")
+  rare("marker line indented", "Texts with a line that napkid would read as one of its markers, put behind a space")
+  rare("characters removed", "Texts with a character that no file can hold, removed")
+  if (changes.raw_html.length > 0) {
+    lines.push(`- Issues with raw HTML, which napkid shows as the text it is: ${changes.raw_html.length}`)
+  }
+  if (lines.length === before) {
+    lines.push("Nothing had to be changed.")
+  }
+  lines.push(
+    "",
+    "## Attachments",
+    "",
+    report.attachments.note,
+    "",
+    "## Historical activity",
+    "",
+    report.history.note,
+    "",
+    "## Configuration",
+    "",
+    "Automatic archiving is switched off, so that issues completed long ago stay on the board. It can be switched on in Settings.",
+    "",
+    "## Warnings",
+    "",
+    ...(warnings.messages.length === 0 ? ["None."] : warnings.messages.map((message) => `- ${message}`)),
+  )
+  if (warnings.skipped.length > 0) {
+    lines.push("", "Skipped items:", "")
+    for (const item of warnings.skipped.slice(0, SHOWN)) {
+      lines.push(`- ${item.project_item_id} (${item.reason}): ${item.detail}`)
+    }
+    if (warnings.skipped.length > SHOWN) {
+      lines.push(`- and ${warnings.skipped.length - SHOWN} more: all of them are in migration-report.json`)
+    }
+  }
+  return `${lines.join("\n")}\n`
+}

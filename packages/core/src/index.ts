@@ -1,6 +1,12 @@
 export { CoreError } from "./errors/core-error"
 export type { RevisionEvent, RevisionSource } from "./history/revisions"
-export { attachmentDirectory, pastedImageName } from "./issues/attachment-names"
+export {
+  attachmentDirectory,
+  attachmentFileName,
+  attachmentReference,
+  pastedImageName,
+} from "./issues/attachment-names"
+export type { ExtraValue } from "./issues/issue-file"
 export { formatIssueId, type IssueFileName, isValidIssueId, issueFileName, parseIssueFileName } from "./issues/issue-id"
 export { writeFileDurable } from "./persistence/durable-write"
 export type { DirEntry, FileKind, FileStat, FileSystem, FileSystemFailure } from "./persistence/file-system"
@@ -11,6 +17,12 @@ export { createNodeEnvironment, type Environment } from "./workspace/environment
 export type { FormerLocks, WorkspaceLockedDetails } from "./workspace/lock"
 export { workspaceDirectory } from "./workspace/node-workspace"
 export type { WorkspaceEvent } from "./workspace/events"
+export {
+  type PopulateIssue,
+  type PopulateRequest,
+  type PopulateUpdate,
+  populateWorkspace,
+} from "./workspace/populate"
 export type { WorkspaceSession } from "./workspace/session"
 export {
   createWorkspace,

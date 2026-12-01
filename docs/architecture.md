@@ -93,7 +93,7 @@ flowchart TD
 | `markdown/` | Line splitting, code fences, markers, the regions of a body, the content check W4. |
 | `issues/` | File name and ID rules, frontmatter reading and editing, the issue file as a whole with its updates, classification against the configuration, rank generation, the names and references of attachments, and the rule for when a completed issue is archived automatically. |
 | `history/` | Revision files and their metadata: writing, listing, and reading with the hash verified. |
-| `workspace/` | Paths, configuration loading, `state.json`, lock, scan, session, create and open, the attachment folders, the emergency drafts, and archive and trash: `stored.ts` reads the two folders and plans the steps that move or delete what is in them, `lifecycle.ts` holds the transitions and uses the session through a narrow interface. The configuration is three modules: `config-edit.ts` turns the text of `config.yaml` into the text of another configuration, in place; `config-history.ts` reads the snapshots and plans the steps that add and remove them; `configuration.ts` holds the operations (saving, the changes to issues that go with it, tags, restoring a version, and what another program did to the file) and uses the session through an interface of its own. |
+| `workspace/` | Paths, configuration loading, `state.json`, lock, scan, session, create and open, the attachment folders, the emergency drafts, and archive and trash: `stored.ts` reads the two folders and plans the steps that move or delete what is in them, `lifecycle.ts` holds the transitions and uses the session through a narrow interface. The configuration is three modules: `config-edit.ts` turns the text of `config.yaml` into the text of another configuration, in place; `config-history.ts` reads the snapshots and plans the steps that add and remove them; `configuration.ts` holds the operations (saving, the changes to issues that go with it, tags, restoring a version, and what another program did to the file) and uses the session through an interface of its own. `populate.ts` writes a whole workspace in one go from a description of it, for a program that brings issues from elsewhere ([ADR 0029](adr/0029-a-workspace-written-in-one-go.md)). |
 | `testing/` | What other packages may import for their tests: the in-memory and the fault-plan filesystem. |
 | `test-support/` | Helpers of the core's own tests. Not exported. |
 
@@ -184,8 +184,21 @@ sequenceDiagram
 
 ## The migrator: `apps/migrator`
 
-A command-line program that will turn a GitHub Project into a new workspace. What exists is the
-reading side, in `src/github`:
+A command-line program that turns a GitHub Project into a new workspace
+([its specification](github-migrator-spec.md)). It runs from first check to report in one pass:
+
+```mermaid
+flowchart TD
+  main["main.ts: arguments, exit code"] --> migrate["migration/migrate.ts: the run"]
+  migrate --> github["github/: read the project through gh"]
+  migrate --> mapping["mapping/: fields, configuration"]
+  migrate --> issues["migration/issues.ts, text.ts: the issues napkid gets"]
+  migrate --> generate["migration/generate.ts: claim, write, validate, undo"]
+  migrate --> report["reporting/report.ts"]
+  generate --> core["@napkid/core: populateWorkspace, openWorkspace"]
+```
+
+The reading side, in `src/github`:
 
 | Module | Does |
 |---|---|
@@ -194,10 +207,30 @@ reading side, in `src/github`:
 | `graphql.ts` | Reads an answer: the data in the form a query asks for, the errors beside it, and what a refusal means. Sends a request again after a failure that passes, a bounded number of times. |
 | `queries.ts` | Every query the migrator has, as constants, each with the form of its answer. |
 | `extract.ts` | Reads a project: fields, items whether archived or not, and for each issue its field values, labels, and comments, every connection to its end, counted against what GitHub counts. |
-| `types.ts` | What was read, in the one form the rest will work with. |
+| `types.ts` | What was read, in the one form the rest works with. |
 
-Nothing here knows napkid yet, and nothing writes a file. `spike/` holds a script that reads a real
-project with this code and reports its shapes; the owner runs it
+What makes a workspace of it:
+
+| Module | Does |
+|---|---|
+| `mapping/mapping-file.ts` | Reads the optional mapping file: YAML, with every unknown key refused. |
+| `mapping/fields.ts` | Settles which fields of the project are the status, the priority, and the due date: what the mapping file names, else what is found by name and type. Several plausible status fields stop the run. |
+| `mapping/configuration.ts` | The configuration of the new workspace: statuses with their categories and the default, priorities from the lowest to the highest, the modes of the fields, automatic archiving off. |
+| `mapping/names.ts` | What napkid asks of a name, an ID, a tag, and a color, and how something from GitHub is made to fit. |
+| `migration/text.ts` | The four changes that make a text one that napkid can store: line endings, a code fence that is never closed, a line that is a marker, a character no file can hold. |
+| `migration/issues.ts` | The items as the issues napkid gets: IDs in the order of creation, status, priority, due date, tags, comments as updates with their author, the source identity, and beside each issue what was changed or filled in. |
+| `migration/generate.ts` | Checks and claims the destination, has the core write the workspace, opens it as the app does and compares it with what was meant, and removes exactly what was written when anything fails. |
+| `reporting/report.ts` | The report of a migration, as JSON with everything and as Markdown for a person. |
+| `migration/migrate.ts` | The run: preflight, extraction, mapping, the dry run or the writing, the report. Everything of the outside world is given to it. |
+| `main.ts`, `cli.ts` | The arguments and the exit code; and the entry, which is the one place that touches the process. |
+
+The migrator writes no file of a workspace itself. It describes the workspace to
+`populateWorkspace` of the core ([ADR 0029](adr/0029-a-workspace-written-in-one-go.md)) and writes
+only its two report files, into `.napkid/import/`. `pnpm --filter @napkid/migrator build` makes the
+program one file, `apps/migrator/dist/cli.js`, because Node.js cannot run the source of the core as
+it is.
+
+`spike/` holds the script of M1 that reads a real project and reports its shapes
 ([progress](progress.md#m1---extraction-and-the-spike)).
 
 Tests replace the process with a function. `src/test-support/fake-github.ts` is a GitHub that

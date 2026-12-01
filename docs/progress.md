@@ -23,8 +23,8 @@ phases of its own, M0 to M5, defined in
 | Phase | Topic | State |
 |---|---|---|
 | M0 | Rules and documents | Written and checked on macOS on 2026-11-30, and merged that day. What CI showed has not been recorded: see [M0](#m0---rules-and-documents). |
-| M1 | Extraction and the spike | Built and verified on macOS. On 2026-12-01 the owner ran the spike four times against two real projects, which corrected one query of the migrator and the spike itself: see [M1](#against-github-on-2026-12-01). Not committed and not run in CI yet. Three things were not seen against GitHub, for want of a project that has them: an upload of a private repository, the project of a user, a pull request among the items. |
-| M2 | Baseline migrator | Not started. Its addition to the core does not wait for a release. |
+| M1 | Extraction and the spike | Done. Merged on 2026-12-01; the owner reported CI green. On 2026-12-01 the owner ran the spike four times against two real projects, which corrected one query of the migrator and the spike itself: see [M1](#against-github-on-2026-12-01). Three things were not seen against GitHub, for want of a project that has them: an upload of a private repository, the project of a user, a pull request among the items. |
+| M2 | Baseline migrator | Built and verified on macOS on 2026-12-01: a project becomes a workspace that opens, in the tests and against a stand-in for `gh`. Not committed, not run in CI, and not run against GitHub yet: see [M2](#m2---baseline-migrator). |
 | M3 | Attachments | Not started. M1 showed that uploads of public repositories can be downloaded without credentials; no way to those of a private repository is planned. Does not hold the release. |
 | M4 | Historical activity (optional) | Not started. M1 showed that it can be built, with one rule added; whether it is built is the owner's decision, with a recommendation in [Appendix B of the specification](github-migrator-spec.md#appendix-b-open-questions-for-the-owner). Does not hold the release. |
 | M5 | Hardening and distribution | Not started. napkid 1.0.0 is released after M2 and M5. |
@@ -1088,6 +1088,119 @@ each showed, the one query that GitHub answers differently than assumed is corre
 to work, and it is known how much of M3 is built. Whether M4 is built is the owner's decision.
 The spike stays in the repository for the day there is a private project to run it against.
 
+## M2 - Baseline migrator
+
+From sections 5.5, 6, 10 to 17, 19, 21 to 27, 31, and 33 of
+[the migrator's specification](github-migrator-spec.md). Planned and built on 2026-12-01. The code
+is described in [architecture.md](architecture.md#the-migrator-appsmigrator).
+
+### Milestones
+
+| # | Milestone | State |
+|---|---|---|
+| M2.1 | The core: `populateWorkspace`, with extra frontmatter keys on a new issue and the edit time and further attributes on an added update; the export of `attachmentFileName` and `attachmentReference` (spec 5.5). Test first | Done |
+| M2.2 | The mapping file and the discovery of the status, priority, and due date fields (spec 10, 11) | Done |
+| M2.3 | The configuration of the new workspace: statuses with their categories and the default, priorities and their order, the modes of the fields, names, IDs, colors (spec 12, 13, 14.1) | Done |
+| M2.4 | Issues: the text pass, titles, tags, the order and the IDs, the source identity, comments as updates, the lifecycle times (spec 14.2, 15, 16, 17, 19) | Done |
+| M2.5 | Generation: claiming the destination, writing through the core, removing what was written after a failure, validation by opening (spec 21.5, 21.6, 22, 23) | Done |
+| M2.6 | The report, as Markdown and as JSON (spec 26) | Done |
+| M2.7 | The command line: arguments, preflight, the dry run, progress, exit codes, cancellation, and the build that makes it runnable (spec 6, 21.1, 24.5, 25, 30.2) | Done |
+| M2.8 | The acceptance scenarios that the baseline can show (spec 33) | Done: MIG-A, B, C, D without attachments, E, F, H, I, J, K without attachments, L, M. MIG-G is M3's |
+
+Left to their phases: the `--attachments` argument and everything it does (M3), events of history
+(M4), the README, the user page, the release, and the CI job that builds the program (M5).
+
+### Acceptance criteria
+
+| Criterion (migrator spec, section 32) | State |
+|---|---|
+| A project becomes a valid new workspace | Yes, in the tests: from the command line to a real folder, which the core then opens without a Problem or a warning (`MIG-A`). Not yet against GitHub: that run is the owner's. |
+| An existing destination is refused | Yes: an empty folder, a folder with content, a file, a link, also one that leads nowhere, and a folder that appears while the project is read (`MIG-C`). |
+| The current state is kept | Yes: status, priority, due date, labels, title, description, times, the source identity. |
+| Every comment that can be read is an update with its time and author | Yes: the ID of the comment, its time, its edit time, the author on the marker and in the text (`MIG-A`, `MIG-H`). |
+| Archived items are in the archive | Yes, and they can be unarchived (`MIG-D`). |
+| Automatic archiving is off | Yes (`MIG-I`). |
+| What is not supported is left out | Yes: pull requests, items that cannot be read, kinds that are not known; each is in the report. |
+| The workspace opens without GitHub | Yes: copied elsewhere and opened through the core alone (`MIG-K`). |
+| napkid's architecture is not changed beyond spec 5.5 | Yes: one function in the core, with two small additions to what an issue file can be given, and two exports ([ADR 0029](adr/0029-a-workspace-written-in-one-go.md)). The format and the app are unchanged. |
+
+### Decisions
+
+[ADR 0029](adr/0029-a-workspace-written-in-one-go.md) is the addition to the core.
+[ADR 0030](adr/0030-baseline-migrator-open-points.md) lists 27 points that the specification left
+open, among them: how the report deals with line endings, which names count as completed, the
+color table, and that `--attachments` waits for M3. Both are marked Proposed until the owner has
+read them.
+
+### What was run, on macOS, on 2026-12-01
+
+- `pnpm check`: format, lint, the docs check, the type-check projects, and 2775 tests passed with
+  the 3 Windows-only ones skipped. 202 of them are the migrator's, 22 are the new ones of
+  `populateWorkspace` in the core.
+- `pnpm test:coverage`: the floors hold. Not covered in the migrator: its entry file, `cli.ts`,
+  which only hands the process to `main`; it was run by hand, below.
+- 68 deliberate defects, one at a time, in the new code of the core and of the migrator: an
+  archived issue written onto the board, a first revision that claims the app wrote it, a
+  destination that is created although it exists, what was written left behind after a failure, a
+  time of completion taken from the time of creation, a title of an issue in the report, and so
+  on. 65 were caught at once. 2 showed a missing test: for the ranks of one column beside
+  another, and for a run that is cancelled while something else fails; both tests were added. 1
+  showed a condition that decided nothing; the rule it stood for is written out now.
+- Two tests found defects before any was planted: files inside a folder that is renamed were lost
+  track of, so they would have stayed behind after a failure; and the counter of IDs was checked
+  after the workspace was opened, when napkid has already corrected it. Both are fixed.
+- The built program, started with Node.js as a user starts it: its version, its usage, arguments
+  it cannot use (code 2), a GitHub CLI that is not there (code 1). And a whole run against an
+  executable that stands in for `gh` and answers from a made-up project: six issues, one of them
+  archived, a draft, a pull request, comments with CRLF and an open code fence. The workspace was
+  written, validated, and reported on; a second run against the same folder was refused.
+- `pnpm test:e2e`: 59 tests passed, once. The app is unchanged; the core has one function more
+  and two small additions to what an issue file can be given.
+- `pnpm package`, then `pnpm smoke:packaged`: the packaged build started, made a workspace and an
+  issue, and quit. The notices list 215 packages, as before: the migrator adds none.
+- gitleaks over the history and over a copy of the files as they are: no finding.
+- Not run against GitHub: anything. The first migration of a real project is the owner's.
+- Not opened in the app by hand: a migrated workspace. The tests open one through the core, which
+  is what the app does; what it looks like on the board is for the owner to see.
+
+### CI
+
+To confirm after the push: `test` on all three systems. New there are tests that write real
+temporary folders, with a space and a letter beyond ASCII in their path, remove them again, and
+make a junction or a symbolic link where the new workspace should go. They pass on macOS. That
+they pass on Windows is expected and not observed. CI does not build the program yet (M5).
+
+### For the owner: trying it
+
+Build it, then run it. It needs the GitHub CLI signed in, as the spike did:
+
+```text
+pnpm --filter @napkid/migrator build
+node apps/migrator/dist/cli.js github --project https://github.com/orgs/github/projects/4247 --output ../roadmap-workspace --dry-run
+```
+
+A dry run reads and maps everything and writes nothing. Without `--dry-run` the folder is created,
+which must not exist yet; open it in napkid afterwards. The roadmap is the project that is known
+best from M1: 974 items, 310 of them archived. Its finished work is in a status that none of the
+usual names fits, so a mapping file is what makes it completed:
+
+```yaml
+statuses:
+  completed:
+    - "Shipped"
+```
+
+given as `--config mapping.yaml`.
+
+### To try by hand on Windows
+
+1. Build and run a dry run, with the path of `gh.exe` given and an output path with a space in it:
+   `node apps\migrator\dist\cli.js github --project <address> --output "C:\Temp\new workspace" --gh "C:\Program Files\GitHub CLI\gh.exe" --dry-run`.
+2. The same without `--dry-run`, then open the folder in napkid: the columns, an issue with its
+   updates, the archive, a new issue.
+3. Run it a second time against the same folder: it refuses, and the folder is as it was.
+4. Press Ctrl+C while it reads the project: it ends with code 130 and creates nothing.
+
 ## Outside the phases
 
 | Change | State |
@@ -1172,11 +1285,17 @@ Storage core:
 
 The migrator:
 
-- It reads a GitHub Project and does nothing with what it read: there is no command-line program
-  yet, nothing is mapped to napkid, and no workspace is written (M2).
-- It has read two real projects, through the spike (2026-12-01), and never the project of a user
-  or one with a pull request among its items. History and attachments are not read at all; the
-  spike only asks what GitHub would give.
+- It has not migrated a real project yet. It has read two, through the spike (2026-12-01), and
+  never the project of a user or one with a pull request among its items.
+- Attachments are not processed: every reference stays as it is, and `--attachments` is refused
+  (M3). An upload from GitHub is a remote address in the workspace, which napkid shows as its
+  address and does not fetch.
+- History is not read: every issue in a completed status has the time of the migration as its
+  time of completion (M4).
+- There is no README of the migrator and no page of the user documentation, the program is not
+  part of a release, and CI does not build it (M5). `--help` is all the help there is.
+- Validation does not look at attachments, because there are none.
+- A run cannot be continued: one that was ended starts again from the beginning.
 
 App shell and release:
 
@@ -1196,11 +1315,17 @@ For the owner, from the building of M1:
 built as the migrator's specification left them open, and as its last point two proposals for M3
 and M4. It is marked Proposed until the owner has read it.
 
-For the owner, before M2 builds the report of a migration: the migrator's specification has the
-report list every change of a text with its issue (16.3). In the first real project one comment in
-twelve had CRLF line endings, in the second nearly half of the descriptions, so that list would
-name most issues. Should line endings be listed like the other changes, or counted
-([note](notes/2026-12-01-migrator-spike-first-run.md#the-shape-of-a-real-project))?
+For the owner, from the building of M2:
+
+1. Line endings in the report. The question was asked twice and not answered, so it was decided
+   and built, and waits for a word: the JSON report lists every text whose line endings became
+   LF, and the Markdown report gives their number
+   ([ADR 0030](adr/0030-baseline-migrator-open-points.md), point 1). The specification says the
+   same now (16.3).
+2. [ADR 0029](adr/0029-a-workspace-written-in-one-go.md), the addition to the core, and the other
+   26 points of ADR 0030 are marked Proposed until the owner has read them. The ones most likely
+   to be wanted otherwise: which names count as completed (point 12), the two new colors (point
+   17), and that `--attachments` is refused until M3 (point 5).
 
 For the owner, before M4: whether historical activity is built is question 2 of
 [Appendix B](github-migrator-spec.md#appendix-b-open-questions-for-the-owner), which now holds what

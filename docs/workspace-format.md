@@ -28,6 +28,7 @@ workspace/
       000042.md
       attachments/000042/        its attachments
     trash/                     trashed issues, in the same form
+    import/                    reports of a program that wrote the workspace; napkid reads nothing here
     recovery/
       transactions/            journals and staged content of interrupted operations
       staging/                 single files on their way into place
@@ -357,6 +358,56 @@ that first revision carries `issue_created`.
 
 Hashes elsewhere use the same form. The hash of a description or an update is taken over its text
 with LF line endings.
+
+## A workspace that another program wrote
+
+A program can write a whole workspace, as the GitHub migrator does
+([its specification](github-migrator-spec.md)). Such a workspace is an ordinary one. What tells it
+apart is in places that napkid keeps and never reads:
+
+- A key of the frontmatter that napkid does not know. The migrator writes `github`, which says
+  where the issue comes from:
+
+  ```yaml
+  github:
+    repository: "owner/repository"
+    issue_number: 153
+    issue_node_id: "I_example"
+    project_item_id: "PVTI_example"
+    url: "https://github.com/owner/repository/issues/153"
+    author: "octocat"
+  ```
+
+  A draft issue has `project_item_id`, `draft_issue_id`, and `author`. `author` is left out when
+  GitHub no longer knows one. A `title` is there when the title on GitHub could not be a title in
+  napkid and was shortened: it holds the whole one.
+
+- An attribute on the marker of an update that napkid does not know. The migrator writes `author`,
+  the login of who wrote the comment, and says the same in the first line of the text, where it can
+  be read:
+
+  ```markdown
+  <!-- napkid:update:start id="IC_example" at="2026-06-05T14:30:00Z" author="octocat" -->
+
+  ### 2026-06-05 14:30 UTC
+
+  **@octocat** on GitHub:
+
+  Implemented the initial functionality.
+
+  <!-- napkid:update:end -->
+  ```
+
+  The `id` of such an update is the ID the comment has on GitHub, not a UUID.
+
+- `.napkid/import/`, with `migration-report.md` and `migration-report.json`: what was migrated,
+  what was changed so that napkid accepts it, and what is missing. napkid reads nothing in this
+  directory and never takes a file there for an issue. It can be deleted.
+
+Each issue of such a workspace has one revision, which records the file as the program wrote it,
+with the source `external` and the event `issue_created`: the same that napkid records for a file
+it finds without history. The times of the issue are in `created_at` and `updated_at`, not in its
+history.
 
 ## Lock
 

@@ -659,7 +659,9 @@ Creating an issue by writing a file is supported, so that scripts and other tool
 - This is also the route for import tools. An importer is a separate program that writes issue files
   into a workspace; it can keep source identifiers in extra frontmatter keys, which survive edits
   (INV-2). The app needs no importer of its own and no network access for it (INV-11). The GitHub
-  migrator is such a program ([github-migrator-spec.md](github-migrator-spec.md)).
+  migrator is such a program ([github-migrator-spec.md](github-migrator-spec.md)). For a program
+  that writes a whole new workspace, the core has one function that does it, `populateWorkspace`
+  ([ADR 0029](adr/0029-a-workspace-written-in-one-go.md)).
 
 ### 6.8 Problems and warnings
 
