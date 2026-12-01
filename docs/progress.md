@@ -24,7 +24,7 @@ phases of its own, M0 to M5, defined in
 |---|---|---|
 | M0 | Rules and documents | Written and checked on macOS on 2026-11-30, and merged that day. What CI showed has not been recorded: see [M0](#m0---rules-and-documents). |
 | M1 | Extraction and the spike | Done. Merged on 2026-12-01; the owner reported CI green. On 2026-12-01 the owner ran the spike four times against two real projects, which corrected one query of the migrator and the spike itself: see [M1](#against-github-on-2026-12-01). Three things were not seen against GitHub, for want of a project that has them: an upload of a private repository, the project of a user, a pull request among the items. |
-| M2 | Baseline migrator | Built and verified on macOS on 2026-12-01: a project becomes a workspace that opens, in the tests and against a stand-in for `gh`. Not committed, not run in CI, and not run against GitHub yet: see [M2](#m2---baseline-migrator). |
+| M2 | Baseline migrator | Built and verified on macOS on 2026-12-01: a project becomes a workspace that opens, in the tests and against a stand-in for `gh`. The owner migrated a real project the same day: 974 items became a workspace that validated, and that the owner opened in the app and found right. Committed on a branch; not merged and not run in CI: see [M2](#m2---baseline-migrator). |
 | M3 | Attachments | Not started. M1 showed that uploads of public repositories can be downloaded without credentials; no way to those of a private repository is planned. Does not hold the release. |
 | M4 | Historical activity (optional) | Not started. M1 showed that it can be built, with one rule added; whether it is built is the owner's decision, with a recommendation in [Appendix B of the specification](github-migrator-spec.md#appendix-b-open-questions-for-the-owner). Does not hold the release. |
 | M5 | Hardening and distribution | Not started. napkid 1.0.0 is released after M2 and M5. |
@@ -1114,7 +1114,7 @@ Left to their phases: the `--attachments` argument and everything it does (M3), 
 
 | Criterion (migrator spec, section 32) | State |
 |---|---|
-| A project becomes a valid new workspace | Yes, in the tests: from the command line to a real folder, which the core then opens without a Problem or a warning (`MIG-A`). Not yet against GitHub: that run is the owner's. |
+| A project becomes a valid new workspace | Yes, in the tests: from the command line to a real folder, which the core then opens without a Problem or a warning (`MIG-A`). Against GitHub, by the owner on 2026-12-01: a public project of 974 items became a workspace of 664 active and 310 archived issues with 1052 updates, which the core opened and the migrator compared with what it meant to write. The owner opened it in the app and found it right. |
 | An existing destination is refused | Yes: an empty folder, a folder with content, a file, a link, also one that leads nowhere, and a folder that appears while the project is read (`MIG-C`). |
 | The current state is kept | Yes: status, priority, due date, labels, title, description, times, the source identity. |
 | Every comment that can be read is an update with its time and author | Yes: the ID of the comment, its time, its edit time, the author on the marker and in the text (`MIG-A`, `MIG-H`). |
@@ -1159,9 +1159,18 @@ read them.
 - `pnpm package`, then `pnpm smoke:packaged`: the packaged build started, made a workspace and an
   issue, and quit. The notices list 215 packages, as before: the migrator adds none.
 - gitleaks over the history and over a copy of the files as they are: no finding.
-- Not run against GitHub: anything. The first migration of a real project is the owner's.
-- Not opened in the app by hand: a migrated workspace. The tests open one through the core, which
-  is what the app does; what it looks like on the board is for the owner to see.
+- Against GitHub, by the owner, with the built program: a dry run of
+  <https://github.com/orgs/github/projects/4247>. It read 974 items, mapped the status field,
+  found no priority and no due date field, and would write 664 active and 310 archived issues with
+  1052 updates, with two warnings: 649 items without a status, and the time of archiving. These
+  are the numbers the spike of M1 counted for the same project. Nothing was written.
+- Against GitHub, by the owner, the same project for real, with a mapping file that names one
+  status as completed: the workspace was written, validated by opening, and reported on. 664
+  active issues, 310 archived, 1052 updates, nothing skipped, three warnings: 649 items without a
+  status, 148 issues in the completed status with the time of the migration as their time of
+  completion, and the time of archiving. A first attempt named a mapping file that was not there
+  yet and ended with code 2 before anything was asked of GitHub.
+- That workspace in the app, by the owner: opened with `pnpm dev`, and reported as looking right.
 
 ### CI
 
@@ -1285,8 +1294,8 @@ Storage core:
 
 The migrator:
 
-- It has not migrated a real project yet. It has read two, through the spike (2026-12-01), and
-  never the project of a user or one with a pull request among its items.
+- It has migrated one real project (2026-12-01), a public one of an organization, and never the
+  project of a user or one with a pull request among its items.
 - Attachments are not processed: every reference stays as it is, and `--attachments` is refused
   (M3). An upload from GitHub is a remote address in the workspace, which napkid shows as its
   address and does not fetch.
