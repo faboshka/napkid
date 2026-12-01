@@ -1219,6 +1219,7 @@ given as `--config mapping.yaml`.
 | Try again for a change that waits for a file (spec 10.4) | Built on 2026-11-21 on the owner's word, after Phase 6 and before Phase 7 ([note](notes/2026-11-21-try-again-for-a-waiting-change.md)). Verified on macOS, and merged with Phase 6; every job was green. |
 | A shortcut pressed on the button of a card was lost ([note](notes/2026-11-21-shortcut-lost-on-the-button-of-a-card.md)) | Fixed on 2026-11-21, on the branch of Phase 6, after its commit. Found through the `e2e` job on macOS, which failed twice on pushes to `main`, one of them the push of Phase 4, at the same step of `issue.spec.ts`, while the pull requests were green. The fault is shown and fixed; that it is what failed in CI was not reproduced locally. Merged with Phase 6, and every job was green; a failure that came now and then is not proven gone by one run, so if it comes back at that step the note says what to read. |
 | The end-to-end fixtures removed the workspace under the running app ([note](notes/2026-11-21-workspace-removed-under-the-running-app.md)) | Fixed on 2026-11-21, in the fixtures and two tests; the app is unchanged. Found through the `e2e` job on Windows on the pull request of Phase 6: the steps of one test passed, and the cleanup after it ran until the test was out of time. The cause was replayed on macOS; Merged with Phase 6, and `e2e` on Windows was green after it. |
+| A card dragged from column to column without being let go blanked the window ([note](notes/2026-12-01-a-dragged-card-blanked-the-window.md)) | Fixed on 2026-12-01, on the branch of M2, after its commits. Found by the owner in the packaged build, on the first workspace the migrator wrote; it happens on a board of six cards as well and has been there since Phase 2. A card now enters one column per drawn frame. A new end-to-end test fails without the change and passes with it. Verified on macOS, and tried by the owner in the rebuilt packaged build on a board of 100 issues, where dragging felt right; not run in CI yet. Two things are left to the owner: a page that fails while it draws still shows a blank window, and a drag on a very large board has hitches. |
 
 What was run for the Try again, on macOS, on 2026-11-21: `pnpm check` (2474 tests, the 3 Windows-only
 ones skipped), `pnpm test:coverage` (floors passed, 92.6% of lines), `pnpm test:e2e` (48 tests, one
@@ -1279,6 +1280,11 @@ Board and workspaces:
 - Auto-scroll during a drag in a long column was not measured. A board of 2,000 cards opens in
   under a second and finds a card as fast as its title is typed
   ([findings](notes/2026-11-24-phase-7-findings.md#performance-measured-for-the-first-time)).
+  A drag on a board of 664 cards has hitches: about one frame in seventeen takes 50 ms or more,
+  because every card is drawn again when the dragged one comes over another
+  ([note](notes/2026-12-01-a-dragged-card-blanked-the-window.md#how-a-drag-feels-on-a-large-board)).
+- An error thrown while the page is drawn leaves the window blank: nothing says what happened, and
+  the way back is to close the window. No file is affected.
 - An issue file that is deleted outside the app is not offered back from its history (the owner's
   decision, not in V1). [The user documentation](user/other-programs.md#an-issue-file-that-was-deleted)
   says how to copy it back.
@@ -1323,6 +1329,11 @@ For the owner, from the building of M1:
 [ADR 0028](adr/0028-github-adapter-and-extraction-open-points.md) lists twenty points that were
 built as the migrator's specification left them open, and as its last point two proposals for M3
 and M4. It is marked Proposed until the owner has read it.
+
+For the owner, from the dragged card that blanked the window
+([note](notes/2026-12-01-a-dragged-card-blanked-the-window.md#still-open-for-the-owner)): should a
+page that fails while it draws show a screen that says so and offers to load the window again, and
+should a drag on a very large board be made smoother before 1.0.0?
 
 For the owner, from the building of M2:
 
