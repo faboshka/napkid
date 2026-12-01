@@ -25,8 +25,8 @@ phases of its own, M0 to M5, defined in
 | M0 | Rules and documents | Written and checked on macOS on 2026-11-30, and merged that day. What CI showed has not been recorded: see [M0](#m0---rules-and-documents). |
 | M1 | Extraction and the spike | Done. Merged on 2026-12-01; the owner reported CI green. On 2026-12-01 the owner ran the spike four times against two real projects, which corrected one query of the migrator and the spike itself: see [M1](#against-github-on-2026-12-01). Three things were not seen against GitHub, for want of a project that has them: an upload of a private repository, the project of a user, a pull request among the items. |
 | M2 | Baseline migrator | Built and verified on macOS on 2026-12-01: a project becomes a workspace that opens, in the tests and against a stand-in for `gh`. The owner migrated a real project the same day: 974 items became a workspace that validated, and that the owner opened in the app and found right. Merged on 2026-12-01; the owner reported CI green: see [M2](#m2---baseline-migrator). |
-| M3 | Attachments | Built and verified on macOS on 2026-12-01: the three modes, with downloads tested against a network that exists only in the tests. On the same day the owner migrated the roadmap with downloads: 159 of 163 uploads were fetched, the workspace passed validation, and the pictures of the issue the owner opened in the app show. Not committed and not run in CI: see [M3](#m3---attachments). Does not hold the release. |
-| M4 | Historical activity (optional) | Not started. M1 showed that it can be built, with one rule added; whether it is built is the owner's decision, with a recommendation in [Appendix B of the specification](github-migrator-spec.md#appendix-b-open-questions-for-the-owner). Does not hold the release. |
+| M3 | Attachments | Built and verified on macOS on 2026-12-01: the three modes, with downloads tested against a network that exists only in the tests. On the same day the owner migrated the roadmap with downloads: 159 of 163 uploads were fetched, the workspace passed validation, and the pictures of the issue the owner opened in the app show. Merged on 2026-12-01; the owner reported CI green: see [M3](#m3---attachments). Does not hold the release. |
+| M4 | Historical activity (optional) | Built and verified on macOS on 2026-12-01, on the owner's word to go on with the next phase, in the shape that [Appendix B of the specification](github-migrator-spec.md#appendix-b-open-questions-for-the-owner) recommends: the changes of status are read, and one of them can give the time of completion. Not committed, not run in CI, and not run against GitHub: see [M4](#m4---historical-activity). Does not hold the release. |
 | M5 | Hardening and distribution | Not started. napkid 1.0.0 is released after M2 and M5. |
 
 ## Phase 0 - Foundation
@@ -1334,6 +1334,126 @@ Not looked at:
    temporary folder.
 3. Open an issue with a downloaded image in napkid: the image shows.
 
+## M4 - Historical activity
+
+From sections 6.6, 8.3, 8.6, 18, 19.4, 21.2, 24.2, 25, 26.3, 32, and 33 of
+[the migrator's specification](github-migrator-spec.md), and from what the spike of M1 showed
+([note](notes/2026-12-01-migrator-spike-second-runs.md#history)). Planned on 2026-12-01.
+
+Whether this phase is built was the owner's question
+([Appendix B](github-migrator-spec.md#appendix-b-open-questions-for-the-owner), question 2). After
+M3 was merged the owner asked for the next phase; that is taken as the word to build it, in the
+shape the appendix recommends. Nothing else depends on it: if M5 was meant, the phase can be left
+out as a whole.
+
+What it is, and what it is not (spec 18.5): the changes of status that GitHub has for an issue
+are read. One of them can give the true time of completion, and all of them are listed in the JSON
+report. No change is written as a revision, the format stays as it is, and neither the core nor
+the app is touched.
+
+### Milestones
+
+| # | Milestone | State |
+|---|---|---|
+| M4.1 | Reading the changes of status: a pass of its own over the items of the project, after everything required is read, with the timeline of each issue read to its end; only the changes of this project are kept; what fails here never fails the migration (spec 8.3, 8.6, 18.2 to 18.4, 18.8) | Done |
+| M4.2 | The time of completion: the time of the last change, when it went to the name the status of the item has today; otherwise the time of the migration, with the reason (spec 18.5, 19.4) | Done |
+| M4.3 | The run: when the changes are read and when not, progress, the dry run, cancellation (spec 6.6, 18.8, 21.2, 25) | Done |
+| M4.4 | The report: what was read, what was left out, where each time of completion comes from, and every change by issue in the JSON report (spec 18.5, 24.4, 26.3) | Done |
+| M4.5 | The scenario MIG-F against a GitHub that is asked and has nothing, and napkid's own history as before (spec 33) | Done |
+
+How the changes are read: one further query walks the items of the project a second time, 25 to
+a page, and asks each issue for its changes of status, 100 to a page; an issue with more is asked
+by itself for the rest. That is about one request for every 25 items, where one request an issue
+would be about ten minutes more for the roadmap. Each part was answered by GitHub in the spike;
+the two together were not, so the owner's first run shows it.
+
+Not built, and outside this phase: showing any of it in the app; other kinds of event (closing,
+renaming, labels); a time of archiving, which GitHub does not have; an argument that switches the
+reading off.
+
+Neither the core nor the app is changed, and the format is as it was. The reading of connections
+that the extraction and the history share moved into a module of its own
+(`github/connection.ts`); the extraction does what it did.
+
+### Acceptance criteria
+
+| Criterion (migrator spec, section 32) | State |
+|---|---|
+| Transitions that GitHub has are represented accurately | Yes, in the tests: every change of status of an issue in this project is read, to the end of its timeline, and listed in the JSON report with its time and both names. A time of completion comes only from the last change, and only when it went to the name the status has today. Not yet against GitHub: the first run is the owner's. |
+| Other projects are left out | Yes: their changes are counted and left out, and so is a change whose project GitHub does not name. |
+| No snapshot is made up | Yes: every issue has one revision, that of the migration, with or without changes on GitHub (`MIG-F`). |
+| napkid's history works as before | Yes: neither the core nor the app is touched. A migrated workspace opens, lists one revision an issue, and an imported issue can be edited (`MIG-K`, `MIG-L`). |
+| Exit: out of proportion? | No. One module that reads, two queries, and one rule in the preparation of the issues. |
+
+### Decisions
+
+[ADR 0032](adr/0032-historical-activity-open-points.md) lists 19 points that the specification
+left to this phase. It is marked Proposed until the owner has read it. The ones most likely to be
+wanted otherwise:
+
+- GitHub is asked only when the statuses come from the field called `Status` (point 3). A project
+  whose statuses come from another field gets no time from GitHub.
+- No argument switches the reading off (point 2).
+- With two completed statuses, an issue that moved between them gets the time of that move, where
+  napkid itself would keep the earlier time (point 13).
+- Who made a change is not read (point 6).
+
+### What was run, on macOS, on 2026-12-01
+
+- `pnpm check`: 2872 tests passed with the 3 Windows-only ones skipped. 297 of them are the
+  migrator's, 48 more than after M3.
+- `pnpm test:coverage`: the floors hold. The two new modules are covered in full.
+- 73 deliberate defects, one at a time, in the new code: changes of another project kept, a
+  change without a project taken for one of this project, the first change looked at in place of
+  the last, a time taken although the change went to another name, a failure that ends the
+  migration, the end of a run taken for a failure, a part of a timeline taken for the whole, a dry
+  run that does not ask, and so on. 69 were caught at once. 3 showed a test that was missing: an
+  error on one entry of a timeline, the rest of a long timeline asked for by kind, and a change
+  that comes with something missing; the tests were added. 1 showed a comparison that no test
+  could tell from its absence; it was written without it. All 73 are caught now.
+- The built program, started with Node.js against a stand-in for `gh` whose project has changes
+  of status: a dry run and a migration said the same of the times; the workspace was written and
+  validated; the issue with a change into its status has the time of that change, the three
+  others the time of the migration, each for the reason the report gives; one revision an issue.
+- `pnpm test:e2e`: 60 tests passed, once. Neither the app nor the core is changed.
+- `pnpm package`, then `pnpm smoke:packaged`: the packaged build started, made a workspace and an
+  issue, and quit. The notices list 215 packages, as before.
+- gitleaks over the history and over a copy of the files as they are: no finding.
+- Not run against GitHub: anything of this phase. The query that asks 25 issues at once for
+  their changes has never been sent to GitHub. The first run is the owner's.
+
+### CI
+
+To confirm after the push: `test` on all three systems. The new tests use the made-up GitHub of
+the earlier phases and no file system beyond what the tests of M2 use. They pass on macOS. That
+they pass on Windows is expected and not observed.
+
+### For the owner: trying it
+
+A dry run is enough to see what GitHub answers, and writes nothing. The roadmap takes its statuses
+from the field `Status`, so its changes are asked for; the mapping file of M2 names `Shipped` as
+completed, which was 148 issues. The reading should take about 40 requests more than before.
+
+```text
+pnpm --filter @napkid/migrator build
+node apps/migrator/dist/cli.js github --project https://github.com/orgs/github/projects/4247 --output ../roadmap-with-history --config ../roadmap-mapping.yaml --dry-run
+```
+
+What to look at: the lines under "Reading the history...", and the warning that says how many of
+the completed issues have the time of the migration. If the history could not be read, a warning
+says so and the migration is otherwise as before; what GitHub said is in the report of a real
+run. For that, `--attachments links-only` saves downloading everything again:
+
+```text
+node apps/migrator/dist/cli.js github --project https://github.com/orgs/github/projects/4247 --output ../roadmap-with-history --config ../roadmap-mapping.yaml --attachments links-only
+```
+
+### To try by hand on Windows
+
+1. A dry run of a project with completed issues: "Reading the history..." is followed by a number
+   of changes, and the run ends as before.
+2. Ctrl+C while the history is read: it ends with code 130 and creates nothing.
+
 ## Outside the phases
 
 | Change | State |
@@ -1432,8 +1552,12 @@ The migrator:
   of 163 were not fetched: GitHub answered 404 for each.
 - A file larger than 100 MB is not downloaded, and a failed download is not tried again within a
   run.
-- History is not read: every issue in a completed status has the time of the migration as its
-  time of completion (M4).
+- Of the past of an issue only its changes of status are read, and only to give a time of
+  completion and to be listed in the report. An issue whose status was renamed since it was set,
+  or set with no change on record, has the time of the migration. Nothing of this was run against
+  GitHub yet.
+- A project whose statuses come from another field than `Status` gets no time of completion from
+  GitHub.
 - There is no README of the migrator and no page of the user documentation, the program is not
   part of a release, and CI does not build it (M5). `--help` is all the help there is.
 - A run cannot be continued: one that was ended starts again from the beginning.
@@ -1446,10 +1570,17 @@ App shell and release:
 
 ## Open questions
 
-For the owner, from the planning of the migrator: how it is released, and whether historical
-activity is built. They are in
+For the owner, from the planning of the migrator: how it is released, which is question 1 of
 [Appendix B of its specification](github-migrator-spec.md#appendix-b-open-questions-for-the-owner),
-each with a recommendation.
+with a recommendation. It is to be answered before M5.
+
+For the owner, from the building of M4:
+[ADR 0032](adr/0032-historical-activity-open-points.md) lists 19 points, marked Proposed until
+the owner has read them. Its first point is that the phase was built at all: the owner asked for
+the next phase, and that was taken as the answer to question 2 of the appendix. If M5 was meant,
+M4 can be left out as a whole. The other points most likely to be wanted otherwise: GitHub is
+asked only when the statuses come from the field called `Status`, no argument switches the
+reading off, and an issue that moved between two completed statuses gets the time of that move.
 
 For the owner, from the building of M1:
 [ADR 0028](adr/0028-github-adapter-and-extraction-open-points.md) lists twenty points that were
@@ -1477,10 +1608,6 @@ For the owner, from the building of M2:
    26 points of ADR 0030 are marked Proposed until the owner has read them. The ones most likely
    to be wanted otherwise: which names count as completed (point 12), the two new colors (point
    17), and that `--attachments` is refused until M3 (point 5).
-
-For the owner, before M4: whether historical activity is built is question 2 of
-[Appendix B](github-migrator-spec.md#appendix-b-open-questions-for-the-owner), which now holds what
-the spike showed and a recommendation.
 
 For the owner, from the building of Phase 7:
 

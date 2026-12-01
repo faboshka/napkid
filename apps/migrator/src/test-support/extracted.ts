@@ -3,8 +3,10 @@ import type {
   ExtractedComment,
   ExtractedField,
   ExtractedFieldValue,
+  ExtractedHistory,
   ExtractedItem,
   ExtractedProject,
+  ExtractedStatusChange,
 } from "../github/types.ts"
 
 // A project as the extraction hands it on, made by hand for the tests of what follows the extraction.
@@ -110,6 +112,30 @@ export function projectOf(items: readonly ExtractedItem[], more: Partial<Extract
     usage: { requests: 3, cost: 3, remaining: 4997 },
     ...more,
   }
+}
+
+/** A change of status on a day of April 2026, from "Todo" unless said otherwise. */
+export function statusChange(day: number, to: string | null, from: string | null = "Todo"): ExtractedStatusChange {
+  return { id: `SC_${day}`, at: `2026-04-0${day}T09:00:00Z`, from, to }
+}
+
+/** What was read of the past: changes by the ID of the project item, and the items that could not be read. */
+export function historyOf(
+  changes: Readonly<Record<string, readonly ExtractedStatusChange[]>>,
+  unread: Readonly<Record<string, string>> = {},
+  ofOtherProjects = 0,
+): ExtractedHistory {
+  return {
+    changes: new Map(Object.entries(changes)),
+    unread: new Map(Object.entries(unread)),
+    ofOtherProjects,
+  }
+}
+
+/** What a project without a change of status on record reads as: every issue asked, none with a change. */
+export function noChanges(project: ExtractedProject): ExtractedHistory {
+  const issues = project.items.filter((item) => item.source.kind === "issue")
+  return historyOf(Object.fromEntries(issues.map((item) => [item.projectItemId, []])))
 }
 
 /** The moment the tests migrate at. */

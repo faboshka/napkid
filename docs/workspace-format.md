@@ -407,7 +407,10 @@ apart is in places that napkid keeps and never reads:
 Each issue of such a workspace has one revision, which records the file as the program wrote it,
 with the source `external` and the event `issue_created`: the same that napkid records for a file
 it finds without history. The times of the issue are in `created_at` and `updated_at`, not in its
-history.
+history. The migrator writes as `completed_at` the time of the change of status on GitHub that
+brought the issue into its status, where GitHub has that change, and the time of the migration
+otherwise; its report says which for every issue, and lists the changes it read. None of them is a
+revision.
 
 ## Lock
 

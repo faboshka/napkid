@@ -384,6 +384,10 @@ what would be migrated.
 It MUST NOT create the destination. It need not download attachments or read optional history to
 the end. It says which of its counts are estimates and which were read in full.
 
+As built: a dry run downloads nothing, and it reads the changes of status as a migration does
+([18.8](#188-how-the-changes-are-read)), so that what it says of the times of completion is what a
+migration would say.
+
 ### 6.7 No questions
 
 The program can be scripted and never prompts. When something essential is ambiguous it explains
@@ -934,6 +938,8 @@ most. Not every event of GitHub's timeline is imported.
 ### 18.3 Only this project
 
 An issue can be in several projects. Only status transitions of the migrated project are imported.
+A change of another project is counted and left out, and so is one whose project GitHub does not
+name: the project that is migrated can be read, so such a change is not one of its own.
 
 ### 18.4 Completeness
 
@@ -953,11 +959,29 @@ is computed from the metadata of revisions and from nothing else (spec.md 9). An
 is an observation without a snapshot. It is therefore never written as a revision, and V1 adds no
 second kind of history to the format and nothing to the app.
 
-What V1 does with events, if M4 is built:
+What V1 does with events, as built in M4
+([ADR 0032](adr/0032-historical-activity-open-points.md)):
 
 - the time of the transition into the current completed status becomes `completed_at`
   ([19.4](#194-lifecycle-times));
 - the events are listed, per issue, in the JSON report ([26](#26-migration-report)).
+
+The events are the changes of status, and no other kind. Which change is the transition into the
+current status:
+
+- It is the last change of status of the issue in this project, and it went to the name that the
+  status of the item has today. The names are compared as they are written, with the whole name of
+  the option on GitHub.
+- A last change that went to another name gives no time: the status was renamed since, or the item
+  came into its status with no change on record ([18.4](#184-completeness)).
+- When one change of an issue has a time that cannot be used, none of its changes gives a time:
+  which one was the last is then not known.
+- An issue that moved from one completed status to another gets the time of that move.
+- An issue that is not in a completed status has no `completed_at`, whatever it once was.
+
+Where no change gives the time, the fallback of [19.4](#194-lifecycle-times) applies, and the
+report gives the reason for the issue: no change on record, a last change to another name, changes
+that could not be read, a draft issue, or a time that cannot be used.
 
 ### 18.6 The first revision
 
@@ -972,6 +996,24 @@ the day the issue was created.
 If anything more would need a new architecture of history, changes inside the app, a migration of
 the schema, unreliable reconstruction, or a new dependency of weight, it is left out. The report
 then says that the workspace holds the current state and the comments. That outcome is acceptable.
+
+### 18.8 How the changes are read
+
+- Only when the statuses of the workspace come from the field of the project that is called
+  `Status`: a change of status on GitHub is a change of that field. Where a mapping file names
+  another field as the status, or no status field is mapped, GitHub is not asked, and the report
+  says why.
+- After everything required is read, in requests of their own ([8.6](#86-partial-answers)): the
+  items of the project are walked a second time, 25 to a page, and each issue is asked for its
+  changes of status, 100 to a page; an issue with more is asked by itself for the rest
+  ([8.3](#83-pagination)). A draft is not asked about: it has no timeline.
+- An issue whose changes GitHub answers with an error, or that is gone when it is asked about, is
+  named in the report as not read. A request that fails after the retries of
+  [8.5](#85-rate-limits) ends the reading: what was read stays, and every issue that was not
+  reached is named with the reason. A timeline that cannot be read to its end is not read at all.
+- None of this fails a migration: it is a warning ([24.2](#242-warnings)). A run that the user
+  ended is ended here as anywhere else.
+- No argument switches the reading off.
 
 ---
 
@@ -1002,8 +1044,10 @@ Original times are kept where GitHub establishes them. A time of completion is n
 creation of the issue, its general time of change, or its closing: those can be other events.
 
 napkid expects `completed_at` on an issue in a completed status and warns without it (spec.md
-6.8), and an archived issue has `archived_at`. GitHub records no time of archiving, so for
-`archived_at` it never gives the time. Where GitHub does not give the time:
+6.8), and an archived issue has `archived_at`. For `completed_at` GitHub gives the time where a
+change of status is the way into the status of today ([18.5](#185-revisions-are-not-events)).
+GitHub records no time of archiving, so for `archived_at` it never gives the time. Where GitHub
+does not give the time:
 
 - the time of the migration is written;
 - the report names it as a fallback of the migration, per issue;
@@ -1172,6 +1216,8 @@ syntax of the mapping file.
 ### 21.2 Extraction
 
 The required data of the project, and the optional history where the built set of features has it.
+The history is asked for after the fields are resolved, because whether it is read depends on which
+field gives the statuses ([18.8](#188-how-the-changes-are-read)).
 
 ### 21.3 Normalization
 
@@ -1360,6 +1406,9 @@ Resolving fields...
 Extracting issues and comments...
   310 / 310 items processed
 
+Reading the history...
+  412 changes of status
+
 Processing attachments...
   83 downloaded
   4 unavailable
@@ -1411,7 +1460,11 @@ The app reads nothing in `.napkid/import/` and never takes a file there for an i
 - Attachments: the mode; references recognized; downloads that succeeded and that failed;
   references skipped; remote references kept.
 - History: whether it was tried; whether the workspace can hold it; the number of events; the
-  limits.
+  limits. As built: whether GitHub was asked and, if not, why; the changes of status that were
+  read, and those of other projects that were left out; for every issue in a completed status
+  whether its time of completion is that of a change or that of the migration, with the reason;
+  the issues whose changes could not be read; and, in the JSON report, every change by issue,
+  with its time and the status before and after.
 - Changes made for napkid: texts adjusted ([16.3](#163-text-that-napkid-can-store)); names, titles,
   and labels adjusted; issues with raw HTML.
 - Warnings: missing field values; default statuses; times that are fallbacks of the migration;
@@ -1442,10 +1495,16 @@ Failed attachment references were preserved.
 
 ## Historical activity
 
-Historical activity import was unavailable.
+GitHub was asked for the changes of status of every issue in this project and has 412 changes on
+198 issues.
 
-The workspace contains the current issue state and all accessible comments, represented as napkid
-updates.
+- Issues in a completed status: 120
+  - with the time of the change into that status, from GitHub: 113
+  - with the time of the migration, because GitHub has no change of status for it in this
+    project: 7
+
+The workspace holds the current state of every issue and every comment that could be read, as
+napkid updates. No history was made up.
 
 ## Configuration
 
@@ -1688,6 +1747,9 @@ no snapshot is made up; napkid's history works as before.
 Exit: if it grows out of proportion, the phase stops and the baseline ships without it. It never
 blocks a release.
 
+Built on 2026-12-01: changes of status only ([18.5](#185-revisions-are-not-events),
+[18.8](#188-how-the-changes-are-read)).
+
 ### M5 - Hardening and distribution
 
 Deliverables: complete reports; error handling; rate limits; security, filesystem, and
@@ -1845,6 +1907,7 @@ documents (ASCII, mermaid diagrams, the name written `napkid`); that is not list
 | 7.1 | - | `.cmd` and `.bat` are refused | They cannot be started without a shell |
 | 7.4 | - | `gh` is started with its prompts switched off | The program never asks (6.7), so neither may `gh` |
 | 7.7, 28.5 | Read-only as a rule | Read-only by a fixed list of invocations and constant queries, with a test | A rule that a test can hold |
+| 6.6 | A dry run need not read optional history to the end | As built, it reads the changes of status as a migration does | So that it says of the times of completion what a migration would |
 | 8.1 | - | Adds: the items are asked for in both states, archived and not | Left to itself GitHub lists only those that are not archived |
 | 8.5 | Honor what an answer says about when to come back | A fixed pause after a rate limit | `gh` does not pass on the header that says it |
 | 10.2, 12.2, 12.3, 13.2 | The usual names, recognized "conservatively" and "where that is safe" | The names, and how they are compared | Built in M2 ([ADR 0030](adr/0030-baseline-migrator-open-points.md)) |
@@ -1861,7 +1924,9 @@ documents (ASCII, mermaid diagrams, the name written `napkid`); that is not list
 | 17.4 | "Preserve comment identifiers where practical" | The node ID of the comment is the update ID | Any ID without a double quote is valid |
 | 17.5 | "Preserve edit metadata where supported" | `edited_at` | It is a native attribute |
 | 18.4 | - | Adds: a change of status names the statuses as text, as they were called then | Seen against GitHub in M1; it decides which events can give a time of completion |
-| 18.5 | An `imported-events.jsonl` beside the revisions, shown by a small extension | No second kind of history; events feed `completed_at` and the JSON report | Activity is computed from revision metadata only; anything shown in the app is a change of format and app |
+| 18.3 | - | Adds: a change whose project GitHub does not name is one of another project | The project that is migrated can be read |
+| 18.5 | An `imported-events.jsonl` beside the revisions, shown by a small extension | No second kind of history; events feed `completed_at` and the JSON report; which change gives the time, and the reasons when none does | Activity is computed from revision metadata only; anything shown in the app is a change of format and app. The rule was built in M4 ([ADR 0032](adr/0032-historical-activity-open-points.md)) |
+| 18.8 | - | New: when and how the changes are read | Built in M4, on what the spike of M1 showed |
 | 18.6 | A first native revision | Source `external`, event `issue_created`, time of the migration | What spec.md 9.3 defines for a file without history; `migration` means a bulk change of the configuration (spec.md 7.7) |
 | 19.2, 26.2 | `.kanban/` | `.napkid/` | The name of the directory |
 | 19.4 | An import-time value "if required" | `completed_at` and `archived_at` get the time of the migration when GitHub gives none, which for `archived_at` is always | A completed status without `completed_at` is a warning on the board; GitHub records no time of archiving |
@@ -1877,9 +1942,9 @@ documents (ASCII, mermaid diagrams, the name written `napkid`); that is not list
 | 32 | Phases 0 to 5 | M0 to M5; the review of Phase 0 is part of M0 | spec.md has phases 0 to 7 of its own |
 | 33 | Scenarios A to M | MIG-A to MIG-M | spec.md 18.5 uses the bare letters in test titles |
 
-Not changed in substance: sections 1, 2.1 to 2.5, 4.1, 4.2, 6.1 to 6.4, 6.6, 6.7, 7.2, 7.3, 7.5,
+Not changed in substance: sections 1, 2.1 to 2.5, 4.1, 4.2, 6.1 to 6.4, 6.7, 7.2, 7.3, 7.5,
 7.6, 8.2 to 8.4, 8.6, 9, 10.1, 10.3, 10.4, 11, 12.4 to 12.6, 13.3, 14.3, 15.3, 16.1, 17.1, 17.2,
-17.6, 17.7, 18.1 to 18.3, 18.7, 19.1, 19.3, 19.5, 20.1, 20.3, 20.5, 20.10 to 20.12, 24.1 to 24.4,
+17.6, 17.7, 18.1, 18.2, 18.7, 19.1, 19.3, 19.5, 20.1, 20.3, 20.5, 20.10 to 20.12, 24.1 to 24.4,
 25, 28.1 to 28.4, 28.6, 35, 36, 37.
 
 ---
@@ -1902,3 +1967,7 @@ Not changed in substance: sections 1, 2.1 to 2.5, 4.1, 4.2, 6.1 to 6.4, 6.6, 6.7
    and the report says so. In one real project that gave a true time for 14 of 15 issues. In
    another, whose status field had been reshaped, it gave one for 4 of the 5 issues that still had
    a status, of 15 that were asked; no change ever went to another status that still exists.
+
+   Built in M4, in that shape, after the owner asked for the next phase on 2026-12-01
+   ([ADR 0032](adr/0032-historical-activity-open-points.md)). The record is Proposed until the
+   owner has read it.

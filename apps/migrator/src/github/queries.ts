@@ -25,6 +25,17 @@ const COMMENTS = `
   ${PAGE_INFO}
   nodes { id body createdAt lastEditedAt url author { login } }`
 
+// Asked for by kind: a timeline as a whole is long, and most of it is of no use here
+// (docs/notes/2026-12-01-migrator-spike-first-run.md).
+const STATUS_CHANGES = "itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]"
+
+const TIMELINE = `
+  ${PAGE_INFO}
+  nodes {
+    __typename
+    ... on ProjectV2ItemStatusChangedEvent { id createdAt previousStatus status project { id } }
+  }`
+
 const PROJECT = "projectV2(number: $number) { id number title url }"
 
 // Without this, GitHub leaves the archived items out of the list and out of its count
@@ -122,6 +133,42 @@ export const QUERIES = {
       node(id: $issue) {
         ... on Issue {
           comments(first: 100, after: $cursor) {${COMMENTS}
+          }
+        }
+      }
+    }`),
+
+  // The past of the items is asked for apart from the items themselves, so that nothing about it
+  // can keep an item from being read (spec 8.6).
+  projectHistory: defineQuery(`
+    query ProjectHistory($project: ID!, $cursor: String) {
+      ${RATE_LIMIT}
+      node(id: $project) {
+        ... on ProjectV2 {
+          items(first: 25, after: $cursor, ${EVERY_ITEM}) {
+            ${PAGE_INFO}
+            nodes {
+              id
+              content {
+                __typename
+                ... on Issue {
+                  id
+                  timelineItems(first: 100, ${STATUS_CHANGES}) {${TIMELINE}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }`),
+
+  issueStatusChanges: defineQuery(`
+    query IssueStatusChanges($issue: ID!, $cursor: String!) {
+      ${RATE_LIMIT}
+      node(id: $issue) {
+        ... on Issue {
+          timelineItems(first: 100, after: $cursor, ${STATUS_CHANGES}) {${TIMELINE}
           }
         }
       }
@@ -238,6 +285,30 @@ const Content = z.union([
   })),
 ])
 
+const TimelineEntry = z.union([
+  z
+    .object({
+      __typename: z.literal("ProjectV2ItemStatusChangedEvent"),
+      id: z.string(),
+      createdAt: z.string(),
+      previousStatus: z.string().nullable(),
+      status: z.string().nullable(),
+      // Null for a project that is gone, or that the session may not see.
+      project: z.object({ id: z.string() }).nullable(),
+    })
+    .transform(({ __typename: _, ...change }) => ({ kind: "status-change" as const, ...change })),
+  otherThan(["ProjectV2ItemStatusChangedEvent"]).transform(() => ({ kind: "other" as const })),
+])
+// An entry that the session may not see comes as null.
+const Timeline = z.object({ pageInfo: PageInfo, nodes: z.array(TimelineEntry.nullable()) })
+
+const HistoryContent = z.union([
+  z
+    .object({ __typename: z.literal("Issue"), id: z.string(), timelineItems: Timeline })
+    .transform(({ id, timelineItems }) => ({ kind: "issue" as const, id, timelineItems })),
+  otherThan(["Issue"]).transform(() => ({ kind: "other" as const })),
+])
+
 const Item = z.object({
   id: z.string(),
   isArchived: z.boolean(),
@@ -278,8 +349,22 @@ export const ANSWERS = {
   itemFieldValues: z.object({ rateLimit: RateLimit, node: z.object({ fieldValues: FieldValues }).nullable() }),
   issueLabels: z.object({ rateLimit: RateLimit, node: z.object({ labels: Labels }).nullable() }),
   issueComments: z.object({ rateLimit: RateLimit, node: z.object({ comments: Comments }).nullable() }),
+
+  projectHistory: z.object({
+    rateLimit: RateLimit,
+    node: z
+      .object({
+        items: z.object({
+          pageInfo: PageInfo,
+          nodes: z.array(z.object({ id: z.string(), content: HistoryContent.nullable() })),
+        }),
+      })
+      .nullable(),
+  }),
+  issueStatusChanges: z.object({ rateLimit: RateLimit, node: z.object({ timelineItems: Timeline }).nullable() }),
 } as const
 
 export type FieldValueAnswer = z.infer<typeof FieldValue>
 export type ItemAnswer = z.infer<typeof Item>
 export type CommentAnswer = z.infer<typeof Comment>
+export type TimelineEntryAnswer = z.infer<typeof TimelineEntry>
