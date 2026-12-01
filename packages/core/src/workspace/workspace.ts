@@ -20,7 +20,26 @@ import { createSession, failure, type WorkspaceSession } from "./session"
 import { loadState, readState, renderState } from "./state"
 
 /** What `.napkid/.gitignore` holds: the files that describe one machine, not the workspace (spec 5.6). */
-const GITIGNORE = "lock\nrecovery/\n"
+export const GITIGNORE = "lock\nrecovery/\n"
+
+/**
+ * Writes `config.yaml`, which is what makes a directory a workspace (spec 5.7), and starts the history
+ * of the configuration with it (spec 7.8). The workspace exists without that history: should this be
+ * interrupted, opening the workspace finishes it or starts the history.
+ */
+export async function writeFirstConfig(
+  fs: FileSystem,
+  environment: Environment,
+  config: Uint8Array,
+  maxRevisions: number | null,
+): Promise<void> {
+  await writeFileDurable(fs, WORKSPACE_PATHS.config, config, { token: environment.randomId() })
+  const first = { bytes: config, timestampMs: environment.now(), source: "application" } as const
+  await runTransaction(
+    { fs, id: environment.randomId(), now: environment.now() },
+    { operation: "Record the first configuration", steps: await configSnapshotSteps(fs, [first], maxRevisions) },
+  )
+}
 
 export interface DirectoryInspection {
   /** The directory is a workspace: it has `.napkid/config.yaml`. */
@@ -81,17 +100,7 @@ export async function createWorkspace(
       await writeFileDurable(fs, WORKSPACE_PATHS.state, renderState(state), { token: environment.randomId() })
     }
     const config = encoder.encode(renderDefaultConfig(name))
-    await writeFileDurable(fs, WORKSPACE_PATHS.config, config, { token: environment.randomId() })
-    // The history of the configuration starts with the configuration (spec 7.8). The workspace exists
-    // without it: should this be interrupted, opening the workspace finishes it or starts the history.
-    const first = { bytes: config, timestampMs: environment.now(), source: "application" } as const
-    await runTransaction(
-      { fs, id: environment.randomId(), now: environment.now() },
-      {
-        operation: "Record the first configuration",
-        steps: await configSnapshotSteps(fs, [first], validation.config.configuration_history.max_revisions),
-      },
-    )
+    await writeFirstConfig(fs, environment, config, validation.config.configuration_history.max_revisions)
     return ok({ created: true })
   } catch (error) {
     return failure(error, environment.log)

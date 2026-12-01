@@ -10,6 +10,7 @@ import {
 } from "@napkid/contracts"
 import {
   checkRegionContent,
+  type MarkerAttribute,
   normalizeRegionContent,
   type ParsedBody,
   type ParsedUpdate,
@@ -290,7 +291,16 @@ export interface IssueEdit {
 
 /** A change to one update. The times are given, so that the file and the revision agree on them. */
 export type UpdateEdit =
-  | { readonly kind: "add"; readonly id: string; readonly at: string; readonly text: string }
+  | {
+      readonly kind: "add"
+      readonly id: string
+      readonly at: string
+      readonly text: string
+      /** For an update that was edited before it came here; the app itself adds none that is. */
+      readonly editedAt?: string | null
+      /** Attributes of the marker that napkid does not know. It keeps them and never reads them (INV-2). */
+      readonly attributes?: readonly MarkerAttribute[]
+    }
   | { readonly kind: "edit"; readonly id: string; readonly text: string; readonly editedAt: string }
   | { readonly kind: "delete"; readonly id: string; readonly deletedAt: string }
   | { readonly kind: "restore"; readonly id: string; readonly text: string }
@@ -485,11 +495,11 @@ function editUpdates(document: IssueDocument, edit: IssueEdit): EditResult {
       const added = {
         id: change.id,
         at: change.at,
-        editedAt: null,
+        editedAt: change.editedAt ?? null,
         deletedAt: null,
         text: normalizeRegionContent(change.text),
       }
-      const attributes = updateAttributes([], added)
+      const attributes = updateAttributes(change.attributes ?? [], added)
       // Before the marker that ends the region, followed by the blank line that separates it from that marker.
       splice = { start: region.end, end: region.end, text: renderUpdateBlock({ ...added, attributes }, eol) + eol }
       expected = [...current.map(updateValues), updateValues({ ...added, attributes })]
@@ -538,6 +548,9 @@ function editUpdates(document: IssueDocument, edit: IssueEdit): EditResult {
   return { ok: true, changed: true, document: after }
 }
 
+/** The value of a key that napkid does not know: text, a whole number, or such values by name, one level deep. */
+export type ExtraValue = string | number | { readonly [key: string]: string | number }
+
 export interface NewIssue {
   readonly id: number
   readonly title: string
@@ -547,8 +560,49 @@ export interface NewIssue {
   readonly dueDate: string | null
   readonly tags: readonly string[]
   readonly createdAt: string
+  /** The time of creation, unless the issue comes with another. */
+  readonly updatedAt?: string
   readonly completedAt: string | null
+  readonly archivedAt?: string | null
   readonly description: string
+  /**
+   * Keys that napkid does not know, written behind its own. It keeps them through every edit and
+   * never reads them (INV-2, spec 6.7): a program that brings issues from elsewhere says here where
+   * each came from.
+   */
+  readonly extra?: Readonly<Record<string, ExtraValue>>
+}
+
+const EXTRA_KEY = /^[a-z][a-z0-9_]*$/
+
+/** The lines of the extra keys, or the name that cannot be one. */
+function extraLines(extra: Readonly<Record<string, ExtraValue>>): { lines: string[] } | { refused: string } {
+  const known: readonly string[] = KEY_ORDER
+  const scalar = (value: string | number): string | null =>
+    typeof value === "string" ? renderQuoted(value) : Number.isSafeInteger(value) ? String(value) : null
+  const lines: string[] = []
+  for (const [key, value] of Object.entries(extra)) {
+    if (!EXTRA_KEY.test(key) || known.includes(key)) {
+      return { refused: key }
+    }
+    if (typeof value !== "object") {
+      const rendered = scalar(value)
+      if (rendered === null) {
+        return { refused: key }
+      }
+      lines.push(`${key}: ${rendered}`)
+      continue
+    }
+    lines.push(`${key}:`)
+    for (const [inner, innerValue] of Object.entries(value)) {
+      const rendered = scalar(innerValue)
+      if (!EXTRA_KEY.test(inner) || rendered === null) {
+        return { refused: inner }
+      }
+      lines.push(`  ${inner}: ${rendered}`)
+    }
+  }
+  return { lines }
 }
 
 /** The text of a new issue file in the layout of spec 6.1, checked by reading it back (W3, W4). */
@@ -558,6 +612,12 @@ export function renderNewIssue(issue: NewIssue): EditResult {
   if (refusal !== null) {
     return { ok: false, message: `The description cannot be saved. ${refusal}` }
   }
+  const extra = extraLines(issue.extra ?? {})
+  if ("refused" in extra) {
+    return { ok: false, message: `"${extra.refused}" cannot be an extra key of the frontmatter.` }
+  }
+  const updatedAt = issue.updatedAt ?? issue.createdAt
+  const archivedAt = issue.archivedAt ?? null
   const eol: Eol = "\n"
   const lines = [
     "---",
@@ -569,15 +629,17 @@ export function renderNewIssue(issue: NewIssue): EditResult {
     ...(issue.dueDate === null ? [] : [`due_date: ${renderQuoted(issue.dueDate)}`]),
     ...(issue.tags.length === 0 ? [] : ["tags:", ...issue.tags.map((tag) => `  - ${renderPlain(tag)}`)]),
     `created_at: ${renderQuoted(issue.createdAt)}`,
-    `updated_at: ${renderQuoted(issue.createdAt)}`,
+    `updated_at: ${renderQuoted(updatedAt)}`,
     ...(issue.completedAt === null ? [] : [`completed_at: ${renderQuoted(issue.completedAt)}`]),
+    ...(archivedAt === null ? [] : [`archived_at: ${renderQuoted(archivedAt)}`]),
+    ...extra.lines,
     "---",
   ]
   const result = parseIssueFile(encode(lines.join(eol) + eol + renderBody(description, eol), false))
   if (!result.ok) {
     return { ok: false, message: `The issue cannot be written. ${result.problem.message}` }
   }
-  const { fields, body } = result.document
+  const { fields, body, frontmatter } = result.document
   const expected: IssueFields = {
     id: issue.id,
     title: issue.title,
@@ -587,14 +649,17 @@ export function renderNewIssue(issue: NewIssue): EditResult {
     dueDate: issue.dueDate,
     tags: [...issue.tags],
     createdAt: issue.createdAt,
-    updatedAt: issue.createdAt,
+    updatedAt,
     completedAt: issue.completedAt,
-    archivedAt: null,
+    archivedAt,
     unarchivedAt: null,
     trashedAt: null,
     restoredAt: null,
   }
-  if (JSON.stringify(fields) !== JSON.stringify(expected) || body.description.text !== description) {
+  const kept = Object.entries(issue.extra ?? {}).every(
+    ([key, value]) => JSON.stringify(findPair(frontmatter, key)?.value?.toJSON()) === JSON.stringify(value),
+  )
+  if (JSON.stringify(fields) !== JSON.stringify(expected) || body.description.text !== description || !kept) {
     return { ok: false, message: "The issue cannot be written: its values do not survive being read back." }
   }
   return { ok: true, changed: true, document: result.document }

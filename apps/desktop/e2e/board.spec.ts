@@ -102,6 +102,70 @@ test("moves and reorders cards with the pointer and the keyboard; the order surv
   expect(await titles(page, "Todo")).toEqual(["A"])
 })
 
+test("a card that is dragged from column to column and back, without being let go, stays a card on a board", async ({
+  launch,
+  folder,
+}) => {
+  const app = await launch()
+  const { page } = app
+  const failures: string[] = []
+  page.on("pageerror", (error) => failures.push(error.message))
+  await createWorkspace(app, folder, "Restless")
+  for (const title of ["C", "B", "A"]) {
+    await createIssue(page, title)
+  }
+  await createIssue(page, "T", "Todo")
+  await createIssue(page, "P", "In Progress")
+  const everyCard = page.locator('li[aria-label^="Issue "]')
+  await expect(everyCard).toHaveCount(5)
+
+  const from = await cards(page, "Backlog").first().boundingBox()
+  const todo = await column(page, "Todo").boundingBox()
+  const progress = await column(page, "In Progress").boundingBox()
+  if (from === null || todo === null || progress === null) {
+    throw new Error("The board is not laid out")
+  }
+  const middle = (box: { x: number; width: number }) => box.x + box.width / 2
+  await page.mouse.move(middle(from), from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(middle(from) + 10, from.y + from.height / 2 + 10, { steps: 3 })
+  for (let round = 0; round < 6; round += 1) {
+    await page.mouse.move(middle(todo), 200 + round * 30, { steps: 8 })
+    await page.mouse.move(middle(progress), 250 + round * 25, { steps: 8 })
+    await page.mouse.move(middle(from), 220 + round * 35, { steps: 8 })
+    // Across the edge between two columns, where the card is over the one and then over the other.
+    await page.mouse.move(todo.x - 4, 300 + round * 10, { steps: 6 })
+    await page.mouse.move(todo.x + 4, 300 + round * 10, { steps: 6 })
+    // The board was gone here, the window blank, in the second round
+    // (docs/notes/2026-12-01-a-dragged-card-blanked-the-window.md).
+    expect(failures, `round ${round}`).toEqual([])
+    await expect(everyCard).toHaveCount(5)
+  }
+
+  // Held still over a column, the card is in that column and stays there: nothing moves by itself.
+  await page.mouse.move(middle(todo), todo.y + 80, { steps: 8 })
+  await expect(cards(page, "Todo")).toHaveCount(2)
+  const whileHeld = await page.evaluate(async () => {
+    const counts: number[] = []
+    for (let frame = 0; frame < 20; frame += 1) {
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      counts.push(
+        document.querySelectorAll('section[aria-labelledby="column-title-todo"] li[aria-label^="Issue "]').length,
+      )
+    }
+    return counts
+  })
+  expect(whileHeld).toEqual(Array.from({ length: 20 }, () => 2))
+
+  await page.mouse.up()
+  await expect.poll(() => titles(page, "Todo")).toContain("A")
+  expect(await titles(page, "Backlog")).toEqual(["B", "C"])
+  await expect
+    .poll(async () => (await readFile(join(folder, "000003.md"), "utf8")).includes("status: todo\n"))
+    .toBe(true)
+  expect(failures).toEqual([])
+})
+
 test("quick find, filters, and sorting change no file", async ({ launch, folder }) => {
   const app = await launch()
   const { page } = app

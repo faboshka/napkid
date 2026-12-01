@@ -13,7 +13,7 @@ import {
 } from "@dnd-kit/core"
 import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable"
 import type { IssueSummary } from "@napkid/contracts"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useUi, useWorkspace } from "@/app/stores"
 import { CardPreview } from "./Card"
 import { Column, columnId } from "./Column"
@@ -37,6 +37,9 @@ export function Board() {
   const toggleCollapsed = useUi((state) => state.toggleCollapsed)
   const startNewIssue = useUi((state) => state.startNewIssue)
   const [dragging, setDragging] = useState<{ id: number; order: Order } | null>(null)
+  // True from the moment the dragged card is put into another column until the board has been
+  // drawn with it there.
+  const enteredColumn = useRef(false)
   const sensors = useSensors(
     // A few pixels of travel before a press becomes a drag, so that a click stays a click.
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -57,6 +60,17 @@ export function Board() {
     const columns = boardColumns(issues, config, UNFILTERED)
     return Object.fromEntries(columns.map((column) => [column.status.id, column.issues.map((issue) => issue.id)]))
   }, [issues, config])
+
+  useEffect(() => {
+    if (dragging === null) {
+      return undefined
+    }
+    // The arrangement changed: once the board is drawn with it, the card may enter the next column.
+    const frame = requestAnimationFrame(() => {
+      enteredColumn.current = false
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [dragging])
 
   if (config === undefined) {
     return null
@@ -81,6 +95,7 @@ export function Board() {
 
   function onDragStart(event: DragStartEvent) {
     if (typeof event.active.id === "number") {
+      enteredColumn.current = false
       setDragging({ id: event.active.id, order: stored })
     }
   }
@@ -93,9 +108,15 @@ export function Board() {
     const id = active.id
     const from = statusOf(id, dragging.order)
     const to = statusOf(over.id, dragging.order)
-    if (from === undefined || to === undefined || from === to) {
+    // One column at a time: the card enters the next one only when the board has been drawn with it
+    // in this one. Right after it was put into a column, what it is "over" can still be the column
+    // it left; acting on that at once sends it back, then forth again, without the pointer moving
+    // and within one drawing of the board, until React gives up and the board is gone
+    // (docs/notes/2026-12-01-a-dragged-card-blanked-the-window.md).
+    if (from === undefined || to === undefined || from === to || enteredColumn.current) {
       return
     }
+    enteredColumn.current = true
     // The card enters another column: it takes the place of the card it is over, or goes to the end.
     const target = dragging.order[to] ?? []
     const at = typeof over.id === "number" ? target.indexOf(over.id) : target.length

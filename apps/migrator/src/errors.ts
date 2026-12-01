@@ -22,6 +22,20 @@ export type MigratorErrorCode =
   | "API_UNEXPECTED_RESPONSE"
   /** Something required could not be read completely (spec 8.4, 8.6, 24.3). */
   | "EXTRACTION_INCOMPLETE"
+  /** What was typed on the command line cannot be used (spec 6.3). */
+  | "ARGUMENTS_INVALID"
+  /** The mapping file is not one, or says something the project does not have (spec 11.2). */
+  | "MAPPING_INVALID"
+  /** Something essential that discovery cannot settle: the answer belongs into a mapping file (spec 6.7, 10.3). */
+  | "MAPPING_NEEDED"
+  /** Something is at the path of the new workspace, or its parent is not a folder to write in (spec 6.5). */
+  | "OUTPUT_UNUSABLE"
+  /** The workspace could not be written (spec 22.3). */
+  | "WRITE_FAILED"
+  /** The workspace was written and does not open as it should (spec 23). */
+  | "WORKSPACE_INVALID"
+  /** The user ended the run (spec 22.4). */
+  | "CANCELLED"
 
 export class MigratorError extends Error {
   readonly code: MigratorErrorCode

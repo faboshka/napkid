@@ -287,7 +287,12 @@ One addition, independent of where the issues come from:
   refer to it the way the core does.
 
 Nothing else changes: no change to the format of a workspace, none to the app, no generic migration
-framework, no plugin system. The decision record for the addition is written with it, in M2.
+framework, no plugin system. The decision record for the addition is
+[ADR 0029](adr/0029-a-workspace-written-in-one-go.md).
+
+The function refuses, before it writes anything, whatever would not open cleanly: a text that
+napkid cannot store, and everything the board would warn about. It does not remove what it wrote
+when it fails later; that is the migrator's part ([22.3](#223-a-failed-migration)).
 
 ---
 
@@ -343,6 +348,10 @@ napkid-migrate github `
 | `--verbose` | No | false |
 | `--help` | No | false |
 | `--version` | No | false |
+
+`--attachments` is accepted from M3 on, which builds what it chooses between. Until then it is
+refused, and every reference to an attachment stays as it is
+([ADR 0030](adr/0030-baseline-migrator-open-points.md)).
 
 ### 6.4 Naming the project
 
@@ -588,6 +597,11 @@ By the name of the field, its type, its options, and the usual names: `Status`, 
 mapping is settled, the stable IDs of the field and its options are used, not their names. A field
 of an unsuitable type is never mapped because of its name.
 
+As built ([ADR 0030](adr/0030-baseline-migrator-open-points.md)): a name is compared without
+case and without regard to spaces, hyphens, and underscores. A single-select field with the usual
+name is the status or the priority; without one, a single-select field with that word in its name
+is a candidate. The due date is a date field with one of its two usual names.
+
 ### 10.3 Ambiguity
 
 With several plausible fields none is chosen at random: the candidates are reported, and an
@@ -660,24 +674,25 @@ Every option of the mapped status field becomes a status, in the order of the op
   the mapping from GitHub option IDs to napkid status IDs.
 - Name: one line of at most 40 characters. A longer name is shortened, and the report gives the
   full one.
-- Color: napkid stores `#RRGGBB`. Each of GitHub's named option colors has a fixed value in a table
-  that the README of the migrator documents; a name the table does not know becomes gray, and the
-  report says so.
+- Color: napkid stores `#RRGGBB`. Each of GitHub's eight named option colors has a fixed value, in
+  the table of [ADR 0030](adr/0030-baseline-migrator-open-points.md), which the README of the
+  migrator repeats from M5 on; a name the table does not know becomes gray, and the report says so.
 
 ### 12.2 Categories
 
 napkid knows active and completed statuses; a GitHub option does not say which it is. The usual
-names of completed work, such as `Done` and `Completed`, are recognized, conservatively. A status
-with a name of the user's own is not assumed to mean completed work. The mapping file wins. A
-workflow that cannot be classified with confidence needs the mapping file.
+names of completed work are recognized, conservatively: `Done`, `Completed`, `Complete`, `Closed`.
+A status with a name of the user's own is not assumed to mean completed work. The mapping file
+wins: with a list of completed statuses in it, exactly those are completed. A workflow that cannot
+be classified with confidence needs the mapping file.
 
 The configuration needs at least one active status (spec.md 7.2).
 
 ### 12.3 The default status
 
-A status with a usual backlog or to-do name, if it is active. Otherwise a fitting active status of
-the resolved configuration. If none can be determined, the mapping file is required. The default is
-always an active status.
+A status with a usual backlog or to-do name (`Backlog`, `Todo`, `To do`), if it is active.
+Otherwise the first active status of the resolved configuration. If there is none, the mapping
+file is required. The default is always an active status.
 
 ### 12.4 An item without a status
 
@@ -707,9 +722,9 @@ rules of [12.1](#121-the-statuses-of-the-configuration).
 
 napkid lists priorities from the lowest to the highest. The order of the options on GitHub need not
 mean that. The usual systems are recognized when they are unambiguous: `Low`, `Medium`, `High`,
-`Urgent`, and `P3`, `P2`, `P1`, `P0`. Other systems use the mapping file. When no order of
-importance can be determined, the order of the options is kept, and the report says that it is
-only that.
+`Urgent`, and `P3`, `P2`, `P1`, `P0`. A system is recognized when every option belongs to it. Other
+systems use the mapping file, whose order names every option once. When no order of importance can
+be determined, the order of the options is kept, and the report says that it is only that.
 
 ### 13.3 No priority
 
@@ -786,7 +801,10 @@ For a draft issue:
 github:
   project_item_id: "PVTI_example"
   draft_issue_id: "DI_example"
+  author: "octocat"
 ```
+
+The author is left out where GitHub no longer knows one.
 
 napkid does not know this key. It keeps a key it does not know through every edit, byte for byte
 (INV-2, spec.md 6.7), and never reads it. An ordinary napkid issue does not have it. When a title
@@ -825,14 +843,17 @@ The report counts the issues with raw HTML.
 ### 16.3 Text that napkid can store
 
 A body or a comment can hold anything, also what napkid cannot store as it is (W4 of spec.md 6.6).
-The migrator makes exactly these changes, and the report lists each with the issue it concerns:
+The migrator makes exactly these changes, and the report lists each with the issue it concerns.
+The JSON report lists them all. The Markdown report lists the rare ones and gives a count for line
+endings, which are common and change nothing a reader sees
+([ADR 0030](adr/0030-baseline-migrator-open-points.md)):
 
 | In the source | What is written |
 |---|---|
 | Line endings other than LF | LF |
 | A code fence that is never closed | The same text with the fence closed at its end, which is how GitHub shows it |
 | A line outside a code fence that napkid would read as one of its markers | The same line behind one space |
-| A character that a napkid file cannot hold | Removed |
+| A character that a napkid file cannot hold: half a surrogate pair, and nothing else | Removed |
 
 Everything is written by the core, which reads each file back before it writes it. A text that
 still does not survive that fails the migration of the workspace: it is a defect of the migrator,
@@ -841,7 +862,8 @@ not something to import half.
 ### 16.4 Titles
 
 A napkid title is one line of at most 200 characters; GitHub allows more. A longer title is
-shortened, the full one is kept in the `github` mapping, and the report lists the issue.
+shortened, and one of several lines is made one line. Whenever the title in the workspace is not
+the one on GitHub, the full one is kept in the `github` mapping, and the report lists the issue.
 
 ---
 
@@ -1225,6 +1247,9 @@ The finished workspace is opened through the core and must show:
 A workspace that fails any of these is removed as in [22.3](#223-a-failed-migration). Opening and
 validating need neither `gh` nor a network.
 
+The counter of IDs is read before the workspace is opened, because opening moves it past every ID
+that is there. Attachments are checked from M3 on; before it there are none.
+
 ---
 
 ## 24. Error handling
@@ -1264,6 +1289,10 @@ information that failed; required information that failed.
 
 A successful migration can have warnings; the terminal and the report show them plainly. V1 has no
 further exit codes.
+
+Code 2 is for what was asked wrongly: arguments that cannot be used, an address that is no
+project, a mapping file that is not valid or names what the project does not have. An output path
+that exists, and a mapping that is needed and missing, end with 1.
 
 ---
 
@@ -1770,9 +1799,11 @@ documents (ASCII, mermaid diagrams, the name written `napkid`); that is not list
 | 6.5, 21, 22 | A staging directory beside the destination, then a rename that does not replace | The destination is created exclusively and written in place; `config.yaml` last | A rename replaces an empty directory on POSIX; renaming a tree that was just written is fragile on Windows; the core needs its root to exist; an exclusive create is atomic everywhere |
 | 7.1 | - | `.cmd` and `.bat` are refused | They cannot be started without a shell |
 | 7.4 | - | `gh` is started with its prompts switched off | The program never asks (6.7), so neither may `gh` |
+| 6.3 | `--attachments` among the arguments | Accepted from M3 on | The baseline has nothing for it to choose between |
 | 7.7, 28.5 | Read-only as a rule | Read-only by a fixed list of invocations and constant queries, with a test | A rule that a test can hold |
 | 8.1 | - | Adds: the items are asked for in both states, archived and not | Left to itself GitHub lists only those that are not archived |
 | 8.5 | Honor what an answer says about when to come back | A fixed pause after a rate limit | `gh` does not pass on the header that says it |
+| 10.2, 12.2, 12.3, 13.2 | The usual names, recognized "conservatively" and "where that is safe" | The names, and how they are compared | Built in M2 ([ADR 0030](adr/0030-baseline-migrator-open-points.md)) |
 | 12.1, 13.1 | "Preserve display names and colors where practical" | The ID rule, names of at most 40 characters, a table from named colors to `#RRGGBB` | What the configuration schema accepts |
 | 13.4, 14.1 | "Hide or disable" | `mode: off` | The setting that exists |
 | 14.2 | "Apply napkid's tag rules" | The rules, and what happens to a label that breaks one | 50 characters, no comma, no line break; compared exactly |
@@ -1791,7 +1822,8 @@ documents (ASCII, mermaid diagrams, the name written `napkid`); that is not list
 | 19.2, 26.2 | `.kanban/` | `.napkid/` | The name of the directory |
 | 19.4 | An import-time value "if required" | `completed_at` and `archived_at` get the time of the migration when GitHub gives none, which for `archived_at` is always | A completed status without `completed_at` is a warning on the board; GitHub records no time of archiving |
 | 20.2 | Rewrite Markdown references | Also `<img>` elements of downloaded attachments | Raw HTML is shown as text |
-| 23 | A list of properties | The same, as what opening through the core must show | There is no validator apart from opening; opening is what the app does |
+| 23 | A list of properties | The same, as what opening through the core must show; the counter of IDs is read before opening | There is no validator apart from opening; opening is what the app does, and it corrects the counter |
+| 24.5 | Four exit codes | The same, with what counts as "invalid arguments" | A script has to tell a wrong call from a failed run |
 | 26.3 | Contents of the report | Adds: the changes made for napkid (texts, names, titles, labels) | Every adjustment of 12.1, 14.2, 16.3, and 16.4 has to be visible |
 | 29, 31 | - | No test skips itself on a system; coverage floors of the core; fixtures without private content; one test with a real process | Rules of the repository |
 | 30.2, 30.3 | `pnpm --filter ... dev`; "a compiled CLI" | Build, then run; one bundled file | The source cannot be run unbundled |
@@ -1800,9 +1832,10 @@ documents (ASCII, mermaid diagrams, the name written `napkid`); that is not list
 | 32 | Phases 0 to 5 | M0 to M5; the review of Phase 0 is part of M0 | spec.md has phases 0 to 7 of its own |
 | 33 | Scenarios A to M | MIG-A to MIG-M | spec.md 18.5 uses the bare letters in test titles |
 
-Not changed in substance: sections 1, 2.1 to 2.5, 4.1, 4.2, 6.1 to 6.4, 6.6, 6.7, 7.2, 7.3, 7.5,
-7.6, 8.2 to 8.4, 8.6, 9, 10, 11, 12.2 to 12.6, 13.2, 13.3, 14.3, 15.3, 16.1, 17.1, 17.2, 17.6, 17.7,
-18.1 to 18.3, 18.7, 19.1, 19.3, 19.5, 20.1, 20.3 to 20.12, 24, 25, 27, 28.1 to 28.4, 28.6, 35, 36, 37.
+Not changed in substance: sections 1, 2.1 to 2.5, 4.1, 4.2, 6.1, 6.2, 6.4, 6.6, 6.7, 7.2, 7.3, 7.5,
+7.6, 8.2 to 8.4, 8.6, 9, 10.1, 10.3, 10.4, 11, 12.4 to 12.6, 13.3, 14.3, 15.3, 16.1, 17.1, 17.2,
+17.6, 17.7, 18.1 to 18.3, 18.7, 19.1, 19.3, 19.5, 20.1, 20.3 to 20.12, 24.1 to 24.4, 25, 27,
+28.1 to 28.4, 28.6, 35, 36, 37.
 
 ---
 

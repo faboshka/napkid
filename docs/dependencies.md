@@ -65,6 +65,15 @@ Not part of the packaged app. Tailwind CSS is the exception in spirit: its gener
 | `@playwright/test` | End-to-end tests | Apache-2.0 |
 | `@types/*` | Type declarations | MIT |
 
+## The GitHub migrator
+
+`apps/migrator` is a program of its own and no part of the packaged app
+([its specification](github-migrator-spec.md#51-technology)). At runtime it uses the core, the
+contracts, `zod`, and `yaml`, in the versions the app uses, and the GitHub CLI that the user
+installed. It brings no package that the app does not have. It is built into one file with `vite`.
+The third-party notices of the app list the production dependencies of the whole workspace; the
+migrator adds none to them.
+
 ## Third-party notices
 
 Release artifacts carry the license notices of all bundled code (spec 16.3). The Electron runtime

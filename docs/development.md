@@ -40,9 +40,22 @@ is more than one command is a small Node.js program in `scripts/`, so that no sh
 | `pnpm icons` | Render the icon pictures from `apps/desktop/build/icon.svg`. Run it after the drawing changed, and commit the pictures. |
 | `pnpm perf` | Build, then run the [performance smoke test](testing.md#performance-smoke-test). It reports and gates nothing. |
 | `pnpm deps:audit` / `pnpm deps:licenses` | Vulnerability audit / license list of production dependencies. |
+| `pnpm --filter @napkid/migrator build` | Build the GitHub migrator into one file, `apps/migrator/dist/cli.js`. |
 
 More on the tests in [testing.md](testing.md), on packaging in
 [ADR 0002](adr/0002-packaging-and-bundling.md).
+
+The migrator is run from its built file, because Node.js cannot run the source of the core as it
+is. It needs the GitHub CLI, installed and signed in:
+
+```text
+pnpm --filter @napkid/migrator build
+node apps/migrator/dist/cli.js github --project https://github.com/orgs/NAME/projects/NUMBER --output ../my-workspace --dry-run
+```
+
+`--dry-run` reads and maps everything and writes nothing. Without it the folder is created; it must
+not exist. `node apps/migrator/dist/cli.js --help` lists the arguments. A run against a real project
+is the owner's to start (CLAUDE.md).
 
 On macOS, `pnpm dev` and the end-to-end tests show "Electron" as the name of the application menu,
 and the icon of Electron in the Dock. macOS takes both from the bundle that is running, which in
@@ -74,7 +87,7 @@ Each area has its own project, so that it sees only the environment it runs in:
 | `apps/desktop/tsconfig.preload.json` | DOM and Electron. |
 | `apps/desktop/tsconfig.renderer.json` | DOM only. `src/renderer/no-node-types.check.ts` fails the type-check if Node.js types ever leak in. |
 | `apps/migrator/tsconfig.json` | Node.js. No DOM. Files are imported with their extension, as in `scripts/`. |
-| `*/tsconfig.test.json`, `apps/desktop/tsconfig.tools.json`, `scripts/tsconfig.json` | Tests, configuration files, and scripts, with Node.js types. The one of the migrator also holds its spike. |
+| `*/tsconfig.test.json`, `apps/desktop/tsconfig.tools.json`, `scripts/tsconfig.json` | Tests, configuration files, and scripts, with Node.js types. The one of the migrator also holds its spike and the configuration of its build. |
 
 `pnpm typecheck` finds the projects by name, so a new one is picked up without being registered.
 

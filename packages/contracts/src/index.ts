@@ -100,6 +100,7 @@ export {
   DueDateSchema,
   formatTimestamp,
   HashSchema,
+  hasLineBreakOrControl,
   IssueIdSchema,
   isValidDueDate,
   isValidRank,
