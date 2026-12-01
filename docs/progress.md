@@ -22,11 +22,11 @@ phases of its own, M0 to M5, defined in
 
 | Phase | Topic | State |
 |---|---|---|
-| M0 | Rules and documents | Written and checked on macOS on 2026-11-30. Not committed and not run in CI yet: see [M0](#m0---rules-and-documents). |
-| M1 | Extraction and the spike | Not started. It needs the owner: see [M0](#what-m1-needs-from-the-owner). |
+| M0 | Rules and documents | Written and checked on macOS on 2026-11-30, and merged that day. What CI showed has not been recorded: see [M0](#m0---rules-and-documents). |
+| M1 | Extraction and the spike | Built and verified on macOS. On 2026-12-01 the owner ran the spike four times against two real projects, which corrected one query of the migrator and the spike itself: see [M1](#against-github-on-2026-12-01). Not committed and not run in CI yet. Three things were not seen against GitHub, for want of a project that has them: an upload of a private repository, the project of a user, a pull request among the items. |
 | M2 | Baseline migrator | Not started. Its addition to the core does not wait for a release. |
-| M3 | Attachments | Not started. Does not hold the release. |
-| M4 | Historical activity (optional) | Not started. Whether it is built is decided with the results of M1. Does not hold the release. |
+| M3 | Attachments | Not started. M1 showed that uploads of public repositories can be downloaded without credentials; no way to those of a private repository is planned. Does not hold the release. |
+| M4 | Historical activity (optional) | Not started. M1 showed that it can be built, with one rule added; whether it is built is the owner's decision, with a recommendation in [Appendix B of the specification](github-migrator-spec.md#appendix-b-open-questions-for-the-owner). Does not hold the release. |
 | M5 | Hardening and distribution | Not started. napkid 1.0.0 is released after M2 and M5. |
 
 ## Phase 0 - Foundation
@@ -883,13 +883,210 @@ Nothing. M0 changes no program.
 
 ### What M1 needs from the owner
 
-- `gh` installed and signed in on the machine where the spike is run, with read access to
-  projects (`read:project`).
-- A project to read: best one with archived items, draft issues, a pull request, more than 30
-  items, an issue with more than 100 comments, and attachments in a private repository. What is
-  missing in it stays unanswered until M2.
-- The output of the spike script, which holds the shapes and counts of the answers and no text of
-  an issue.
+The run of the spike: [how](#for-the-owner-running-the-spike).
+
+## M1 - Extraction and the spike
+
+From sections 5, 6.4, 7, 8, 9, 28, 31.2, and 32 of
+[the migrator's specification](github-migrator-spec.md). Planned and built on 2026-11-30. The code
+is described in [architecture.md](architecture.md#the-migrator-appsmigrator).
+
+### Milestones
+
+| # | Milestone | State |
+|---|---|---|
+| M1.1 | The package `apps/migrator`: manifest, type-check projects, a test project with the coverage floors of the core, its area in the architecture test, and the rule that the app, the core, and the contracts never import it | Done |
+| M1.2 | The URL of a project (spec 6.4) | Done |
+| M1.3 | The `gh` adapter (spec 7): starting `gh` without a shell, the fixed list of read-only invocations, version and authentication | Done |
+| M1.4 | GraphQL: constant query documents, the answer read with its errors, bounded retries (spec 8.5, 8.6) | Done |
+| M1.5 | Extraction: project, fields, items, labels, comments, every connection to its end, completeness (spec 8, 9) | Done, and corrected once: the items are asked for in both states, because GitHub leaves the archived ones out otherwise. Against GitHub on 2026-12-01: two projects of organizations were read whole, one of 108 items and one of 974, of which 310 are archived. Not seen there: a pull request, the project of a user |
+| M1.6 | The spike script that the owner runs, and the note with what it showed | Done. Run four times by the owner, on 2026-12-01: [first run](notes/2026-12-01-migrator-spike-first-run.md), [later runs](notes/2026-12-01-migrator-spike-second-runs.md) |
+
+### Acceptance criteria
+
+| Criterion (migrator spec, section 32) | State |
+|---|---|
+| A real project is read | Yes, on 2026-12-01: two public projects of organizations, by the owner, on macOS. |
+| Every relevant field option is found | Yes. In both projects every single-select field has the options that the project's own page shows, by name, color, and order: 19 fields with 138 options, and 6 with 25. The page shows one field more than the API lists, the type of the issue, which the migrator does not use. |
+| Items beyond the default page are found | Yes: 108 items in five pages of 25 and 974 in 39, and the count is GitHub's own. In the tests: `MIG-H`. |
+| Every comment that can be read is found | Yes: 5047 comments, 198 of them on one issue, and for each issue the count is GitHub's own. In the tests: `MIG-H`. |
+| Issues, drafts, and pull requests are told apart, as are active and archived items | Issues and drafts: yes. Active and archived items: yes, since the query asks for both: 664 and 310 in one project, as GitHub counts them. A pull request: in the tests, and by GitHub's schema; no project that was read had one among its items. |
+| It is known whether history can be read well enough and what limits attachment downloads | History: yes. Changes of status are events with their time and their project; they hold names as they were, so one gives a time of completion only when it went to the name the status has today. Attachments: for public repositories, yes: all four forms answer without credentials, two through a redirect to a storage host, and some uploads answer 404 all the same. For a private repository: not seen. The limit is taken as it stands: M3 builds no way to them. |
+| Nothing is written to GitHub | Yes. The adapter can start three things, all of which read, and sends only queries it made itself; the tests named `MIG read-only` hold it to that. The runs of 2026-12-01 sent queries and nothing else. |
+
+### Decisions
+
+[ADR 0028](adr/0028-github-adapter-and-extraction-open-points.md) lists twenty-one points that the
+specification left open or that could not be built as it said, the last of them two proposals for
+M3 and M4. Two of them changed the
+specification: a REST request is not among the invocations yet (7.7), and the pause after a rate
+limit is fixed, because `gh` does not pass on the header that says when to come back (8.5). The
+record is marked Proposed until the owner has read it.
+
+### What was run, on macOS, on 2026-11-30
+
+- `pnpm check`: format, lint, the docs check, 12 type-check projects, 2619 tests passed with the 3
+  Windows-only ones skipped. 68 of them are the migrator's and 4 are new in the tooling project.
+- `pnpm test:coverage`: the floors hold. The migrator is at 99.7% of lines and 98.7% of branches.
+- 18 deliberate defects in the migrator and the spike, among them a mutation after a query, a
+  forged document, a flag that is not a field, comments and items that are not counted, a page
+  that is read twice, and a title in the report of the spike. 16 were caught at once. One showed a
+  missing test, for an item whose content comes with an error about a part of it; the test was
+  added. One showed a condition that could never decide anything; it was removed.
+- The spike, started with Node.js as it will be: its usage, a wrong address, a GitHub CLI that is
+  not there, and a `.cmd` file each end with their message and their exit code.
+- `pnpm notices`: 215 packages, as before. The migrator adds no dependency to the app's notices.
+- gitleaks over the history and over a copy of the files as they are: no finding.
+- `pnpm test:e2e`: 59 tests passed, once. The app is unchanged; it was run because the workspace
+  has a package more.
+- Not run against GitHub: anything. The machine has a GitHub CLI by now, and it was not started.
+- Not run: `pnpm package`, `pnpm smoke:packaged`. No source file of the app, the core, or the
+  contracts changed; the `package` job of CI builds all three systems for the pull request.
+
+One thing went wrong on the way and is worth knowing: the first version of the test that passes
+hostile arguments to the process held a real deleting command as one of them. It could never run,
+because there is no shell, but the test exists for the day that changes. The argument is now one
+that would only print a word.
+
+### Against GitHub, on 2026-12-01
+
+The owner ran the spike four times, on macOS, against two public projects of organizations:
+<https://github.com/orgs/kubernetes/projects/269> twice, and
+<https://github.com/orgs/github/projects/4247> twice. What they showed is in two notes, on
+[the first run](notes/2026-12-01-migrator-spike-first-run.md) and on
+[the later runs](notes/2026-12-01-migrator-spike-second-runs.md). In short:
+
+- The extraction read both projects whole: 108 items with 5047 comments in 45 requests, and 974
+  items with 1052 comments in 41. Both completeness checks held against GitHub's own counts.
+- One query of the migrator was wrong, and the first three runs could not show it. GitHub lists and
+  counts only the items that are not archived unless a query asks for the others; it said so when
+  its schema was read. The query asks for both now. The fourth run sent it: the second project has
+  974 items, not the 664 that had been read, and 310 of them are archived.
+- Every query of the migrator has been answered by GitHub, except the one that finds the project
+  of a user.
+- Every single-select field has the options that the project's own page shows.
+- History: changes of status are on the timeline of an issue, each with its time and its project.
+  They name the statuses as they were called on the day. The last change went to the status of
+  today for 14 of 15 issues of the first project. In the second, whose status field was reshaped,
+  10 of 15 issues have no status today; of the 5 that have one, 4 have a last change into it.
+- Attachments: uploads of a public repository answer without credentials, in all four forms. Two
+  uploads of one form answered 404 on the second project. GitHub signs images when it renders a
+  text, which may be the way to the uploads of a private repository; that is not known.
+- The first run left two questions unanswered through mistakes of the spike: GitHub refused the
+  query about its schema, which asked for too much at once, and uploads were looked for in the
+  descriptions of issues only. Both were corrected, and the second runs answered them. The spike
+  was sharpened again after those; the second note says how.
+- Neither project had a pull request among its items.
+
+Not seen against GitHub, because the owner has no project of their own to run the spike against
+for now. Nothing that was built depends on a guess about these:
+
+| Not seen | Until it is |
+|---|---|
+| An upload of a private repository | M3 builds no way to it. Such an upload is a failed download: its link stays and the report names it |
+| The project of a user | Its query differs from the one for an organization in one word and is held by a test. The first migration of a project of the owner's own shows it |
+| A pull request among the items | GitHub's schema confirms the kind, and the tests hold the skipping |
+
+A run against a small private project of the owner's own would answer all three, whenever there is
+one: an issue with a pasted image, one with an attached file that is no image, a draft, an archived
+item, a pull request.
+
+Where M3 and M4 stand after these runs
+([ADR 0028](adr/0028-github-adapter-and-extraction-open-points.md), point 21):
+
+- M3 builds `download` for what answers without credentials, which covers public repositories,
+  with `links-only` and `skip`. It builds no way to the uploads of a private repository.
+- M4 can be built as the specification shapes it, with one rule added: a change of status gives a
+  time of completion only when it went to the name the status has today. Whether it is built is
+  the owner's decision; the recommendation is yes, after M2 and M3.
+
+Run on macOS after the corrections that followed the first run:
+
+- `pnpm check`: 2622 tests passed with the 3 Windows-only ones skipped; 71 are the migrator's.
+- `pnpm test:coverage`: the floors hold, the migrator as before.
+- gitleaks over the history and over a copy of the files as they are: no finding.
+- 12 deliberate defects in the corrected spike. 9 were caught at once. 2 showed a missing test: for
+  a third upload of one form, and for which hundred changes of status are asked. Both tests were
+  added. 1 showed a condition that decided nothing; it was removed.
+- The spike, started with Node.js: its usage and a wrong address end as before.
+- Not run again: `pnpm test:e2e`, `pnpm package`, `pnpm smoke:packaged`. Only the spike, its
+  tests, a helper of the tests, the list of ignored files, and documents changed.
+
+Run on macOS after the corrections that followed the second runs:
+
+- `pnpm check`: 2629 tests passed with the 3 Windows-only ones skipped; 78 are the migrator's.
+- `pnpm test:coverage`: the floors hold. The migrator is at 99.7% of lines and 98.7% of branches.
+- gitleaks over the history and over a copy of the files as they are: no finding.
+- 23 deliberate defects, one at a time: in the query for the items (without the argument, and
+  with one state only), and in what was changed in the spike. The tests caught all 23.
+- The spike, started with Node.js: its usage and a wrong address end as before.
+- The fields of both projects were compared with the public page of each project, in a browser.
+- Not run against GitHub at that point: the corrected query for the items, and the corrected
+  spike. The owner's fourth run was that.
+- Not run again: `pnpm test:e2e`, `pnpm package`, `pnpm smoke:packaged`. Two queries of the
+  migrator, the spike, their tests, the GitHub of the tests, and documents changed; no source file
+  of the app, the core, or the contracts did.
+
+The fourth run changed no code. After it, only documents changed. Run then, on macOS, before the
+phase was reported:
+
+- `pnpm check`: as above, 2629 tests passed with the 3 Windows-only ones skipped.
+- `pnpm test:e2e`: 59 tests passed, once. The app is unchanged.
+- `pnpm package`, then `pnpm smoke:packaged`: the packaged build started, made a workspace and an
+  issue, and quit.
+- gitleaks over the history and over a copy of the files as they are: no finding.
+
+### CI
+
+To confirm after the push: `test` on all three systems. New there are tests that start a real
+process, with the Node.js executable in the place of `gh`: arguments with quotes, an empty one, and
+a line break in them; a program that is ended after 300 milliseconds; one that is cancelled; one
+that writes more than is read. They pass on macOS. That they pass on Windows is expected and not
+observed.
+
+### To try by hand on Windows
+
+1. Run the spike on Windows as well, with the path of `gh.exe` given:
+   `node apps\migrator\spike\spike.ts --project <address> --gh "C:\Program Files\GitHub CLI\gh.exe" --out <file>`.
+   It should end as on macOS, and the two reports should say the same.
+2. Give it `--gh gh.cmd`: it refuses and asks for `gh.exe`.
+
+### For the owner: running the spike
+
+What it needs:
+
+- This repository with `pnpm install` done, and the Node.js version the repository pins.
+- The GitHub CLI, signed in, with the permission to read projects. If the spike says that the
+  permission is missing: `gh auth refresh --hostname github.com --scopes read:project`.
+- A project. The more of these it has, the more the spike can answer: archived items, draft
+  issues, a pull request, more than 25 items, an issue with more than 50 comments, attachments in
+  a private repository, and items that moved between statuses.
+
+From the repository root:
+
+```text
+node apps/migrator/spike/spike.ts --project https://github.com/orgs/NAME/projects/NUMBER --out spike-NAME.json
+```
+
+`NAME` and `NUMBER` are those of the project: its address is in the browser when it is open. Git
+ignores a file named `spike-<something>.json` in the repository root, so the report can stay where
+it is written and is never committed.
+
+- It reads the project through `gh`, then asks GitHub how many items it counts with and without
+  the archived ones, for 15 types of its schema, for the events on the timelines of 15 issues, and
+  for the rendered form of the texts that hold an upload. It also sends, once each, the two queries
+  of the migrator that reading a project seldom needs.
+- It asks for the first byte of at most two uploads of each form, without credentials, to see
+  what answers. `--no-downloads` leaves that out.
+- It writes nothing to GitHub and stores nothing but the report.
+- The report holds counts, the names of the fields and options of the project as they are, and
+  the names of types of GitHub's schema. Options can be names of people. It holds no title, text,
+  repository name, or address, and no login of an author. Read it before handing it over.
+
+M1 ended on 2026-12-01 with the runs [above](#against-github-on-2026-12-01): two notes record what
+each showed, the one query that GitHub answers differently than assumed is corrected and was seen
+to work, and it is known how much of M3 is built. Whether M4 is built is the owner's decision.
+The spike stays in the repository for the day there is a private project to run it against.
 
 ## Outside the phases
 
@@ -975,8 +1172,11 @@ Storage core:
 
 The migrator:
 
-- Nothing of it exists but its specification. `apps/migrator` is not there yet, and the
-  architecture test does not yet refuse an import of it: that comes with the package (M1).
+- It reads a GitHub Project and does nothing with what it read: there is no command-line program
+  yet, nothing is mapped to napkid, and no workspace is written (M2).
+- It has read two real projects, through the spike (2026-12-01), and never the project of a user
+  or one with a pull request among its items. History and attachments are not read at all; the
+  spike only asks what GitHub would give.
 
 App shell and release:
 
@@ -990,6 +1190,21 @@ For the owner, from the planning of the migrator: how it is released, and whethe
 activity is built. They are in
 [Appendix B of its specification](github-migrator-spec.md#appendix-b-open-questions-for-the-owner),
 each with a recommendation.
+
+For the owner, from the building of M1:
+[ADR 0028](adr/0028-github-adapter-and-extraction-open-points.md) lists twenty points that were
+built as the migrator's specification left them open, and as its last point two proposals for M3
+and M4. It is marked Proposed until the owner has read it.
+
+For the owner, before M2 builds the report of a migration: the migrator's specification has the
+report list every change of a text with its issue (16.3). In the first real project one comment in
+twelve had CRLF line endings, in the second nearly half of the descriptions, so that list would
+name most issues. Should line endings be listed like the other changes, or counted
+([note](notes/2026-12-01-migrator-spike-first-run.md#the-shape-of-a-real-project))?
+
+For the owner, before M4: whether historical activity is built is question 2 of
+[Appendix B](github-migrator-spec.md#appendix-b-open-questions-for-the-owner), which now holds what
+the spike showed and a recommendation.
 
 For the owner, from the building of Phase 7:
 

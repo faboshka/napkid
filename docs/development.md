@@ -73,7 +73,8 @@ Each area has its own project, so that it sees only the environment it runs in:
 | `apps/desktop/tsconfig.main.json` | Node.js and Electron. No DOM. |
 | `apps/desktop/tsconfig.preload.json` | DOM and Electron. |
 | `apps/desktop/tsconfig.renderer.json` | DOM only. `src/renderer/no-node-types.check.ts` fails the type-check if Node.js types ever leak in. |
-| `*/tsconfig.test.json`, `apps/desktop/tsconfig.tools.json`, `scripts/tsconfig.json` | Tests, configuration files, and scripts, with Node.js types. |
+| `apps/migrator/tsconfig.json` | Node.js. No DOM. Files are imported with their extension, as in `scripts/`. |
+| `*/tsconfig.test.json`, `apps/desktop/tsconfig.tools.json`, `scripts/tsconfig.json` | Tests, configuration files, and scripts, with Node.js types. The one of the migrator also holds its spike. |
 
 `pnpm typecheck` finds the projects by name, so a new one is picked up without being registered.
 

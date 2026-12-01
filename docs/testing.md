@@ -12,6 +12,7 @@ exist and how they are written.
 | Integration: core on real directories | `packages/core/src/integration/*.test.ts` | `pnpm test` |
 | Unit and integration: main process | `apps/desktop/src/main/**/*.test.ts` | `pnpm test` |
 | Component: renderer | `apps/desktop/src/renderer/**/*.test.tsx` | `pnpm test` |
+| Unit: migrator | `apps/migrator/src/**/*.test.ts`, `apps/migrator/spike/*.test.ts`. Nothing reaches GitHub: the process is replaced by a function, except in the tests of the process runner, where the Node.js executable stands in for `gh`. The GitHub of the tests (`src/test-support/fake-github.ts`) behaves as GitHub was seen to: it leaves archived items out of a list and of its count unless the query asks for them | `pnpm test` |
 | Tooling and architecture | `scripts/*.test.ts` | `pnpm test`, `pnpm check:deps` |
 | End-to-end | `apps/desktop/e2e/*.spec.ts` | `pnpm test:e2e` |
 | Packaged smoke | `scripts/smoke-packaged.ts` | `pnpm package`, then `pnpm smoke:packaged` |
@@ -23,7 +24,9 @@ build first, then `pnpm --filter @napkid/desktop exec playwright test -g "<part 
 ## How the tests are written
 
 - A test of an invariant carries its ID in the title (`INV-11: ...`), and a scenario of spec 18.5 its
-  letter (`scenario S: ...`). Search for the ID to find the tests.
+  letter (`scenario S: ...`). Search for the ID to find the tests. A scenario of the migrator is
+  `MIG-A` to `MIG-M`, and `MIG read-only` marks the tests that it never writes to GitHub
+  ([migrator spec 28.5, 33](github-migrator-spec.md#33-required-acceptance-scenarios)).
 - Tests are deterministic: no sleeps, no shared state, no dependence on the order of tests.
 - Tests that touch the filesystem use a real temporary directory of their own and remove it.
 - The main process is tested without Electron. Logic lives in modules that do not import Electron, and
@@ -349,8 +352,9 @@ What it covers ([spec 18.2](spec.md#182-levels)):
 ## Coverage
 
 `pnpm test:coverage` measures all source files of the packages and the app and fails when
-`packages/core` or `packages/contracts` falls below 90% of lines or of branches, or the renderer
-below 70% of lines ([spec 18.4](spec.md#184-coverage)). The floors are in `vitest.config.ts`; CI
+`packages/core`, `packages/contracts`, or `apps/migrator` falls below 90% of lines or of branches,
+or the renderer below 70% of lines ([spec 18.4](spec.md#184-coverage),
+[migrator spec 31.1](github-migrator-spec.md#311-in-general)). The floors are in `vitest.config.ts`; CI
 checks them in the Linux `test` job. `pnpm check` runs the tests without measuring, to stay quick.
 
 The Electron glue (`main/index.ts`, `window.ts`, `security/harden.ts`, `smoke-test.ts`, and the
