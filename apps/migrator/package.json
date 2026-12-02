@@ -1,10 +1,13 @@
 {
   "name": "@napkid/migrator",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Turns a GitHub Project into a new napkid workspace. A command-line program, and the only package that uses the network.",
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "napkid-migrate": "./dist/cli.js"
+  },
   "scripts": {
     "build": "vite build"
   },

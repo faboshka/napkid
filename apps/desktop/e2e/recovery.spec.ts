@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import { expect } from "./app"
+import { expect, type RunningApp } from "./app"
 import { issueText } from "./issue-view"
 import { contents, createIssue, createWorkspace, test, titles } from "./workspace"
 
@@ -9,11 +9,11 @@ import { contents, createIssue, createWorkspace, test, titles } from "./workspac
 
 const hashOf = (text: string): string => `sha256:${createHash("sha256").update(text).digest("hex")}`
 
-test("INV-5: a workspace with a change that cannot be finished stays closed, says what the change is, and opens once it is set aside", async ({
-  launch,
-  folder,
-}) => {
-  const app = await launch()
+/**
+ * A workspace with one issue and a change that a crash left behind and that cannot be finished, as
+ * the recovery screen stands in front of it.
+ */
+async function interrupted(app: RunningApp, folder: string) {
   const { page } = app
   await createWorkspace(app, folder, "Interrupted")
   await createIssue(page, "Half changed")
@@ -53,6 +53,16 @@ test("INV-5: a workspace with a change that cannot be finished stays closed, say
   await recent.getByRole("button", { name: /^Interrupted/ }).click()
   const screen = page.getByRole("dialog", { name: "An interrupted change could not be completed" })
   await expect(screen).toContainText("Change issue 1")
+  return { current, intended, record, transactions, screen }
+}
+
+test("INV-5: a workspace with a change that cannot be finished stays closed, says what the change is, and opens once it is set aside", async ({
+  launch,
+  folder,
+}) => {
+  const app = await launch()
+  const { page } = app
+  const { current, intended, record, transactions, screen } = await interrupted(app, folder)
   await expect(screen).toContainText("It was changed by something else.")
   await expect(screen.getByRole("list", { name: "Files of this change" }).getByRole("listitem")).toHaveText([
     "000001.md",
@@ -85,6 +95,39 @@ test("INV-5: a workspace with a change that cannot be finished stays closed, say
   // And the workspace takes changes again.
   await createIssue(page, "After the recovery")
   expect(await titles(page, "Backlog")).toEqual(["After the recovery", "Half changed"])
+})
+
+test("INV-14: told to try again and, before the answer is there, to set the change aside, the app does one after the other and opens the workspace", async ({
+  launch,
+  folder,
+}) => {
+  const app = await launch()
+  const { page } = app
+  const { current, intended, screen } = await interrupted(app, folder)
+
+  // Both in one go, as by a hand that is quicker than the disk: the second is sent while the first
+  // is still at work. Each used to meet the lock of the other, and the second was told that the
+  // workspace is open in another window (docs/notes/2026-12-03-two-openings-at-once.md).
+  await screen.evaluate((dialog) => {
+    const press = (name: string) => {
+      const button = [...dialog.querySelectorAll("button")].find((one) => one.textContent === name)
+      if (button === undefined) {
+        throw new Error(`The recovery screen has no button "${name}".`)
+      }
+      button.click()
+    }
+    press("Try again")
+    press("Keep the files, set the change aside")
+  })
+
+  await expect(page.getByRole("tab", { name: "Board" })).toBeVisible()
+  await expect(page.getByText("The interrupted change was set aside.")).toBeVisible()
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await expect(page.getByText("open in another napkid window")).toHaveCount(0)
+  await expect.poll(() => titles(page, "Backlog")).toEqual(["Half changed"])
+  expect(await issueText(folder)).toBe(current)
+  const aside = join(folder, ".napkid", "recovery", "set-aside", "interrupted-1")
+  expect(await readFile(join(aside, "staged", "0001"), "utf8")).toBe(intended)
 })
 
 test("scenario H: a workspace written by a newer napkid is not opened, and no file of it is changed", async ({

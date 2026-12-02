@@ -113,10 +113,12 @@ describe("the issues napkid gets (spec 14 to 17, 19)", () => {
 
   it("MIG-B: keeps issues of the same number in different repositories as two issues, each with its repository", async () => {
     const items = [
-      issue(4, { title: "Frontend" }, "some-org/frontend"),
-      issue(4, { title: "Backend" }, "some-org/backend"),
+      issue(4, { title: "Frontend", labels: ["bug", "area: ui"] }, "some-org/frontend"),
+      issue(4, { title: "Backend", labels: ["bug"] }, "some-org/backend"),
     ]
     const { session, text, issues } = await written(projectOf(items))
+    // A label is its name: the same one in two repositories is one tag (spec 14.2).
+    expect(issues.map((one) => one.issue.tags)).toEqual([["bug"], ["bug", "area: ui"]])
     expect(issues.map((one) => one.issue.extra.github)).toEqual([
       expect.objectContaining({ repository: "some-org/backend", issue_number: 4 }),
       expect.objectContaining({ repository: "some-org/frontend", issue_number: 4 }),

@@ -122,7 +122,7 @@ export async function readHistory(context: HistoryContext, project: ExtractedPro
       cursor = cursorAfter(page, cursors, "items")
     } while (cursor !== null)
   } catch (error) {
-    if (!(error instanceof MigratorError) || error.code === "GH_CANCELLED") {
+    if (!(error instanceof MigratorError) || error.code === "GH_CANCELLED" || error.code === "CANCELLED") {
       throw error
     }
     failure = error.message

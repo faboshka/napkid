@@ -96,6 +96,22 @@ export function noticesOf(inventory: Inventory, textOf: (path: string) => string
 
 const RULE = "-".repeat(78)
 
+/** The packages one after another, each with its license. */
+function entries(notices: readonly Notice[]): string[] {
+  return notices.flatMap((notice) => [
+    RULE,
+    `${notice.name} ${notice.version}`,
+    `License: ${notice.license}`,
+    ...(notice.author === null ? [] : [`Author: ${notice.author}`]),
+    ...(notice.homepage === null ? [] : [`Homepage: ${notice.homepage}`]),
+    "",
+    notice.text === null
+      ? `The package ships no license text. It is distributed under the ${notice.license} license.`
+      : notice.text.replaceAll("\r\n", "\n").trim(),
+    "",
+  ])
+}
+
 /** The notices as one plain text file. The same inventory gives the same bytes on every system. */
 export function renderNotices(notices: readonly Notice[]): string {
   const counts = new Map<string, number>()
@@ -118,17 +134,29 @@ export function renderNotices(notices: readonly Notice[]): string {
     "LICENSE.electron.txt and LICENSES.chromium.html beside the app.",
     "",
   ]
-  const body = notices.flatMap((notice) => [
-    RULE,
-    `${notice.name} ${notice.version}`,
-    `License: ${notice.license}`,
-    ...(notice.author === null ? [] : [`Author: ${notice.author}`]),
-    ...(notice.homepage === null ? [] : [`Homepage: ${notice.homepage}`]),
+  return `${[...head, ...entries(notices)].join("\n")}\n`
+}
+
+/** The heading of the notices at the end of the migrator's file. What checks the file looks for it. */
+export const BUNDLE_NOTICES_HEADING = "napkid-migrate: its license, and third-party notices"
+
+/**
+ * The notices that the migrator carries at the end of its one file, every line a comment: the
+ * license of napkid, and the packages that are built into the file (migrator spec 30.3). A release
+ * artifact carries the notices of what it holds (spec 16.3), and this one is a single file.
+ */
+export function renderBundleNotices(ownLicense: string, notices: readonly Notice[]): string {
+  const lines = [
+    BUNDLE_NOTICES_HEADING,
     "",
-    notice.text === null
-      ? `The package ships no license text. It is distributed under the ${notice.license} license.`
-      : notice.text.replaceAll("\r\n", "\n").trim(),
+    "napkid-migrate is a part of napkid and is distributed under this license:",
     "",
-  ])
-  return `${[...head, ...body].join("\n")}\n`
+    ...ownLicense.replaceAll("\r\n", "\n").trim().split("\n"),
+    "",
+    "This file contains the packages listed below. Each is the work of its authors and is used under",
+    "the license named with it, whose text follows where the package ships one.",
+    "",
+    ...entries(notices).flatMap((entry) => entry.split("\n")),
+  ]
+  return `${lines.map((line) => (line === "" ? "//" : `// ${line}`)).join("\n")}\n`
 }

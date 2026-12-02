@@ -68,6 +68,9 @@ export interface MigrationOutcome {
 
 export const REPORT_DIRECTORY = ".napkid/import"
 
+/** A wait before a request is sent again is said from this length on: the short ones pass unnoticed. */
+const ANNOUNCED_WAIT_MS = 10_000
+
 const encode = (text: string) => new TextEncoder().encode(text)
 
 function summary(report: MigrationReport): string[] {
@@ -113,12 +116,22 @@ export async function migrate(options: MigrationOptions, deps: MigrationDeps): P
   log("")
   proceed()
 
+  // A wait that GitHub asks for is minutes long (spec 8.5). It is said, and a run that was ended
+  // in the meantime asks GitHub nothing more.
+  const sleep = async (milliseconds: number): Promise<void> => {
+    if (milliseconds >= ANNOUNCED_WAIT_MS) {
+      log(`  Waiting ${Math.round(milliseconds / 1000)} seconds before asking GitHub again...`)
+    }
+    await deps.sleep(milliseconds)
+    proceed()
+  }
+
   log("Reading the project...")
   const project = await extractProject(
     {
       gh,
       retry: DEFAULT_RETRY,
-      sleep: deps.sleep,
+      sleep,
       onItems: (read, total) => {
         if (options.verbose) {
           log(`  ${read} / ${total} items read`)
@@ -149,7 +162,7 @@ export async function migrate(options: MigrationOptions, deps: MigrationDeps): P
       {
         gh,
         retry: DEFAULT_RETRY,
-        sleep: deps.sleep,
+        sleep,
         onIssues: (settled, total) => {
           if (options.verbose) {
             log(`  ${settled} / ${total} issues asked`)
@@ -158,17 +171,26 @@ export async function migrate(options: MigrationOptions, deps: MigrationDeps): P
       },
       project,
     )
-    const found = [...history.changes.values()].reduce((sum, changes) => sum + changes.length, 0)
-    log(`  ${found} ${found === 1 ? "change" : "changes"} of status`)
-    if (history.unread.size > 0) {
-      log(`  ${history.unread.size} ${history.unread.size === 1 ? "issue" : "issues"} unavailable`)
-    }
-    log("")
     proceed()
   }
 
   const migratedAt = formatTimestamp(deps.now())
   const prepared = prepareIssues(project, fields, configuration, migratedAt, history)
+  if (history !== null) {
+    const found = [...history.changes.values()].reduce((sum, changes) => sum + changes.length, 0)
+    log(`  ${found} ${found === 1 ? "change" : "changes"} of status`)
+    if (history.unread.size > 0) {
+      log(`  ${history.unread.size} ${history.unread.size === 1 ? "issue" : "issues"} unavailable`)
+    }
+    // What the changes were read for. A dry run writes no report, so this is where it is said.
+    const completed = prepared.filter((one) => one.notes.completion !== null)
+    if (completed.length > 0) {
+      const timed = completed.filter((one) => one.notes.completion === "change of status").length
+      const have = completed.length === 1 ? "completed issue has its" : "completed issues have their"
+      log(`  ${timed} of ${completed.length} ${have} time of completion from GitHub`)
+    }
+    log("")
+  }
   if (options.verbose) {
     for (const one of prepared) {
       const place = one.issue.archivedAt === null ? one.issue.status : "archive"

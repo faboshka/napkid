@@ -51,9 +51,15 @@ const Envelope = z.looseObject({
 
 const NETWORK = /error connecting|dial tcp|connection re(?:set|fused)|timeout|timed out|TLS handshake|no such host|EOF/i
 
+/**
+ * What a token of GitHub looks like. The GitHub CLI prints none. Should it ever, the token gets no
+ * further than here: what the CLI says goes into messages and reports (spec 28.4).
+ */
+const TOKEN = /\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}/g
+
 function firstLine(text: string): string {
   const line = text.split("\n").find((candidate) => candidate.trim() !== "") ?? ""
-  return line.trim().slice(0, 300)
+  return line.trim().replaceAll(TOKEN, "[removed]").slice(0, 300)
 }
 
 /** What an answer without usable data means, from the status `gh` reports and from what it says. */

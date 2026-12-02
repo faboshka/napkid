@@ -247,6 +247,24 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
     return current
   }
 
+  // One request for a workspace at a time (spec 5.9): creating, opening, and closing each wait for
+  // the one before. Two attempts to open at once meet each other's lock, and the later one is told
+  // that the workspace is open in another window by the very window that has it in its hands
+  // (docs/notes/2026-12-03-two-openings-at-once.md).
+  let last: Promise<unknown> = Promise.resolve()
+  function inTurn<T>(work: () => Promise<IpcResult<T>>): Promise<IpcResult<T>> {
+    // A request that fails is answered with its failure, so the next one always gets its turn.
+    const mine = last.then(async () => {
+      try {
+        return await work()
+      } catch (error) {
+        return failed(error, environment)
+      }
+    })
+    last = mine
+    return mine
+  }
+
   async function closeOpen(): Promise<void> {
     if (open !== null) {
       const { session, unsubscribe } = open
@@ -427,35 +445,20 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
       }
     },
 
-    async create(request) {
-      try {
+    create: (request) =>
+      inTurn(async () => {
         const path = resolve({ token: request.token })
         const created = await createWorkspace(await options.openDirectory(path), environment, { name: request.name })
-        if (!created.ok) {
-          return created
-        }
-        return ok(await openAt(path, {}))
-      } catch (error) {
-        return failed(error, environment)
-      }
-    },
+        return created.ok ? ok(await openAt(path, {})) : created
+      }),
 
-    async open(request) {
-      try {
-        return ok(await openAt(resolve(request), request))
-      } catch (error) {
-        return failed(error, environment)
-      }
-    },
+    open: (request) => inTurn(async () => ok(await openAt(resolve(request), request))),
 
-    async close() {
-      try {
+    close: () =>
+      inTurn(async () => {
         await closeOpen()
         return ok(changed())
-      } catch (error) {
-        return failed(error, environment)
-      }
-    },
+      }),
 
     async forgetRecent(key) {
       try {

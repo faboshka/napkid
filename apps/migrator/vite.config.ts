@@ -9,7 +9,8 @@ export default defineConfig({
     emptyOutDir: true,
     target: "node24",
     minify: false,
-    rollupOptions: { output: { entryFileNames: "cli.js", format: "es" } },
+    // The first line lets a system start the file as a program, which the `bin` entry needs.
+    rollupOptions: { output: { entryFileNames: "cli.js", format: "es", banner: "#!/usr/bin/env node" } },
   },
   ssr: { noExternal: true },
 })

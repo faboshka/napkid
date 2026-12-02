@@ -26,8 +26,8 @@ phases of its own, M0 to M5, defined in
 | M1 | Extraction and the spike | Done. Merged on 2026-12-01; the owner reported CI green. On 2026-12-01 the owner ran the spike four times against two real projects, which corrected one query of the migrator and the spike itself: see [M1](#against-github-on-2026-12-01). Three things were not seen against GitHub, for want of a project that has them: an upload of a private repository, the project of a user, a pull request among the items. |
 | M2 | Baseline migrator | Built and verified on macOS on 2026-12-01: a project becomes a workspace that opens, in the tests and against a stand-in for `gh`. The owner migrated a real project the same day: 974 items became a workspace that validated, and that the owner opened in the app and found right. Merged on 2026-12-01; the owner reported CI green: see [M2](#m2---baseline-migrator). |
 | M3 | Attachments | Built and verified on macOS on 2026-12-01: the three modes, with downloads tested against a network that exists only in the tests. On the same day the owner migrated the roadmap with downloads: 159 of 163 uploads were fetched, the workspace passed validation, and the pictures of the issue the owner opened in the app show. Merged on 2026-12-01; the owner reported CI green: see [M3](#m3---attachments). Does not hold the release. |
-| M4 | Historical activity (optional) | Built and verified on macOS on 2026-12-01, on the owner's word to go on with the next phase, in the shape that [Appendix B of the specification](github-migrator-spec.md#appendix-b-open-questions-for-the-owner) recommends: the changes of status are read, and one of them can give the time of completion. Not committed, not run in CI, and not run against GitHub: see [M4](#m4---historical-activity). Does not hold the release. |
-| M5 | Hardening and distribution | Not started. napkid 1.0.0 is released after M2 and M5. |
+| M4 | Historical activity (optional) | Built and verified on macOS on 2026-12-01, on the owner's word to go on with the next phase, in the shape that [Appendix B of the specification](github-migrator-spec.md#appendix-b-open-questions-for-the-owner) recommends: the changes of status are read, and one of them can give the time of completion. On the same day the owner ran a dry run against the roadmap: GitHub answered for every issue, with 1683 changes of status. Merged on 2026-12-01; what CI showed has not been recorded: see [M4](#m4---historical-activity). One line of output was added after the merge and goes with the pull request of M5 ([Outside the phases](#outside-the-phases)). Does not hold the release. |
+| M5 | Hardening and distribution | Built and verified on macOS on 2026-12-03: the migrator is one file of the napkid release, with a smoke test of that file, a hardened run, and its documentation. Not committed, not run in CI, and not tried on Windows: see [M5](#m5---hardening-and-distribution). napkid 1.0.0 is released after M2 and M5. |
 
 ## Phase 0 - Foundation
 
@@ -1379,7 +1379,7 @@ that the extraction and the history share moved into a module of its own
 
 | Criterion (migrator spec, section 32) | State |
 |---|---|
-| Transitions that GitHub has are represented accurately | Yes, in the tests: every change of status of an issue in this project is read, to the end of its timeline, and listed in the JSON report with its time and both names. A time of completion comes only from the last change, and only when it went to the name the status has today. Not yet against GitHub: the first run is the owner's. |
+| Transitions that GitHub has are represented accurately | Yes, in the tests: every change of status of an issue in this project is read, to the end of its timeline, and listed in the JSON report with its time and both names. A time of completion comes only from the last change, and only when it went to the name the status has today. Against GitHub: the owner's dry run of the roadmap read 1683 changes, and no issue was left unread ([below](#against-github-on-2026-12-01-a-dry-run-of-the-roadmap)). No single time was compared with what GitHub's own pages show. |
 | Other projects are left out | Yes: their changes are counted and left out, and so is a change whose project GitHub does not name. |
 | No snapshot is made up | Yes: every issue has one revision, that of the migration, with or without changes on GitHub (`MIG-F`). |
 | napkid's history works as before | Yes: neither the core nor the app is touched. A migrated workspace opens, lists one revision an issue, and an imported issue can be edited (`MIG-K`, `MIG-L`). |
@@ -1410,7 +1410,8 @@ wanted otherwise:
   run that does not ask, and so on. 69 were caught at once. 3 showed a test that was missing: an
   error on one entry of a timeline, the rest of a long timeline asked for by kind, and a change
   that comes with something missing; the tests were added. 1 showed a comparison that no test
-  could tell from its absence; it was written without it. All 73 are caught now.
+  could tell from its absence; it was written without it. All 73 are caught now, and so are
+  five more that were planted in the line added after the owner's dry run.
 - The built program, started with Node.js against a stand-in for `gh` whose project has changes
   of status: a dry run and a migration said the same of the times; the workspace was written and
   validated; the issue with a change into its status has the time of that change, the three
@@ -1419,30 +1420,51 @@ wanted otherwise:
 - `pnpm package`, then `pnpm smoke:packaged`: the packaged build started, made a workspace and an
   issue, and quit. The notices list 215 packages, as before.
 - gitleaks over the history and over a copy of the files as they are: no finding.
-- Not run against GitHub: anything of this phase. The query that asks 25 issues at once for
-  their changes has never been sent to GitHub. The first run is the owner's.
+- All of the above once more after the last change to the code, which was the line that says how
+  many completed issues have their time from GitHub: the same counts, and the built program
+  printed the line against the stand-in, in a dry run and in a migration.
+- Not run against GitHub by then: anything of this phase. The owner's dry run came afterwards
+  ([below](#against-github-on-2026-12-01-a-dry-run-of-the-roadmap)).
 
 ### CI
 
-To confirm after the push: `test` on all three systems. The new tests use the made-up GitHub of
-the earlier phases and no file system beyond what the tests of M2 use. They pass on macOS. That
-they pass on Windows is expected and not observed.
+Merged on 2026-12-01 as one commit. The owner said that the branch was merged and removed; what
+the jobs showed was not said, and nothing was recorded. To look at: `test` on all three systems.
+The new tests use the made-up GitHub of the earlier phases and no file system beyond what the
+tests of M2 use; they pass on macOS.
 
-### For the owner: trying it
+The merged commit holds the phase as it was verified before the owner's dry run. The line that
+says how many completed issues have their time from GitHub is not in it: see
+[Outside the phases](#outside-the-phases).
 
-A dry run is enough to see what GitHub answers, and writes nothing. The roadmap takes its statuses
-from the field `Status`, so its changes are asked for; the mapping file of M2 names `Shipped` as
-completed, which was 148 issues. The reading should take about 40 requests more than before.
+### Against GitHub, on 2026-12-01: a dry run of the roadmap
+
+Run by the owner on macOS, with the program built from the code of this phase and the mapping file
+of M2, which names `Shipped` as completed:
 
 ```text
 pnpm --filter @napkid/migrator build
 node apps/migrator/dist/cli.js github --project https://github.com/orgs/github/projects/4247 --output ../roadmap-with-history --config ../roadmap-mapping.yaml --dry-run
 ```
 
-What to look at: the lines under "Reading the history...", and the warning that says how many of
-the completed issues have the time of the migration. If the history could not be read, a warning
-says so and the migration is otherwise as before; what GitHub said is in the report of a real
-run. For that, `--attachments links-only` saves downloading everything again:
+- GitHub answered the query that asks 25 issues at once for their changes of status, for all 976
+  items: 1683 changes of status in this project, and no issue that could not be asked about. That
+  query had been built from two parts that GitHub answered in M1 and had never been sent.
+- The run had two warnings, those for the items without a status and for the time of archiving.
+  The warning for completed issues with the time of the migration was not among them: no issue
+  in a completed status fell back. With `Shipped` as completed that was 148 issues in the run of
+  M3 the same day, so every one of them got the time of its change into `Shipped`.
+- That number is a conclusion and was not on the screen: the run said how many changes it read
+  and not how many issues got a time from them, and a dry run writes no report to look it up
+  in. The program says it now, under "Reading the history...": how many of the completed issues
+  have their time of completion from GitHub. It is left out when no issue is completed.
+
+Not looked at: a migration that writes, and its report; how long the reading took and how many
+requests it needed; whether any issue has more than 100 changes; one time of completion set
+beside what the page of the issue on GitHub shows.
+
+To see the number, the same dry run again after a build. For a migration that writes, with its
+report, `--attachments links-only` saves downloading everything again:
 
 ```text
 node apps/migrator/dist/cli.js github --project https://github.com/orgs/github/projects/4247 --output ../roadmap-with-history --config ../roadmap-mapping.yaml --attachments links-only
@@ -1454,6 +1476,200 @@ node apps/migrator/dist/cli.js github --project https://github.com/orgs/github/p
    of changes, and the run ends as before.
 2. Ctrl+C while the history is read: it ends with code 130 and creates nothing.
 
+## M5 - Hardening and distribution
+
+From sections 5.1, 7.4, 8.5, 22.4, 24, 28, 29, 30, 31, 32, 34, and 36 of
+[the migrator's specification](github-migrator-spec.md). Planned on 2026-12-02.
+
+### Decided by the owner when the phase was planned, on 2026-12-02
+
+- The migrator is released with the app: its bundled program is one more file of the napkid
+  release, under the version and the tag of the app, so that napkid 1.0.0 holds both. This is
+  question 1 of [Appendix B](github-migrator-spec.md#appendix-b-open-questions-for-the-owner),
+  answered as it was recommended. A release goes from 9 files to 10.
+- The line of output that was added after M4 gets no pull request of its own and goes with this
+  phase ([Outside the phases](#outside-the-phases)).
+
+### Milestones
+
+| # | Milestone | State |
+|---|---|---|
+| M5.1 | The program as it is distributed: one file that needs nothing of the repository, under the version of the app, with a `bin` entry, a first line that lets a system start it, the license notices of what is built into it, and a plain message under a Node.js that is too old (spec 5.1, 30.3) | Done |
+| M5.2 | The run, hardened: a wait for GitHub is said and ends with the run; output that nobody reads any more does not end a migration; a terminal that is closed ends the run like Ctrl+C; nothing that looks like a token of GitHub gets from the GitHub CLI into a message (spec 8.5, 22.4, 28.4) | Done |
+| M5.3 | A smoke test of the built file, away from the repository, on every system: its version, its help, wrong arguments, an output that exists, and a real program started in the place of `gh` (spec 29, 31.9) | Done |
+| M5.4 | CI and the release: the file is built and smoke-tested on the three systems for every pull request, and is the tenth file of a release, with its checksum (spec 30.5) | Done; not yet run in CI |
+| M5.5 | The tests that section 31 lists, gone through one by one, and what is missing added (spec 31.2 to 31.7) | Done |
+| M5.6 | Documentation: `apps/migrator/README.md`, a page of the user documentation, the notes of the first release, and the pages on development, testing, CI, and dependencies (spec 34) | Done |
+| M5.7 | The definition of done of the migrator, point by point (spec 36) | Done: [below](#definition-of-done-migrator-spec-section-36) |
+
+Outside this phase, and not built: standalone executables (spec 30.4), continuing a run that was
+ended (22.6), and everything of section 35.
+
+One thing a smoke test of the built file cannot do on every system: a whole migration. That
+needs a program that answers as `gh` does, and on Windows only an `.exe` can be started without a
+shell. The whole run is covered on all three systems by the tests, which drive the same code from
+the command line down to real folders, and one of which starts a real process.
+
+What changed for somebody who works on the repository:
+
+- `pnpm package` now also makes `apps/migrator/release/napkid-migrate-<version>.js`.
+  `pnpm package:migrator` makes it alone, and `pnpm smoke:migrator` tries it.
+- The version of the migrator is the version of the app. A test fails when the two manifests
+  differ.
+- `scripts/third-party-notices.ts` reads the inventory through `scripts/inventory.ts`, which the
+  script for the migrator's file uses too. It writes what it wrote: 215 entries.
+
+### Acceptance criteria
+
+| Criterion (migrator spec, section 32) | State |
+|---|---|
+| The migrator works on Windows, macOS, and Linux | In the tests, which CI runs on the three systems, and in the smoke test of the file, which is new: it passed on macOS and has not run in CI. By hand on Windows: not done, and the owner's. |
+| Its workspaces pass the validation | Yes: every migration validates what it wrote by opening it, and removes it otherwise. The owner's migrations of a real project validated. |
+| Failed required extraction is never passed over | Yes: the tests of what is cut short, of comments that cannot be read to their end, and of a project that changes while it is read. |
+| A failed migration overwrites nothing | Yes: the destination is claimed by creating it, every file is created and none replaced, and a failure removes what was written and nothing else (`MIG-C`, `MIG-J`). |
+| Credentials are not exposed | Yes: nothing of what `gh` says about the session is passed on, the reports hold no login, and what has the form of a token is taken out of what `gh` says of a failure. |
+| The app stays offline by itself | Yes: the dependency rules keep the migrator out of the app, the core, and the contracts, and the modules for a process and a connection out of those three. The packaged app is as it was. |
+| Installation and use are documented | Yes: [user/migrating-from-github.md](user/migrating-from-github.md) and the [README of the migrator](../apps/migrator/README.md). Read by nobody but its author so far. |
+
+### Definition of done (migrator spec, section 36)
+
+| No. | Point | State |
+|---|---|---|
+| 1 | A command-line program of its own in this repository | Holds: `apps/migrator`, its one file, and the dependency rules |
+| 2 | Strict TypeScript | Holds: the type-check of its source and of its tests |
+| 3 | Uses the `gh` the user installed | Holds: the adapter, and the test that starts a real process |
+| 4 | Accepts an explicit path to `gh` | Holds: `--gh`; the smoke test starts a program by its path |
+| 5 | Accepts the URL of a GitHub Project V2 | Holds: the tests of the address, of a user and of an organization |
+| 6 | Accepts the path of a new workspace | Holds: the tests on real folders, with paths as each system writes them |
+| 7 | Refuses every destination that exists | Holds: `MIG-C`, and a folder, a file, and a link at the path |
+| 8 | Discovers the relevant fields | Holds: the tests of the fields |
+| 9 | Accepts an explicit mapping | Holds: the tests of the mapping file |
+| 10 | Imports the issues and draft issues that can be read | Holds: `MIG-A` |
+| 11 | Imports the current status and priority | Holds: `MIG-A` |
+| 12 | Imports labels and the mapped due date | Holds: `MIG-A` |
+| 13 | Imports descriptions | Holds: `MIG-A`, `MIG-M` |
+| 14 | Imports the comments that can be read as updates | Holds: `MIG-A`, `MIG-H` |
+| 15 | Keeps their times and authors | Holds: the tests of comments as updates |
+| 16 | Keeps the source identity | Holds: `MIG-A`, `MIG-B`, `MIG-L` |
+| 17 | Gives valid napkid IDs and ranks | Holds: the tests of `populateWorkspace`, and the validation of every migration |
+| 18 | Puts archived items into the archive | Holds: `MIG-D` |
+| 19 | Switches automatic archiving off in the new workspace | Holds: `MIG-I` |
+| 20 | Writes a valid first revision of each issue | Holds: `MIG-F`, and INV-6 in the validation |
+| 21 | Makes up no history | Holds: `MIG-F`; a change of status on GitHub gives a time and is never a revision |
+| 22 | Has the three attachment policies, with downloads as best effort | Holds: the tests of attachments; against GitHub, 159 of 163 uploads |
+| 23 | Validates the workspace | Holds: the tests of validation by opening |
+| 24 | Has a dry run | Holds: the tests; the owner's dry runs of a real project |
+| 25 | Writes the report as Markdown and as JSON | Holds: the tests of the report |
+| 26 | Reads every page | Holds: `MIG-H`, for items, comments, labels, field values, and changes of status |
+| 27 | Reports what is incomplete or not available | Holds: the report tells apart what is not supported, what GitHub does not have, and what failed |
+| 28 | Never modifies GitHub | Holds: the tests named `MIG read-only`; the adapter can start three things |
+| 29 | Never overwrites a destination | Holds: `MIG-C`, `MIG-J`, and a destination that appears during the run |
+| 30 | Exposes no credentials | Holds: see the acceptance criteria above |
+| 31 | Is independent of the app, and the app of it | Holds: the dependency rules, in both directions |
+| 32 | Works on Windows, macOS, and Linux | In the tests on the three systems. The smoke test of the file has run on macOS only; by hand on Windows nothing was tried. Open until CI and the owner have seen it |
+| 33 | Produces workspaces that work completely offline | Holds: `MIG-K` |
+| 34 | Is documented: installation, use, limits | Holds: the user page and the README |
+| - | Historical activity: imported accurately, or deferred with the limit documented | Imported: M4 |
+
+### Decisions
+
+[ADR 0033](adr/0033-migrator-hardening-and-distribution-open-points.md) lists 16 points. The
+first is the owner's decision on the release. The others are marked Proposed until the owner has
+read them. The ones most likely to be wanted otherwise:
+
+- A release holds the copy of the file that was built on Linux; that the copies of the three
+  systems are the same bytes is not checked (point 3).
+- A Node.js newer than 24 is not refused, although the repository pins 24 (point 7).
+- The smoke test runs no whole migration (point 14).
+
+### What was run, on macOS, on 2026-12-03
+
+- `pnpm check`: 2902 tests passed with the 3 Windows-only ones skipped. 311 are the migrator's
+  and 67 those of the scripts.
+- `pnpm test:coverage`: the floors hold. The entry of the program, `cli.ts`, is run by no test of
+  that kind; the smoke test starts it.
+- 44 deliberate defects, one at a time: 37 in the code and the scripts, each tried against the
+  tests, and 7 in what makes the file, each tried against the making and the smoke test. All
+  were caught at once: the pinned Node.js refused, a pause that does not end with the run or
+  leaves its timer, a failure to write that ends the process, a run that asks GitHub again after
+  it was ended, a token that stays in a message, a file without its first line, without its
+  notices, or that asks for a package, a wrong exit code that passes, and so on. Reading the code
+  for them beforehand found one thing that decided nothing, a file mode that no release keeps;
+  it was taken out.
+- One defect was not planted, because nothing here can tell it: the look at the Node.js coming
+  last among what the program loads, where it must come first. It matters under a Node.js that
+  lacks a function the rest needs, and the older one of the smoke test is the current one under
+  another number.
+- `pnpm test:e2e`: 60 tests passed, once. Neither the app nor the core is changed.
+- `pnpm package`: the app as before, and then `apps/migrator/release/napkid-migrate-1.0.0.js`,
+  801,543 bytes, with the notices of `yaml` and `zod`. `pnpm smoke:packaged` and
+  `pnpm smoke:migrator` passed. The notices of the app list 215 packages, as before.
+- The file of the release, copied to another folder and started there against the stand-in for
+  `gh`: it gave its version, migrated the stand-in's project into a workspace that validated,
+  wrote `napkid-migrate 1.0.0` into the report, and refused a second run into the same folder.
+- gitleaks over the history and over a copy of the files as they are: no finding.
+- Not run: anything on Windows or Linux; the workflows, which were read and parse; anything
+  against GitHub, which this phase does not change.
+
+### CI
+
+To confirm after the push, all of it new or changed:
+
+- `package` on the three systems: the step "Smoke test of the migrator", which has run on macOS
+  only, and "Build and package", which now makes the file of the migrator as its last step.
+- `assets`: ten files, among them `napkid-migrate-1.0.0.js`, each with its checksum in the
+  summary of the run. The file is taken from the Linux job.
+- `test` on Windows: the tests of output paths, which there take a folder on another drive than
+  the repository, and the tests of the pause and of the output.
+
+What the first run showed, as far as the owner passed it on (2026-12-03): the job `e2e` on Windows
+failed. 58 tests passed, the one that skips itself there was skipped, and one failed:
+`recovery.spec.ts`, "INV-5: a workspace with a change that cannot be finished stays closed, says
+what the change is, and opens once it is set aside". That is a test of the app, and this phase
+changes neither the app, nor the core, nor that test, nor how the job builds and runs. It had
+passed on Windows for every pull request before. On macOS it was then run 15 times over and
+passed each time. What the other jobs showed was not said.
+
+The step that failed was the last one before the board: after "Keep the files, set the change
+aside" the workspace did not open. The cause that fits is a fault of the app, which is fixed on
+this branch ([Outside the phases](#outside-the-phases)): the window had asked to try again just
+before, the main process ran both openings at once, and the second was refused by the lock of
+the first. The job is to be looked at again after the push. If the same test fails at the same
+place, the [note](notes/2026-12-03-two-openings-at-once.md#if-the-job-fails-again-at-the-same-place)
+says what to read.
+
+### For the owner: trying it
+
+```text
+pnpm package:migrator
+pnpm smoke:migrator
+```
+
+Then the file as somebody gets it from a release: copy
+`apps/migrator/release/napkid-migrate-1.0.0.js` to any other folder, and from there:
+
+```text
+node napkid-migrate-1.0.0.js --version
+node napkid-migrate-1.0.0.js github --project https://github.com/orgs/github/projects/4247 --output ./roadmap --config <the mapping file> --dry-run
+```
+
+The user page is [user/migrating-from-github.md](user/migrating-from-github.md): it is the first
+text about the migrator that is written for somebody who has not built it, and has been read by
+nobody else.
+
+### To try by hand on Windows
+
+1. `pnpm package:migrator` and `pnpm smoke:migrator`: both end without a failure.
+2. The file, copied to a folder with a space in its path: `node napkid-migrate-1.0.0.js --version`.
+3. A dry run and then a migration of a real project from there, with
+   `--gh "C:\Program Files\GitHub CLI\gh.exe"` and an output path with a space. Open the folder
+   in napkid.
+4. Ctrl+C while it reads: it ends with code 130 (`$LASTEXITCODE`) and creates nothing.
+5. Close the terminal window while it writes a large project: afterwards the folder is gone, or
+   is there without `.napkid\config.yaml`, and napkid does not take it for a workspace.
+6. `node napkid-migrate-1.0.0.js github ... | Select-Object -First 3`: the lines stop, and the
+   migration still ends with a workspace that opens.
+
 ## Outside the phases
 
 | Change | State |
@@ -1464,6 +1680,8 @@ node apps/migrator/dist/cli.js github --project https://github.com/orgs/github/p
 | A shortcut pressed on the button of a card was lost ([note](notes/2026-11-21-shortcut-lost-on-the-button-of-a-card.md)) | Fixed on 2026-11-21, on the branch of Phase 6, after its commit. Found through the `e2e` job on macOS, which failed twice on pushes to `main`, one of them the push of Phase 4, at the same step of `issue.spec.ts`, while the pull requests were green. The fault is shown and fixed; that it is what failed in CI was not reproduced locally. Merged with Phase 6, and every job was green; a failure that came now and then is not proven gone by one run, so if it comes back at that step the note says what to read. |
 | The end-to-end fixtures removed the workspace under the running app ([note](notes/2026-11-21-workspace-removed-under-the-running-app.md)) | Fixed on 2026-11-21, in the fixtures and two tests; the app is unchanged. Found through the `e2e` job on Windows on the pull request of Phase 6: the steps of one test passed, and the cleanup after it ran until the test was out of time. The cause was replayed on macOS; Merged with Phase 6, and `e2e` on Windows was green after it. |
 | A card dragged from column to column without being let go blanked the window ([note](notes/2026-12-01-a-dragged-card-blanked-the-window.md)) | Fixed on 2026-12-01, on the branch of M2, after its commits. Found by the owner in the packaged build, on the first workspace the migrator wrote; it happens on a board of six cards as well and has been there since Phase 2. A card now enters one column per drawn frame. A new end-to-end test fails without the change and passes with it. Verified on macOS, and tried by the owner in the rebuilt packaged build on a board of 100 issues, where dragging felt right. Merged with M2; the owner reported CI green. Two things are left to the owner: a page that fails while it draws still shows a blank window, and a drag on a very large board has hitches. |
+| The migrator says how many completed issues have their time of completion from GitHub ([M4](#against-github-on-2026-12-01-a-dry-run-of-the-roadmap)) | Built on 2026-12-01, after the owner's dry run of M4 showed that the number was nowhere on the screen. One line under "Reading the history...", left out when no issue is completed. Verified on macOS with everything a phase is verified with, and with five deliberate defects, all caught. M4 was merged before it. On the owner's word of 2026-12-02 it gets no pull request of its own and goes with that of M5. |
+| Two requests for a workspace at once met each other's lock ([note](notes/2026-12-03-two-openings-at-once.md)) | Fixed on 2026-12-03, on the branch of M5, after its commit. Found through the job `e2e` on Windows, which failed once on that pull request in a test of the recovery screen. A window that asked to open a workspace twice in quick succession, as by Try again and then "set the change aside", had the second request refused with "open in another napkid window" by its own first one; no file was at risk. The main process now takes creating, opening, and closing one at a time. A unit test and a new end-to-end test fail without the change, the second with the message of the failed job, and pass with it. Verified on macOS. That this is what failed on the runner is the reading that fits and is not shown by the run; CI has not run since. One thing is left to the owner: the recovery screen does not show that a try is under way. |
 
 What was run for the Try again, on macOS, on 2026-11-21: `pnpm check` (2474 tests, the 3 Windows-only
 ones skipped), `pnpm test:coverage` (floors passed, 92.6% of lines), `pnpm test:e2e` (48 tests, one
@@ -1554,12 +1772,12 @@ The migrator:
   run.
 - Of the past of an issue only its changes of status are read, and only to give a time of
   completion and to be listed in the report. An issue whose status was renamed since it was set,
-  or set with no change on record, has the time of the migration. Nothing of this was run against
-  GitHub yet.
+  or set with no change on record, has the time of the migration. Against GitHub it was run once,
+  as a dry run of one project (2026-12-01).
 - A project whose statuses come from another field than `Status` gets no time of completion from
   GitHub.
-- There is no README of the migrator and no page of the user documentation, the program is not
-  part of a release, and CI does not build it (M5). `--help` is all the help there is.
+- It is released as a file that Node.js runs, with the app; there is no installer and no
+  standalone executable. Nothing of it was tried by hand on Windows or Linux.
 - A run cannot be continued: one that was ended starts again from the beginning.
 
 App shell and release:
@@ -1570,9 +1788,12 @@ App shell and release:
 
 ## Open questions
 
-For the owner, from the planning of the migrator: how it is released, which is question 1 of
-[Appendix B of its specification](github-migrator-spec.md#appendix-b-open-questions-for-the-owner),
-with a recommendation. It is to be answered before M5.
+For the owner, from the building of M5:
+[ADR 0033](adr/0033-migrator-hardening-and-distribution-open-points.md) lists 16 points, marked
+Proposed until the owner has read them. Its first point is the owner's own decision of 2026-12-02,
+that the migrator is released with the app. The notes of the first release
+([releases/1.0.0.md](releases/1.0.0.md)) now speak of the migrator and are to be read again with
+the rest of them.
 
 For the owner, from the building of M4:
 [ADR 0032](adr/0032-historical-activity-open-points.md) lists 19 points, marked Proposed until
@@ -1586,6 +1807,11 @@ For the owner, from the building of M1:
 [ADR 0028](adr/0028-github-adapter-and-extraction-open-points.md) lists twenty points that were
 built as the migrator's specification left them open, and as its last point two proposals for M3
 and M4. It is marked Proposed until the owner has read it.
+
+For the owner, from the two openings at once
+([note](notes/2026-12-03-two-openings-at-once.md#still-open-for-the-owner)): should the recovery
+screen show that a try is under way? Today Try again that changes nothing looks like a button
+that does nothing.
 
 For the owner, from the dragged card that blanked the window
 ([note](notes/2026-12-01-a-dragged-card-blanked-the-window.md#still-open-for-the-owner)): should a

@@ -67,8 +67,8 @@ Nothing is signed with a certificate and nothing is published.
 | Job | Does |
 |---|---|
 | `version` | Fails unless `docs/releases/<version>.md` exists for the version in `apps/desktop/package.json`, and, when it is called for a tag, unless the tag is `v` and that version. A tag with another number would put the wrong version on every file. |
-| `package` | On each system: builds the artifacts of [spec 16.2](spec.md#162-packaging) with `pnpm package`, runs the [packaged smoke test](testing.md#packaged-smoke-test) against the unpacked result with `pnpm smoke:packaged`, and keeps the artifacts and the third-party notices with the run. |
-| `assets` | Takes the artifacts of the three systems, fails unless every file of spec 16.2 is there under the version and nothing else is, writes `SHA256SUMS.txt` over them, and keeps the set with the run as `release-assets` (14 days). The summary of the run lists the files with their checksums. |
+| `package` | On each system: builds the artifacts of [spec 16.2](spec.md#162-packaging) and the file of the GitHub migrator with `pnpm package`, runs the [packaged smoke test](testing.md#packaged-smoke-test) against the unpacked result with `pnpm smoke:packaged` and the [smoke test of the migrator](testing.md#smoke-test-of-the-migrator) against its file with `pnpm smoke:migrator`, and keeps the artifacts and the third-party notices with the run. |
+| `assets` | Takes the artifacts of the three systems, fails unless every file of spec 16.2 and the file of the migrator are there under the version and nothing else is, writes `SHA256SUMS.txt` over them, and keeps the set with the run as `release-assets` (14 days). The summary of the run lists the files with their checksums. |
 
 The packaging step sets `CSC_FOR_PULL_REQUEST`. The packaging tool signs nothing when it runs for a
 pull request, to keep certificates away from the code of strangers, and that includes the ad hoc
@@ -78,6 +78,11 @@ silicon Mac ends such an app as it starts ([ADR 0002](adr/0002-packaging-and-bun
 smoke test verifies the signature of every macOS build, so a build that is not signed fails the
 job, whatever the reason. Should the repository ever hold a signing certificate, this setting is
 to be thought over again; GitHub gives no secrets to pull requests from forks in any case.
+
+The migrator is one file for every system ([migrator spec 30.5](github-migrator-spec.md#305-releases)).
+Each system builds it and tries its own copy; the set of a release holds the copy that the Linux
+job built. That makes ten files: the nine of the app and its notices, and
+`napkid-migrate-<version>.js`.
 
 It runs three ways:
 

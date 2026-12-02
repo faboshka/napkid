@@ -74,6 +74,13 @@ installed. It brings no package that the app does not have. It is built into one
 The third-party notices of the app list the production dependencies of the whole workspace; the
 migrator adds none to them.
 
+The file of the migrator that a release holds carries its own notices, because it is handed out by
+itself: `pnpm package:migrator` appends, as comment lines, the license of napkid and an entry for
+each package that is built into the file, which are `yaml` and `zod`. The entries are made as those
+of the app are, from the inventory of the production dependencies of `@napkid/migrator` alone, and
+a license that the policy has no note for stops the script. The smoke test of the migrator fails
+when the notices are not in the file.
+
 ## Third-party notices
 
 Release artifacts carry the license notices of all bundled code (spec 16.3). The Electron runtime
