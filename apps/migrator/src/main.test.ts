@@ -81,6 +81,7 @@ describe("napkid-migrate github", () => {
       "",
       "Reading the history...",
       "  0 changes of status",
+      "  0 of 1 completed issue has its time of completion from GitHub",
       "",
       "Writing workspace...",
       "Validating workspace...",
@@ -444,6 +445,7 @@ describe("napkid-migrate github: historical activity (spec 18, 19.4)", () => {
     expect(out.slice(out.indexOf("Reading the history..."), out.indexOf("Writing workspace..."))).toEqual([
       "Reading the history...",
       "  5 changes of status",
+      "  2 of 5 completed issues have their time of completion from GitHub",
       "",
     ])
     expect(out).toContain(
@@ -551,6 +553,7 @@ describe("napkid-migrate github: historical activity (spec 18, 19.4)", () => {
       "Reading the history...",
       "  0 changes of status",
       "  5 issues unavailable",
+      "  0 of 5 completed issues have their time of completion from GitHub",
       "",
     ])
     expect(out).toContain(
@@ -607,6 +610,8 @@ describe("napkid-migrate github: historical activity (spec 18, 19.4)", () => {
       "  - 1 archived issue has the time of the migration as the time of archiving: GitHub records none.",
     ])
     expect(dry.out).toContain("  5 changes of status")
+    // A dry run writes no report: how many issues get a time from GitHub is said here or nowhere.
+    expect(dry.out).toContain("  2 of 5 completed issues have their time of completion from GitHub")
     expect(await readdir(dry.parent)).toEqual([])
   })
 
@@ -649,6 +654,7 @@ describe("napkid-migrate github: historical activity (spec 18, 19.4)", () => {
     )
     expect(code).toBe(0)
     expect(out).toContain("  1 change of status")
+    expect(out).toContain("  1 of 1 completed issue has its time of completion from GitHub")
     expect(out).toContain("Warnings:        0")
   })
 
@@ -973,6 +979,80 @@ describe("napkid-migrate: the destination (spec 2.3, 6.5, 22)", () => {
   })
 })
 
+describe("napkid-migrate: waiting for GitHub (spec 8.5, 22.4)", () => {
+  const project = fakeProject([fakeIssue(1, { status: "O_done" })])
+  const limited = ghOutput("", 1, "gh: API rate limit exceeded for user ID 1. (HTTP 403)\n")
+  const WAITING = "  Waiting 60 seconds before asking GitHub again..."
+
+  it("says a wait that GitHub asks for, waits, and goes on", async () => {
+    const pauses: number[] = []
+    const { code, out, github } = await runMigration(project, {
+      github: { respond: (request, count) => (request.name === "ProjectItems" && count === 1 ? limited : null) },
+      sleep: async (milliseconds) => {
+        pauses.push(milliseconds)
+      },
+    })
+    expect(code).toBe(0)
+    expect(pauses).toEqual([60_000])
+    expect(out.slice(out.indexOf("Reading the project..."), out.indexOf("Resolving fields..."))).toEqual([
+      "Reading the project...",
+      WAITING,
+      "Project: Project Alpha",
+      "Found 1 project items.",
+      "",
+    ])
+    expect(github.requests.filter((request) => request.name === "ProjectItems")).toHaveLength(2)
+  })
+
+  it("says it for the history as well, and nothing of the short pause after a failure that passes", async () => {
+    const pauses: number[] = []
+    const gone = ghOutput("", 1, "gh: Bad Gateway (HTTP 502)\n")
+    const { code, out } = await runMigration(project, {
+      github: {
+        respond: (request, count) =>
+          count > 1
+            ? null
+            : request.name === "ProjectHistory"
+              ? limited
+              : request.name === "ProjectItems"
+                ? gone
+                : null,
+      },
+      sleep: async (milliseconds) => {
+        pauses.push(milliseconds)
+      },
+    })
+    expect(code).toBe(0)
+    expect(pauses).toEqual([1_000, 60_000])
+    expect(out.filter((line) => line.includes("Waiting"))).toEqual([WAITING])
+    expect(out.slice(out.indexOf("Reading the history..."), out.indexOf("Writing workspace..."))).toEqual([
+      "Reading the history...",
+      WAITING,
+      "  0 changes of status",
+      "  0 of 1 completed issue has its time of completion from GitHub",
+      "",
+    ])
+  })
+
+  it("ends with 130 when the run is cancelled during a wait, and asks GitHub nothing more", async () => {
+    for (const asked of ["ProjectItems", "ProjectHistory"]) {
+      const controller = new AbortController()
+      const { code, err, parent, github } = await runMigration(project, {
+        signal: controller.signal,
+        github: { respond: (request) => (request.name === asked ? limited : null) },
+        // The pause ends when the run is ended: that is what the pause of the program does.
+        sleep: async () => {
+          controller.abort()
+        },
+      })
+      expect(code).toBe(130)
+      expect(err).toEqual(["CANCELLED: Cancelled."])
+      expect(github.requests.filter((request) => request.name === asked)).toHaveLength(1)
+      expect(await readdir(parent)).toEqual([])
+    }
+  })
+})
+
 describe("napkid-migrate --verbose (spec 25)", () => {
   it("says every page that was read, every issue with where it goes, and every item that was skipped", async () => {
     const project = fakeProject([fakeIssue(1, { status: "O_doing" }), fakeIssue(2, { archived: true }), PULL_REQUEST])
@@ -988,6 +1068,10 @@ describe("napkid-migrate --verbose (spec 25)", () => {
       "  000002  archive  some-org/frontend#2",
       "  skipped  pull-request  PVTI_pr",
     ])
+    // No issue is in a completed status: there is nothing to say about times of completion.
+    expect(
+      quiet.out.slice(quiet.out.indexOf("Reading the history..."), quiet.out.indexOf("Writing workspace...")),
+    ).toEqual(["Reading the history...", "  0 changes of status", ""])
     // Nothing of an issue but where it is and what it is on GitHub: no title, no text.
     expect(verbose.out.join("\n")).not.toContain("Issue 1")
     expect(verbose.out.join("\n")).not.toContain("Body of")

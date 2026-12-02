@@ -1,5 +1,5 @@
 import { mkdir, readdir, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { join, relative, sep } from "node:path"
 import { type FileSystem, FileSystemError, type PopulateIssue, populateWorkspace } from "@napkid/core"
 import { createMemoryFileSystem } from "@napkid/core/testing"
 import { afterEach, describe, expect, it } from "vitest"
@@ -40,6 +40,18 @@ describe("the destination (spec 6.5, 22.1)", () => {
   it("is free when nothing is at the path and its folder can be written to; the answer is the whole path", async () => {
     const parent = await workFolder()
     expect(await checkDestination(join(parent, "new"))).toBe(join(parent, "new"))
+    expect(await readdir(parent)).toEqual([])
+  })
+
+  it("is taken as the system writes a path: with a separator at its end, with a step back, with either slash where both count, and from the folder the program was started in (spec 29)", async () => {
+    const parent = await workFolder()
+    const whole = join(parent, "new workspace")
+    expect(await checkDestination(`${whole}${sep}`)).toBe(whole)
+    expect(await checkDestination(`${parent}${sep}not there${sep}..${sep}new workspace`)).toBe(whole)
+    // On Windows a forward slash separates as well; elsewhere this is the path as it was.
+    expect(await checkDestination(sep === "\\" ? whole.replaceAll("\\", "/") : whole)).toBe(whole)
+    // Where the folder is on another drive than the program, the path stays a whole one.
+    expect(await checkDestination(relative(process.cwd(), whole))).toBe(whole)
     expect(await readdir(parent)).toEqual([])
   })
 

@@ -119,6 +119,33 @@ describe("readAnswer", () => {
   })
 })
 
+describe("readAnswer: what the GitHub CLI says goes into messages, and a token never does (spec 28.4)", () => {
+  // Put together here, so that no file of the repository holds anything of the form.
+  const classic = ["ghp", "A1b2C3d4".repeat(5)].join("_")
+  const fine = ["github", "pat", "11ABCDEFG0".repeat(3)].join("_")
+
+  it("takes out of a message whatever has the form of a token", () => {
+    for (const token of [classic, fine, classic.replace("ghp", "gho"), classic.replace("ghp", "ghs")]) {
+      const said = output("", 1, `gh: HTTP 400: bad request with ${token} in it\n`)
+      const failure = failureOf(() => read(said))
+      expect(failure.code).toBe("API_ERROR")
+      expect(failure.message).not.toContain(token)
+      expect(failure.message).toContain("bad request with [removed] in it")
+    }
+    const refused = output("", 1, `gh: Resource not accessible by ${classic} (HTTP 403)\n`)
+    expect(failureOf(() => read(refused)).message).toBe(
+      "GitHub refused the request (Viewer): gh: Resource not accessible by [removed] (HTTP 403)",
+    )
+  })
+
+  it("leaves everything else of a message as it is", () => {
+    const said = output("", 1, "gh: HTTP 400: ghost_writer and gho_short and github_pattern stay\n")
+    expect(failureOf(() => read(said)).message).toContain(
+      "gh: HTTP 400: ghost_writer and gho_short and github_pattern stay",
+    )
+  })
+})
+
 describe("runQuery", () => {
   const good = output(body({ data: { viewer: { login: "someone" } } }))
   const transient = output("", 1, "gh: (HTTP 503)\n")

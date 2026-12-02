@@ -34,13 +34,15 @@ is more than one command is a small Node.js program in `scripts/`, so that no sh
 | `pnpm test:e2e` | Build, then run the end-to-end tests against the built app (Playwright). |
 | `pnpm check:deps` | The architecture test of the package boundaries and of the offline rule. Part of `pnpm test`. |
 | `pnpm check:docs` | Fail on a non-ASCII character in `README.md` or `docs/`. |
-| `pnpm package` | Build, write the third-party notices, then create the distributable artifacts for the current OS in `apps/desktop/release`. |
+| `pnpm package` | Build, write the third-party notices, create the distributable artifacts for the current OS in `apps/desktop/release`, then make the file of the migrator as `pnpm package:migrator` does. |
 | `pnpm smoke:packaged` | Run the packaged build for this machine through the [packaged smoke test](testing.md#packaged-smoke-test). |
+| `pnpm migrator:build` | Build the GitHub migrator into one file, `apps/migrator/dist/cli.js`. |
+| `pnpm package:migrator` | Build the migrator and write the file a release holds, `apps/migrator/release/napkid-migrate-<version>.js`: the built file with its license and the notices of what is built into it. |
+| `pnpm smoke:migrator` | Start that file away from the repository, through the [smoke test of the migrator](testing.md#smoke-test-of-the-migrator). |
 | `pnpm notices` | Write `apps/desktop/build/THIRD-PARTY-NOTICES.txt` from the installed production dependencies ([dependencies.md](dependencies.md#third-party-notices)). Part of `pnpm package`. |
 | `pnpm icons` | Render the icon pictures from `apps/desktop/build/icon.svg`. Run it after the drawing changed, and commit the pictures. |
 | `pnpm perf` | Build, then run the [performance smoke test](testing.md#performance-smoke-test). It reports and gates nothing. |
 | `pnpm deps:audit` / `pnpm deps:licenses` | Vulnerability audit / license list of production dependencies. |
-| `pnpm --filter @napkid/migrator build` | Build the GitHub migrator into one file, `apps/migrator/dist/cli.js`. |
 
 More on the tests in [testing.md](testing.md), on packaging in
 [ADR 0002](adr/0002-packaging-and-bundling.md).
@@ -49,13 +51,14 @@ The migrator is run from its built file, because Node.js cannot run the source o
 is. It needs the GitHub CLI, installed and signed in:
 
 ```text
-pnpm --filter @napkid/migrator build
+pnpm migrator:build
 node apps/migrator/dist/cli.js github --project https://github.com/orgs/NAME/projects/NUMBER --output ../my-workspace --dry-run
 ```
 
 `--dry-run` reads and maps everything and writes nothing. Without it the folder is created; it must
 not exist. `node apps/migrator/dist/cli.js --help` lists the arguments. A run against a real project
-is the owner's to start (CLAUDE.md).
+is the owner's to start (CLAUDE.md). More in the [README of the migrator](../apps/migrator/README.md);
+what a user reads is [user/migrating-from-github.md](user/migrating-from-github.md).
 
 On macOS, `pnpm dev` and the end-to-end tests show "Electron" as the name of the application menu,
 and the icon of Electron in the Dock. macOS takes both from the bundle that is running, which in

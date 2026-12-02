@@ -349,6 +349,34 @@ What it covers ([spec 18.2](spec.md#182-levels)):
   ([findings](notes/2026-11-24-phase-7-findings.md#the-first-download-a-build-that-was-never-signed)).
   Only the build for the processor of the runner is started at all.
 
+## Smoke test of the migrator
+
+The migrator is released as one file that Node.js runs ([migrator spec 30.3](github-migrator-spec.md#303-what-is-distributed)).
+`scripts/smoke-migrator.ts` takes the file that `pnpm package:migrator` made, copies it into a
+new folder outside the repository, with a space and a letter beyond ASCII in its path, and starts
+it there with Node.js. What it reads off the file and off each run is judged by
+`scripts/migrator-bundle.ts`, which has its own tests.
+
+What it covers:
+
+- The file begins with the line that lets a system start it, and asks its runtime for nothing but
+  parts of Node.js: no package, no file beside it, nothing of the repository.
+- It carries the license of napkid and an entry for each package that is built into it.
+- Asked for its version, it names the version of the app; asked for its help, it shows it.
+- It ends with code 2 for no arguments and for an address that is no project, and with code 1,
+  before anything is started, for an output folder that exists, which stays empty.
+- It starts a real program in the place of `gh`, without a shell: Node.js itself, whose answer is
+  not that of the GitHub CLI, and a path with nothing at it. Each ends the run with its message,
+  and no folder is left.
+- Under a Node.js that is too old it says what it needs and does nothing else. The older one is
+  played by the one that runs the test, told another number before the program is loaded.
+
+It asks GitHub nothing. It does not run a whole migration: that needs a program that answers as
+`gh` does, and on Windows only an `.exe` can be started without a shell. The whole run is covered
+on every system by the tests of the migrator, which drive the same code from the command line down
+to real folders, and one of which starts a real process. CI runs the smoke test on the three
+systems, in the `package` job ([ci.md](ci.md#package)).
+
 ## Coverage
 
 `pnpm test:coverage` measures all source files of the packages and the app and fails when

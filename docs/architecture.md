@@ -227,13 +227,15 @@ What makes a workspace of it:
 | `reporting/report.ts` | The report of a migration, as JSON with everything and as Markdown for a person. |
 | `migration/migrate.ts` | The run: preflight, extraction, mapping, the history, the dry run or the writing, the report. Everything of the outside world is given to it. |
 | `main.ts`, `cli.ts` | The arguments and the exit code; and the entry, which is the one place that touches the process. |
+| `node-version.ts`, `pause.ts`, `console.ts` | What the entry needs of the process: the look at the Node.js it runs under, which is loaded before anything else; a pause that ends with the run; and output that may go unread without ending a migration. |
 
 The migrator writes no file of a workspace itself. It describes the workspace to
 `populateWorkspace` of the core ([ADR 0029](adr/0029-a-workspace-written-in-one-go.md)) and writes
 only its two report files, into `.napkid/import/`. What it downloads waits in a temporary folder
-outside the workspace, and the core reads each file from there when it writes it. `pnpm --filter @napkid/migrator build` makes the
+outside the workspace, and the core reads each file from there when it writes it. `pnpm migrator:build` makes the
 program one file, `apps/migrator/dist/cli.js`, because Node.js cannot run the source of the core as
-it is.
+it is. `pnpm package:migrator` makes of it the file that a release holds, with its notices at its
+end ([ADR 0033](adr/0033-migrator-hardening-and-distribution-open-points.md)).
 
 `spike/` holds the script of M1 that reads a real project and reports its shapes
 ([progress](progress.md#m1---extraction-and-the-spike)).

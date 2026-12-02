@@ -207,7 +207,7 @@ showing imported GitHub activity inside the app.
 | Responsibility | Technology |
 |---|---|
 | Language | Strict TypeScript, the repository's base configuration |
-| Runtime | Node.js, the line the repository pins (24) |
+| Runtime | Node.js, the line the repository pins (24). Under an older one the program says what it needs and ends ([30.3](#303-what-is-distributed)) |
 | Package management | The existing pnpm workspace |
 | Arguments | `parseArgs` of `node:util` |
 | Starting `gh` | `node:child_process`, without a shell |
@@ -531,6 +531,9 @@ authorization or validation failure is not retried.
 After a rate limit the pause is at least a minute and doubles. What an answer says about when to
 come back is in headers that `gh` does not pass on, so it is not read
 ([ADR 0028](adr/0028-github-adapter-and-extraction-open-points.md)).
+
+A pause of ten seconds or more is said, with its length. A pause ends as soon as the run is
+ended, and a run that was ended asks GitHub nothing more ([22.4](#224-cancellation)).
 
 ### 8.6 Partial answers
 
@@ -1300,9 +1303,13 @@ the migrator did not create is ever deleted.
 
 ### 22.4 Cancellation
 
-Ctrl+C and the termination signals are handled where the system supports them: running
-subprocesses are ended, and what was written is removed as in 22.3. A process that is killed
-outright can leave a directory without `config.yaml`. Continuing such a run is not supported.
+Ctrl+C and the termination signals are handled where the system supports them, and so is a
+terminal that is closed: running subprocesses are ended, a pause is cut short, and what was
+written is removed as in 22.3. A process that is killed outright can leave a directory without
+`config.yaml`. Continuing such a run is not supported.
+
+Output that nobody reads any more, because the program it was piped into has ended, does not end
+a migration: the lines are lost and the work goes on.
 
 ### 22.5 Paths
 
@@ -1408,6 +1415,7 @@ Extracting issues and comments...
 
 Reading the history...
   412 changes of status
+  113 of 120 completed issues have their time of completion from GitHub
 
 Processing attachments...
   83 downloaded
@@ -1553,6 +1561,10 @@ narrow, validated, and no part of the app.
 
 Never stored, never in a workspace, a log, or a report, never sent to another service.
 
+The GitHub CLI prints no token, and what it says of a failure goes into messages. Anything in it
+that has the form of a token of GitHub is taken out first, so that this holds whatever the CLI
+does.
+
 ### 28.5 No writes to GitHub
 
 The migrator only reads ([7.7](#77-read-only-by-construction)). Automated tests show that only the
@@ -1591,7 +1603,7 @@ The core is consumed as TypeScript source and cannot be run by Node.js as it is,
 built first and then run:
 
 ```bash
-pnpm --filter @napkid/migrator build
+pnpm migrator:build
 node apps/migrator/dist/cli.js github \
   --project https://github.com/orgs/ORG/projects/12 \
   --output ./my-workspace
@@ -1612,15 +1624,35 @@ the manifest:
 
 It depends on no path of the repository.
 
+As built ([ADR 0033](adr/0033-migrator-hardening-and-distribution-open-points.md)):
+
+- The file a release holds is `napkid-migrate-<version>.js`, made by `pnpm package:migrator` from
+  the built file. The version is that of the app, which the manifest of the migrator and its
+  `--version` carry too.
+- Its first line lets a system start it as a program, and it asks its runtime for nothing but
+  parts of Node.js.
+- It carries, at its end and as comment lines, the license of napkid and the notices of the
+  packages that are built into it: it is handed out by itself, and a release artifact carries the
+  notices of what it holds (spec.md 16.3).
+- Before anything else of it is loaded, it looks at the Node.js it runs under. Under a line older
+  than 24 it says what it needs and what is there, and ends with code 1.
+- A smoke test starts the file away from the repository on every system
+  ([31.9](#319-the-built-file)).
+
 ### 30.4 Standalone executables
 
 Optional, and not worth a packaging system of their own. `gh` stays a prerequisite either way.
 
 ### 30.5 Releases
 
-Each release of the migrator says which workspace schema it writes. How it is released is decided
-in M5 ([Appendix B](#appendix-b-open-questions-for-the-owner)). No second repository is made for
-it.
+Each release of the migrator says which workspace schema it writes. No second repository is made
+for it.
+
+Decided by the owner on 2026-12-02: the migrator is released with the app. Its file is one more
+file of the napkid release, under the version and the tag of the app, so that one release holds
+both and "which schema does it write" has one answer for each release. The release workflow still
+has one job that may write. The file is the same for every system: each system builds it and tries
+its own copy, and the release holds the copy that was built on Linux.
 
 napkid 1.0.0 is released after the baseline of the migrator, that is after M2 and M5; M3 and M4 do
 not hold it (the owner's decision of 2026-11-30,
@@ -1682,6 +1714,18 @@ practical, the packaged app is started on a migrated workspace.
 Optional and started by hand. CI needs no GitHub credentials. A project made for the purpose, or
 one that is representative and can be read, serves for checking by hand. Nothing ever modifies the
 source project.
+
+### 31.9 The built file
+
+The file of a release is copied to a folder that holds nothing of the repository and started
+there with Node.js, on every system: its version and its help; arguments and an address it cannot
+use; an output folder that exists; a real program started in the place of `gh`, without a shell;
+a Node.js that is too old. The file is read as well: its first line, what it asks its runtime for,
+and its notices. Nothing is asked of GitHub.
+
+A whole migration is not part of it. That needs a program that answers as `gh` does, and on
+Windows only an `.exe` can be started without a shell. The tests of 31.2 to 31.7 drive the whole
+run on every system.
 
 ---
 
@@ -1758,6 +1802,8 @@ cross-platform tests; the bundle; documentation; release artifacts.
 Acceptance: the migrator works on Windows, macOS, and Linux; its workspaces pass the validation;
 failed required extraction is never passed over; a failed migration overwrites nothing; credentials
 are not exposed; the app stays offline by itself; installation and use are documented.
+
+Built in M5 ([ADR 0033](adr/0033-migrator-hardening-and-distribution-open-points.md)).
 
 ---
 
@@ -1936,9 +1982,11 @@ documents (ASCII, mermaid diagrams, the name written `napkid`); that is not list
 | 24.5 | Four exit codes | The same, with what counts as "invalid arguments" | A script has to tell a wrong call from a failed run |
 | 26.3 | Contents of the report | Adds: the changes made for napkid (texts, names, titles, labels) | Every adjustment of 12.1, 14.2, 16.3, and 16.4 has to be visible |
 | 29, 31 | - | No test skips itself on a system; coverage floors of the core; fixtures without private content; one test with a real process | Rules of the repository |
-| 30.2, 30.3 | `pnpm --filter ... dev`; "a compiled CLI" | Build, then run; one bundled file | The source cannot be run unbundled |
+| 22.4, 28.4 | - | Adds: a closed terminal ends the run like Ctrl+C; output that nobody reads does not end it; what has the form of a token is taken out of what the CLI says | Built in M5 ([ADR 0033](adr/0033-migrator-hardening-and-distribution-open-points.md)) |
+| 30.2, 30.3 | `pnpm --filter ... dev`; "a compiled CLI" | Build, then run; one bundled file, with its notices, under the version of the app, and with a look at the Node.js it runs under | The source cannot be run unbundled; the file is handed out by itself |
 | 34 | A README | A README and a page of the user documentation; adds the color table and how HTML and remote images look | The repository has user documentation; 12.1 and 16.2 |
-| 30.5 | "Use independent release artifacts" | Decided in M5 | The release workflow expects an exact set of files and has one job that may write |
+| 30.5 | "Use independent release artifacts" | One more file of the napkid release, under its version and tag | The owner's decision of 2026-12-02. The release workflow expects an exact set of files and has one job that may write |
+| 31.9 | - | New: a smoke test of the built file | The one file is the program a user gets |
 | 32 | Phases 0 to 5 | M0 to M5; the review of Phase 0 is part of M0 | spec.md has phases 0 to 7 of its own |
 | 33 | Scenarios A to M | MIG-A to MIG-M | spec.md 18.5 uses the bare letters in test titles |
 
@@ -1956,6 +2004,8 @@ Not changed in substance: sections 1, 2.1 to 2.5, 4.1, 4.2, 6.1 to 6.4, 6.7, 7.2
    workflow still has one job that may write, and "which schema does it write" has one answer per
    release. The alternative is a tag and a workflow of its own, which lets the migrator be released
    without the app.
+
+   Answered by the owner on 2026-12-02: with the app, as recommended.
 2. Historical activity (M4). Whether to build it at all is decided with the results of the spike of
    M1. [18.5](#185-revisions-are-not-events) is the recommended shape.
 

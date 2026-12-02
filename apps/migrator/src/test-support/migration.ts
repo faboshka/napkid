@@ -131,6 +131,8 @@ export interface RunSetup {
   readonly wrapRunner?: (runner: GhRunner) => GhRunner
   /** What answers a request for an upload. Without it, a request for one fails the test. */
   readonly fetch?: typeof fetch
+  /** What a pause is. Without it, a pause is over at once. */
+  readonly sleep?: (milliseconds: number) => Promise<void>
 }
 
 /** Runs the command line against a project and a folder that does not exist yet. */
@@ -167,7 +169,7 @@ export async function runMigration(project: FakeProject, setup: RunSetup = {}) {
     temporaryDirectory: () => mkdtemp(join(waiting, "fetched-")),
     signal: setup.signal ?? new AbortController().signal,
     now: () => NOW,
-    sleep: async () => {},
+    sleep: setup.sleep ?? (async () => {}),
     out: (line) => out.push(line),
     err: (line) => err.push(line),
   }

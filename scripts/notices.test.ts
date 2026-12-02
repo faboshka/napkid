@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest"
-import { type Inventory, licenseFileAmong, licenseProblems, noticesOf, renderNotices } from "./notices.ts"
+import {
+  BUNDLE_NOTICES_HEADING,
+  type Inventory,
+  licenseFileAmong,
+  licenseProblems,
+  noticesOf,
+  renderBundleNotices,
+  renderNotices,
+} from "./notices.ts"
 
 const INVENTORY: Inventory = {
   MIT: [
@@ -90,5 +98,42 @@ describe("third-party notices (spec 16.3, 17)", () => {
     expect(text.endsWith("\n")).toBe(true)
     expect(text.endsWith("\n\n\n")).toBe(false)
     expect(renderNotices(noticesOf(INVENTORY, textOf))).toBe(text)
+  })
+})
+
+describe("the notices at the end of the migrator's one file (migrator spec 30.3)", () => {
+  const own = "MIT License\r\n\r\nCopyright (c) the authors of napkid\r\n"
+  const text = renderBundleNotices(own, noticesOf(INVENTORY, textOf))
+
+  it("are comment lines and nothing else, whatever a license text holds", () => {
+    const closing = renderBundleNotices("Ends a comment: */ and begins one: /*\n", [])
+    for (const line of [...text.split("\n"), ...closing.split("\n")].filter((one) => one !== "")) {
+      expect(line === "//" || line.startsWith("// ")).toBe(true)
+    }
+    expect(text.endsWith("\n")).toBe(true)
+    expect(text).not.toContain("\r")
+  })
+
+  it("begin with their heading, hold the license of napkid, and then every package with its own", () => {
+    const lines = text.split("\n")
+    expect(lines.slice(0, 7)).toEqual([
+      `// ${BUNDLE_NOTICES_HEADING}`,
+      "//",
+      "// napkid-migrate is a part of napkid and is distributed under this license:",
+      "//",
+      "// MIT License",
+      "//",
+      "// Copyright (c) the authors of napkid",
+    ])
+    const entries = lines.filter((line) => /^\/\/ (alpha|middle|zeta) [0-9]/.test(line))
+    expect(entries).toEqual(["// alpha 1.10.0", "// alpha 1.2.0", "// middle 0.1.0", "// zeta 2.0.0"])
+    expect(text).toContain(
+      "// alpha 1.2.0\n// License: MIT\n// Homepage: https://example.invalid/alpha\n//\n// MIT License\n",
+    )
+    expect(text).toContain("// middle 0.1.0\n// License: ISC\n//\n// The package ships no license text.")
+  })
+
+  it("are the same bytes wherever they are made", () => {
+    expect(renderBundleNotices(own.replaceAll("\r\n", "\n"), noticesOf(INVENTORY, textOf))).toBe(text)
   })
 })

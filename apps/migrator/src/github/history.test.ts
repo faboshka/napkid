@@ -508,6 +508,17 @@ describe("readHistory: what cannot be read is named, and never ends a migration 
     })
     await expect(cancelled.run()).rejects.toMatchObject({ code: "GH_CANCELLED" })
 
+    // A run that is ended while a request waits to be sent again shows in the pause.
+    const waiting = await reading(project, {
+      respond: (request) => (request.name === "ProjectHistory" ? output("", 1, "gh: Bad Gateway (HTTP 502)\n") : null),
+    })
+    const ended = async () => {
+      throw new MigratorError("CANCELLED", "Cancelled.")
+    }
+    await expect(readHistory({ ...waiting.context, sleep: ended }, waiting.extracted)).rejects.toMatchObject({
+      code: "CANCELLED",
+    })
+
     const broken = await reading(project, {}, (runner) => async (args, options) => {
       if (args.join(" ").includes("query ProjectHistory")) {
         throw new TypeError("not a failure of GitHub")

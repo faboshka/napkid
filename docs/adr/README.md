@@ -39,3 +39,4 @@ for its status; a later record supersedes it. Start a new one from
 | [0030](0030-baseline-migrator-open-points.md) | The baseline migrator: what its specification left open | Proposed |
 | [0031](0031-attachments-open-points.md) | Attachments of the migrator: what its specification left open | Proposed |
 | [0032](0032-historical-activity-open-points.md) | Historical activity of the migrator: what its specification left open | Proposed |
+| [0033](0033-migrator-hardening-and-distribution-open-points.md) | Hardening and distribution of the migrator: what its specification left open | Proposed |

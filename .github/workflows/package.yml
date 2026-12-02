@@ -1,8 +1,8 @@
 name: package
 
 # Everything of a release but the release: builds the distributable artifacts on each operating system,
-# runs the packaged smoke test against each build, and puts the files together as a release would hold
-# them, with their checksums. Called by `ci` for every pull request and every push to main, so that a
+# runs the packaged smoke test against each build, builds the GitHub migrator and tries its one file on
+# each system, and puts the files together as a release would hold them, with their checksums. Called by `ci` for every pull request and every push to main, so that a
 # release does not fail on the day it is needed, by `release` for a version tag, and started by hand.
 # Nothing is published from here.
 on:
@@ -99,6 +99,17 @@ jobs:
         if: runner.os != 'Linux'
         run: pnpm smoke:packaged
 
+      # The file of the migrator that `pnpm package` made, copied away from the repository and started
+      # there (migrator spec 30.3). It needs no display and asks GitHub nothing.
+      - name: Smoke test of the migrator
+        run: pnpm smoke:migrator
+
+      # The migrator is one file for every system. Each system builds and tries its own; a release
+      # holds the one that was built here.
+      - name: Put the migrator with the files of a release
+        if: runner.os == 'Linux'
+        run: cp apps/migrator/release/*.js apps/desktop/release/
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: napkid-${{ runner.os }}
@@ -108,6 +119,7 @@ jobs:
             apps/desktop/release/*.exe
             apps/desktop/release/*.deb
             apps/desktop/release/*.AppImage
+            apps/desktop/release/*.js
             apps/desktop/build/THIRD-PARTY-NOTICES.txt
           if-no-files-found: error
           # A job that is started again builds again.
@@ -139,7 +151,7 @@ jobs:
           cp "$(find "${RUNNER_TEMP}/downloaded" -type f -name THIRD-PARTY-NOTICES.txt | sort | head -n 1)" "${RUNNER_TEMP}/assets/"
 
       # A build that went missing on the way must not become a release that lacks a system (spec 16.2).
-      - name: Every artifact of spec 16.2 is there, under the version of the app
+      - name: Every artifact of spec 16.2 and the migrator are there, under the version of the app
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
@@ -158,9 +170,11 @@ jobs:
           expect 3 "napkid-${VERSION}-*.zip"
           expect 1 "napkid-${VERSION}-*.deb"
           expect 1 "napkid-${VERSION}-*.AppImage"
+          # The GitHub migrator, a program of its own in one file (migrator spec 30.5).
+          expect 1 "napkid-migrate-${VERSION}.js"
           expect 1 "THIRD-PARTY-NOTICES.txt"
           # And nothing else: a file nobody expects is not published either.
-          expect 9 "*"
+          expect 10 "*"
           exit "${failed}"
 
       - name: Write the checksums
