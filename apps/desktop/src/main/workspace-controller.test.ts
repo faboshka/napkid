@@ -6,6 +6,7 @@ import {
   type FaultPlan,
   type MemoryFileSystem,
 } from "@napkid/core/testing"
+import { createHash } from "node:crypto"
 import { hostname } from "node:os"
 import { describe, expect, it, vi } from "vitest"
 import type { RecentEntry } from "./preferences-store"
@@ -297,6 +298,83 @@ describe("workspace controller", () => {
     const locked = await h.controller.open({ token: heldChoice?.token ?? "" })
     expect(locked).toMatchObject({ ok: false, error: { code: "WORKSPACE_LOCKED", details: { sameHost: false } } })
     expect(h.controller.state().workspace?.config.workspace.name).toBe("alpha")
+  })
+
+  it("INV-14 takes one request for a workspace at a time: a second one waits, and is not refused by the lock that the first one holds", async () => {
+    const h = harness()
+    const where = path("boards", "interrupted")
+    const choice = await h.choose(where)
+    data(await h.controller.create({ token: choice?.token ?? "", name: "interrupted" }))
+    data(await h.controller.close())
+    // A change that was recorded and cannot be finished: its file is not what the change began with.
+    const files = h.folder(where)
+    const hashOf = (text: string) => `sha256:${createHash("sha256").update(text).digest("hex")}`
+    const intended = "---\nid: 1\ntitle: Changed\nstatus: backlog\n---\n"
+    await files.createExclusive("000001.md", encoder.encode("---\nid: 1\ntitle: As it is\nstatus: backlog\n---\n"))
+    await files.makeDir(".napkid/recovery/transactions/interrupted-1")
+    await files.createExclusive(".napkid/recovery/transactions/interrupted-1/0001", encoder.encode(intended))
+    const record = {
+      format: 1,
+      id: "interrupted-1",
+      created_at: "2026-11-20T10:00:00Z",
+      operation: "Change issue 1",
+      steps: [
+        {
+          op: "put",
+          staged: ".napkid/recovery/transactions/interrupted-1/0001",
+          target: "000001.md",
+          before: hashOf("What the file held when the change began."),
+          after: hashOf(intended),
+        },
+      ],
+    }
+    await files.createExclusive(
+      ".napkid/recovery/transactions/interrupted-1.json",
+      encoder.encode(`${JSON.stringify(record)}\n`),
+    )
+    const recentKey = h.controller.state().recent[0]?.key ?? ""
+
+    // What a window sends that is told to try again and, before the answer is there, to set the change aside.
+    const [again, aside] = await Promise.all([
+      h.controller.open({ recentKey }),
+      h.controller.open({ recentKey, setAside: "interrupted-1" }),
+    ])
+    expect(again).toMatchObject({ ok: false, error: { code: "WORKSPACE_RECOVERY_REQUIRED" } })
+    expect(data(aside).workspace?.config.workspace.name).toBe("interrupted")
+    // The file is as it was: the change was set aside, not applied.
+    expect(data(h.controller.listActive()).map((issue) => issue.title)).toEqual(["As it is"])
+
+    // Closing is a request like the others: one that follows an opening at once closes what that opened.
+    data(await h.controller.close())
+    const [opened, closed] = await Promise.all([h.controller.open({ recentKey }), h.controller.close()])
+    expect(data(opened).workspace).not.toBeNull()
+    expect(data(closed).workspace).toBeNull()
+    expect(h.controller.state().workspace).toBeNull()
+    expect(await files.stat(".napkid/lock")).toBeNull()
+
+    // And so is creating: the workspace it makes is closed by the request behind it.
+    const fresh = await h.choose(path("boards", "fresh"))
+    const [made, shut] = await Promise.all([
+      h.controller.create({ token: fresh?.token ?? "", name: "fresh" }),
+      h.controller.close(),
+    ])
+    expect(data(made).workspace?.config.workspace.name).toBe("fresh")
+    expect(data(shut).workspace).toBeNull()
+    expect(h.controller.state().workspace).toBeNull()
+    expect(await h.folder(path("boards", "fresh")).stat(".napkid/lock")).toBeNull()
+
+    // The same workspace asked for twice, as by a click that came double: the second finds it open.
+    const [once, twice] = await Promise.all([h.controller.open({ recentKey }), h.controller.open({ recentKey })])
+    expect(data(twice)).toEqual(data(once))
+    data(await h.controller.close())
+
+    // A request that fails does not hold up the one behind it.
+    const [missing, after] = await Promise.all([
+      h.controller.open({ token: "made-up" }),
+      h.controller.open({ recentKey }),
+    ])
+    expect(missing).toMatchObject({ ok: false, error: { code: "WORKSPACE_NOT_FOUND" } })
+    expect(data(after).workspace?.config.workspace.name).toBe("interrupted")
   })
 
   it("reports a folder that is gone", async () => {

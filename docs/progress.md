@@ -1622,6 +1622,22 @@ To confirm after the push, all of it new or changed:
 - `test` on Windows: the tests of output paths, which there take a folder on another drive than
   the repository, and the tests of the pause and of the output.
 
+What the first run showed, as far as the owner passed it on (2026-12-03): the job `e2e` on Windows
+failed. 58 tests passed, the one that skips itself there was skipped, and one failed:
+`recovery.spec.ts`, "INV-5: a workspace with a change that cannot be finished stays closed, says
+what the change is, and opens once it is set aside". That is a test of the app, and this phase
+changes neither the app, nor the core, nor that test, nor how the job builds and runs. It had
+passed on Windows for every pull request before. On macOS it was then run 15 times over and
+passed each time. What the other jobs showed was not said.
+
+The step that failed was the last one before the board: after "Keep the files, set the change
+aside" the workspace did not open. The cause that fits is a fault of the app, which is fixed on
+this branch ([Outside the phases](#outside-the-phases)): the window had asked to try again just
+before, the main process ran both openings at once, and the second was refused by the lock of
+the first. The job is to be looked at again after the push. If the same test fails at the same
+place, the [note](notes/2026-12-03-two-openings-at-once.md#if-the-job-fails-again-at-the-same-place)
+says what to read.
+
 ### For the owner: trying it
 
 ```text
@@ -1665,6 +1681,7 @@ nobody else.
 | The end-to-end fixtures removed the workspace under the running app ([note](notes/2026-11-21-workspace-removed-under-the-running-app.md)) | Fixed on 2026-11-21, in the fixtures and two tests; the app is unchanged. Found through the `e2e` job on Windows on the pull request of Phase 6: the steps of one test passed, and the cleanup after it ran until the test was out of time. The cause was replayed on macOS; Merged with Phase 6, and `e2e` on Windows was green after it. |
 | A card dragged from column to column without being let go blanked the window ([note](notes/2026-12-01-a-dragged-card-blanked-the-window.md)) | Fixed on 2026-12-01, on the branch of M2, after its commits. Found by the owner in the packaged build, on the first workspace the migrator wrote; it happens on a board of six cards as well and has been there since Phase 2. A card now enters one column per drawn frame. A new end-to-end test fails without the change and passes with it. Verified on macOS, and tried by the owner in the rebuilt packaged build on a board of 100 issues, where dragging felt right. Merged with M2; the owner reported CI green. Two things are left to the owner: a page that fails while it draws still shows a blank window, and a drag on a very large board has hitches. |
 | The migrator says how many completed issues have their time of completion from GitHub ([M4](#against-github-on-2026-12-01-a-dry-run-of-the-roadmap)) | Built on 2026-12-01, after the owner's dry run of M4 showed that the number was nowhere on the screen. One line under "Reading the history...", left out when no issue is completed. Verified on macOS with everything a phase is verified with, and with five deliberate defects, all caught. M4 was merged before it. On the owner's word of 2026-12-02 it gets no pull request of its own and goes with that of M5. |
+| Two requests for a workspace at once met each other's lock ([note](notes/2026-12-03-two-openings-at-once.md)) | Fixed on 2026-12-03, on the branch of M5, after its commit. Found through the job `e2e` on Windows, which failed once on that pull request in a test of the recovery screen. A window that asked to open a workspace twice in quick succession, as by Try again and then "set the change aside", had the second request refused with "open in another napkid window" by its own first one; no file was at risk. The main process now takes creating, opening, and closing one at a time. A unit test and a new end-to-end test fail without the change, the second with the message of the failed job, and pass with it. Verified on macOS. That this is what failed on the runner is the reading that fits and is not shown by the run; CI has not run since. One thing is left to the owner: the recovery screen does not show that a try is under way. |
 
 What was run for the Try again, on macOS, on 2026-11-21: `pnpm check` (2474 tests, the 3 Windows-only
 ones skipped), `pnpm test:coverage` (floors passed, 92.6% of lines), `pnpm test:e2e` (48 tests, one
@@ -1790,6 +1807,11 @@ For the owner, from the building of M1:
 [ADR 0028](adr/0028-github-adapter-and-extraction-open-points.md) lists twenty points that were
 built as the migrator's specification left them open, and as its last point two proposals for M3
 and M4. It is marked Proposed until the owner has read it.
+
+For the owner, from the two openings at once
+([note](notes/2026-12-03-two-openings-at-once.md#still-open-for-the-owner)): should the recovery
+screen show that a try is under way? Today Try again that changes nothing looks like a button
+that does nothing.
 
 For the owner, from the dragged card that blanked the window
 ([note](notes/2026-12-01-a-dragged-card-blanked-the-window.md#still-open-for-the-owner)): should a
