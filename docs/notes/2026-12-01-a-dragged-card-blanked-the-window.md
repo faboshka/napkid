@@ -69,6 +69,10 @@ drawn again. Nothing was changed about that. The targets of
 [spec section 15](../spec.md#15-performance) do not speak of dragging, and a board of this size
 with one column of 400 is unusual; it came from a project in which most items had no status.
 
+Measured again and reduced on 2026-12-03, in a change of its own:
+[smoother dragging on a large board](2026-12-03-smoother-dragging-on-a-large-board.md). The
+hitches come when the card enters a column, and not when it comes over another card.
+
 ## Still open, for the owner
 
 - **A page that fails while it draws shows nothing.** Any defect of this kind ends in a blank
@@ -79,7 +83,10 @@ with one column of 400 is unusual; it came from a project in which most items ha
   ([note](2026-12-03-a-failing-page-and-a-try-under-way.md)).
 - **The hitches on a large board.** They can be reduced by drawing again only the columns and
   cards that a drag concerns. Whether that is worth doing before 1.0.0 is the owner's call. The
-  owner asked on 2026-12-03 how it would be done; the answer is below, and nothing of it is built.
+  owner asked on 2026-12-03 how it would be done; the answer is below. Its first two steps were
+  taken the same day, as a change of its own
+  ([note](2026-12-03-smoother-dragging-on-a-large-board.md)): the first is built, and the second
+  gained nothing and is left out.
 
 ## How the drag could be made smoother (2026-12-03)
 
@@ -115,3 +122,12 @@ with one column of 400 came from a project in which most items had no status, an
 
 The owner said on 2026-12-03 that this is to be a pull request of its own, and left open whether
 it comes before or after 1.0.0.
+
+That change was made the same day:
+[smoother dragging on a large board](2026-12-03-smoother-dragging-on-a-large-board.md). It
+measured first, and the measurement does not agree with what is read off the code above in three
+points. The hitches come when the card enters a column, and not when it comes over another card.
+That the board draws every column again is not what costs; the list of IDs that a column made
+anew for the library in every drawing is. And layout and paint are 3% of a slow frame, so step 2
+gained nothing. Step 1 is built, and with it the library's slide of the cards that make room is
+switched off, which can be seen and which the owner said to keep. Step 3 is not built.

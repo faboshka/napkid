@@ -12,16 +12,33 @@ import {
   useSensors,
 } from "@dnd-kit/core"
 import { arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable"
-import type { IssueSummary } from "@napkid/contracts"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useUi, useWorkspace } from "@/app/stores"
 import { CardPreview } from "./Card"
 import { Column, columnId } from "./Column"
-import { type BoardView, boardColumns, isArranged, MANUAL_ORDER, neighborsAt } from "./model"
+import {
+  type BoardColumn,
+  type BoardView,
+  boardColumns,
+  isArranged,
+  keepUnchangedLists,
+  MANUAL_ORDER,
+  neighborsAt,
+} from "./model"
 
 type Order = Readonly<Record<string, readonly number[]>>
 
 const UNFILTERED: BoardView = { quickFind: "", priorities: [], tags: [], sort: MANUAL_ORDER }
+
+// Outside the component, so that the sensors are the same from one drawing of the board to the next:
+// the drag library hands new sensors on to every card.
+// A few pixels of travel before a press becomes a drag, so that a click stays a click.
+const POINTER = { activationConstraint: { distance: 4 } }
+// Space picks a card up. Enter is left out of the start keys: on a card it opens the issue.
+const KEYBOARD = {
+  coordinateGetter: sortableKeyboardCoordinates,
+  keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] },
+}
 
 /** The board (spec 12.2): the columns in configured order, each with its cards. */
 export function Board() {
@@ -40,15 +57,9 @@ export function Board() {
   // True from the moment the dragged card is put into another column until the board has been
   // drawn with it there.
   const enteredColumn = useRef(false)
-  const sensors = useSensors(
-    // A few pixels of travel before a press becomes a drag, so that a click stays a click.
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    // Space picks a card up. Enter is left out of the start keys: on a card it opens the issue.
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-      keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] },
-    }),
-  )
+  // What the columns were last drawn with.
+  const drawn = useRef<readonly BoardColumn[]>([])
+  const sensors = useSensors(useSensor(PointerSensor, POINTER), useSensor(KeyboardSensor, KEYBOARD))
 
   const view = useMemo<BoardView>(() => ({ quickFind, priorities, tags, sort }), [quickFind, priorities, tags, sort])
   const arranged = isArranged(view)
@@ -72,19 +83,30 @@ export function Board() {
     return () => cancelAnimationFrame(frame)
   }, [dragging])
 
+  // While a card is dragged, and until its move is on disk, the board shows the arrangement the user made.
+  const order = dragging?.order ?? pendingOrder
+  const columns = useMemo<readonly BoardColumn[]>(() => {
+    if (config === undefined) {
+      return []
+    }
+    const next =
+      order === null || arranged
+        ? boardColumns(issues, config, view)
+        : config.statuses.options.map((status) => ({
+            status,
+            issues: (order[status.id] ?? []).flatMap((id) => byId.get(id) ?? []),
+          }))
+    // A move concerns the columns the card leaves and enters. The others keep their lists, and are
+    // not drawn again (docs/notes/2026-12-03-smoother-dragging-on-a-large-board.md).
+    return keepUnchangedLists(drawn.current, next)
+  }, [issues, config, view, order, arranged, byId])
+  useEffect(() => {
+    drawn.current = columns
+  }, [columns])
+
   if (config === undefined) {
     return null
   }
-
-  // While a card is dragged, and until its move is on disk, the board shows the arrangement the user made.
-  const order = dragging?.order ?? pendingOrder
-  const columns =
-    order === null || arranged
-      ? boardColumns(issues, config, view)
-      : config.statuses.options.map((status) => ({
-          status,
-          issues: (order[status.id] ?? []).flatMap((id) => byId.get(id) ?? []),
-        }))
 
   function statusOf(id: UniqueIdentifier, current: Order): string | undefined {
     if (typeof id === "string") {
@@ -175,12 +197,12 @@ export function Board() {
           <Column
             key={column.status.id}
             status={column.status}
-            issues={column.issues as readonly IssueSummary[]}
+            issues={column.issues}
             config={config}
             collapsed={collapsed.includes(column.status.id)}
             draggable={!arranged}
-            onToggle={() => toggleCollapsed(column.status.id)}
-            onAdd={() => startNewIssue(column.status.id)}
+            onToggle={toggleCollapsed}
+            onAdd={startNewIssue}
           />
         ))}
       </div>
