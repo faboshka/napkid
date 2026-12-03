@@ -53,6 +53,10 @@ build first, then `pnpm --filter @napkid/desktop exec playwright test -g "<part 
 - The test DOM has no layout and no modal dialogs. Dragging is therefore tested end to end, and the
   test setup gives the `dialog` element its open state. The setup also names Chromium's vendor, the
   only engine the app runs on, so the editor does not take a workaround for another browser.
+- One component test drives a drag all the same: `Board.test.tsx` picks a card up with the keyboard
+  and moves it to the next column, over a layout the test makes up, and counts which columns and
+  cards are drawn again and which lists the drag library is handed. It says nothing of whether the
+  drag does the right thing; that stays with the end-to-end tests.
 - A safety check has been seen failing before it was trusted. For each of these the implementation
   was broken on purpose once and the test caught it: path confinement of the app protocol, the request
   filter, the Node.js type guard of the renderer, the promise and import lint rules, the rules for

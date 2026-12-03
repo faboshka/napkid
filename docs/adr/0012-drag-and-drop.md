@@ -25,6 +25,13 @@ its newer React package, by maturity at the time (P1).
    order arrives. A card dropped where it came from sends nothing.
 4. Dragging is switched off while quick find, a filter, or a sort is active, and the toolbar says why
    (spec 8.4).
+5. A card that makes room for the dragged one is at its new place at once: the library's slide is
+   switched off. A column hands the library the same list of IDs for as long as its cards are the
+   same, which is what makes a drag on a large board smoother; with such a list the library would
+   slide every card over 200 ms, and that cost more frames than the board had lost before
+   ([note](../notes/2026-12-03-smoother-dragging-on-a-large-board.md)). Until then a card jumped
+   aside and slid back. Added on 2026-12-03, on the owner's word of that day: it is the one change
+   of that day that can be seen.
 
 ## Alternatives considered
 
@@ -44,4 +51,6 @@ its newer React package, by maturity at the time (P1).
   pointer across columns and one with the keyboard within a column. Component tests cover what
   surrounds it.
 - Not verified here: auto-scroll of a long column during a drag, and the behavior with several hundred
-  cards. Both belong to the performance work of Phase 7.
+  cards. Both belong to the performance work of Phase 7. The behavior with several hundred cards
+  was measured on 2026-12-01 and again on 2026-12-03, with the change of point 5
+  ([note](../notes/2026-12-03-smoother-dragging-on-a-large-board.md)); auto-scroll was not.

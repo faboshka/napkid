@@ -1,3 +1,4 @@
+import type { DraggableAttributes, DraggableSyntheticListeners } from "@dnd-kit/core"
 import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import type { IssueSummary, WorkspaceConfig } from "@napkid/contracts"
@@ -74,7 +75,51 @@ export function Card({ issue, config, draggable }: CardProps & { readonly dragga
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: issue.id,
     disabled: !draggable,
+    // A card that makes room for the dragged one is at its new place at once. The drag library would
+    // slide it there, and every card that slides costs frames on a board of several hundred
+    // (docs/notes/2026-12-03-smoother-dragging-on-a-large-board.md).
+    transition: null,
   })
+  // The drag library draws every card again whenever what the dragged card is over changes. What it
+  // hands out stays the same for a card that this does not concern, so the card itself is kept. The
+  // position is handed on as text, which compares by value.
+  return (
+    <CardItem
+      issue={issue}
+      config={config}
+      draggable={draggable}
+      attributes={attributes}
+      listeners={listeners}
+      setNodeRef={setNodeRef}
+      transform={CSS.Translate.toString(transform)}
+      transition={transition}
+      isDragging={isDragging}
+    />
+  )
+}
+
+interface CardItemProps extends CardProps {
+  readonly draggable: boolean
+  readonly attributes: DraggableAttributes
+  readonly listeners: DraggableSyntheticListeners
+  readonly setNodeRef: (element: HTMLElement | null) => void
+  readonly transform: string | undefined
+  readonly transition: string | undefined
+  readonly isDragging: boolean
+}
+
+/** The card as the page holds it. Drawn again only when something it is handed changed. */
+const CardItem = memo(function CardItem({
+  issue,
+  config,
+  draggable,
+  attributes,
+  listeners,
+  setNodeRef,
+  transform,
+  transition,
+  isDragging,
+}: CardItemProps) {
   const navigation = useNavigation()
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
 
@@ -114,7 +159,7 @@ export function Card({ issue, config, draggable }: CardProps & { readonly dragga
         draggable ? "cursor-grab touch-none" : "cursor-pointer",
         isDragging && "opacity-40",
       )}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
+      style={{ transform, transition }}
       onClick={onClick}
       onKeyDown={onKeyDown}
       // The middle button would start scrolling on Windows and paste on Linux.
@@ -160,7 +205,7 @@ export function Card({ issue, config, draggable }: CardProps & { readonly dragga
       )}
     </li>
   )
-}
+})
 
 /** The copy of a card that follows the pointer while it is dragged. */
 export function CardPreview(props: CardProps) {

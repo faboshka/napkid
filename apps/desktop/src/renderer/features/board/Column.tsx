@@ -2,6 +2,7 @@ import { useDroppable } from "@dnd-kit/core"
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import type { IssueSummary, StatusOption, WorkspaceConfig } from "@napkid/contracts"
 import { ChevronDown, ChevronRight, Plus } from "lucide-react"
+import { memo, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { Card } from "./Card"
@@ -16,13 +17,29 @@ export interface ColumnProps {
   readonly config: WorkspaceConfig
   readonly collapsed: boolean
   readonly draggable: boolean
-  readonly onToggle: () => void
-  readonly onAdd: () => void
+  /** Both are called with the ID of the status, so that one function serves every column. */
+  readonly onToggle: (status: string) => void
+  readonly onAdd: (status: string) => void
 }
 
-/** One status of the board (spec 12.2): its name and color, the number of visible issues, and the cards. */
-export function Column({ status, issues, config, collapsed, draggable, onToggle, onAdd }: ColumnProps) {
+/**
+ * One status of the board (spec 12.2): its name and color, the number of visible issues, and the cards.
+ * Drawn again only when something it is handed changed, or what the dragged card is over
+ * (docs/notes/2026-12-03-smoother-dragging-on-a-large-board.md).
+ */
+export const Column = memo(function Column({
+  status,
+  issues,
+  config,
+  collapsed,
+  draggable,
+  onToggle,
+  onAdd,
+}: ColumnProps) {
   const { setNodeRef, isOver } = useDroppable({ id: columnId(status.id) })
+  // The same list for as long as the cards are the same: the drag library takes a new list for a
+  // change of the column, and tells every card of it.
+  const ids = useMemo(() => issues.map((issue) => issue.id), [issues])
   const headingId = `column-title-${status.id}`
   return (
     <section
@@ -40,7 +57,7 @@ export function Column({ status, issues, config, collapsed, draggable, onToggle,
           size="icon"
           aria-expanded={!collapsed}
           aria-label={`${collapsed ? "Expand" : "Collapse"} ${status.name}`}
-          onClick={onToggle}
+          onClick={() => onToggle(status.id)}
         >
           {collapsed ? <ChevronRight aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
         </Button>
@@ -56,13 +73,18 @@ export function Column({ status, issues, config, collapsed, draggable, onToggle,
           {issues.length}
         </span>
         {!collapsed && (
-          <Button variant="ghost" size="icon" aria-label={`Add issue to ${status.name}`} onClick={onAdd}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={`Add issue to ${status.name}`}
+            onClick={() => onAdd(status.id)}
+          >
             <Plus aria-hidden="true" />
           </Button>
         )}
       </header>
       {!collapsed && (
-        <SortableContext items={issues.map((issue) => issue.id)} strategy={verticalListSortingStrategy}>
+        <SortableContext items={ids} strategy={verticalListSortingStrategy}>
           <ul aria-labelledby={headingId} className="flex min-h-16 flex-col gap-2 overflow-y-auto p-2 pt-0">
             {issues.map((issue) => (
               <Card key={issue.id} issue={issue} config={config} draggable={draggable} />
@@ -75,4 +97,4 @@ export function Column({ status, issues, config, collapsed, draggable, onToggle,
       )}
     </section>
   )
-}
+})

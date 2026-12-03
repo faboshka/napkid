@@ -7,6 +7,7 @@ import {
   compareManual,
   isArranged,
   isOverdue,
+  keepUnchangedLists,
   knownTags,
   localToday,
   MANUAL_ORDER,
@@ -126,5 +127,66 @@ describe("board model", () => {
     expect(neighborsAt([], 0)).toEqual({ previousId: null, nextId: null })
     expect(showsOnCard(config, "priority")).toBe(true)
     expect(showsOnCard(config, "due_date")).toBe(false)
+  })
+
+  it("keeps the list of a column that holds the same issues in the same order, and takes the new one otherwise", () => {
+    const before = boardColumns(SAMPLE, config, plain)
+    const lists = (columns: readonly { issues: unknown }[]) => columns.map((column) => column.issues)
+
+    // The same issues, sorted into columns anew: every column gets the list it had.
+    const again = keepUnchangedLists(before, boardColumns(SAMPLE, config, plain))
+    expect(lists(again)).toHaveLength(config.statuses.options.length)
+    again.forEach((column, position) => {
+      expect(column.issues).toBe(before[position]?.issues)
+      expect(column.status).toBe(config.statuses.options[position])
+    })
+
+    // One issue goes from the first column that has any to the last column: those two change, the others do not.
+    const from = before.findIndex((column) => column.issues.length > 0)
+    const to = before.length - 1
+    const moved = before[from]?.issues[0]
+    expect(moved).toBeDefined()
+    expect(from).not.toBe(to)
+    const next = before.map((column, position) => ({
+      status: column.status,
+      issues:
+        position === from
+          ? column.issues.filter((entry) => entry !== moved)
+          : position === to
+            ? [...column.issues, ...(moved === undefined ? [] : [moved])]
+            : [...column.issues],
+    }))
+    const kept = keepUnchangedLists(before, next)
+    kept.forEach((column, position) => {
+      if (position === from || position === to) {
+        expect(column.issues).toBe(next[position]?.issues)
+      } else {
+        expect(column.issues).toBe(before[position]?.issues)
+      }
+    })
+    expect(kept.map((column) => column.issues.map((entry) => entry.id))).toEqual(
+      next.map((column) => column.issues.map((entry) => entry.id)),
+    )
+  })
+
+  it("takes the new list when the order changed, when an issue was read anew, and when there was no list before", () => {
+    const first = issue(1)
+    const second = issue(2)
+    const status = config.statuses.options[0]
+    if (status === undefined) {
+      throw new Error("The default configuration has no status.")
+    }
+    const before = [{ status, issues: [first, second] }]
+    const reordered = [{ status, issues: [second, first] }]
+    const reread = [{ status, issues: [first, { ...second }] }]
+    const shorter = [{ status, issues: [first] }]
+    const longer = [{ status, issues: [first, second, issue(3)] }]
+    for (const next of [reordered, reread, shorter, longer]) {
+      expect(keepUnchangedLists(before, next)[0]?.issues).toBe(next[0]?.issues)
+    }
+    expect(keepUnchangedLists([], before)[0]?.issues).toBe(before[0]?.issues)
+    // An empty column stays the empty column it was.
+    const empty = [{ status, issues: [] }]
+    expect(keepUnchangedLists(empty, [{ status, issues: [] }])[0]?.issues).toBe(empty[0]?.issues)
   })
 })

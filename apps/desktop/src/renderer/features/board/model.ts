@@ -107,6 +107,23 @@ export function boardColumns(issues: readonly IssueSummary[], config: WorkspaceC
   }))
 }
 
+/**
+ * The columns with the list of a column taken from `previous` when it holds the same issues in the
+ * same order there. A column that did not change is then handed the very list it had, and need not be
+ * drawn again.
+ */
+export function keepUnchangedLists(previous: readonly BoardColumn[], next: readonly BoardColumn[]): BoardColumn[] {
+  const before = new Map(previous.map((column) => [column.status.id, column.issues]))
+  return next.map((column) => {
+    const kept = before.get(column.status.id)
+    const unchanged =
+      kept !== undefined &&
+      kept.length === column.issues.length &&
+      kept.every((issue, position) => issue === column.issues[position])
+    return unchanged ? { status: column.status, issues: kept } : column
+  })
+}
+
 /** The tags in use on the board, sorted without regard to case (spec 7.6). */
 export function knownTags(issues: readonly IssueSummary[]): string[] {
   return [...new Set(issues.flatMap((issue) => issue.tags))].sort(
