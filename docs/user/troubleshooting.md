@@ -66,6 +66,8 @@ completed" says what was being done, which file stopped it and why, every file o
 the folder that holds what it was going to write.
 
 - **Try again**, after putting right what the message names: a file that is in use, for example.
+  While napkid tries, the screen says so. If nothing changed, it says that it tried and that the
+  change still cannot be completed.
 - **Keep the files, set the change aside**: the workspace opens with the files as they are now. What
   the change was going to write is moved to `.napkid/recovery/set-aside/<ID of the change>/`, and
   nothing of it is deleted. Use this when trying again cannot help. Afterwards, look at the issues
@@ -85,6 +87,19 @@ had been kept.
 
 A folder that went away while it was open can be opened again as soon as it is there, at its old
 place or at a new one. napkid knows the mark it left in the folder and asks nothing.
+
+## The window could not be shown
+
+If something fails inside napkid while it draws its window, the window says "napkid could not show
+this window" in place of going blank. Your files are not affected: drawing the window writes
+nothing.
+
+- **Load the window again** shows the workspace as it is on disk. Text that you had typed and not
+  saved is offered again as a recovered draft, as far as it had been kept.
+- **Close the workspace**, if the window fails again right away. The workspace is closed and can be
+  opened again from the list of recent workspaces.
+
+"What failed" on that screen shows the error. If you report the problem, copy that text.
 
 ## The log
 

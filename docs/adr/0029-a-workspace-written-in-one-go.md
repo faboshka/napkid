@@ -1,6 +1,6 @@
 # 0029. A workspace written in one go: `populateWorkspace` in the core
 
-Status: Proposed
+Status: Accepted
 
 Date: 2026-12-01
 
@@ -16,6 +16,8 @@ write revisions that are full copies of the issue as it is today, dated in the p
 The functions that can write such an issue were inside the core and not exported: `renderNewIssue`
 and `editIssueFile`, which read their result back before they return it (W3, W4 of
 [spec 6.6](../spec.md#66-writing-rules)).
+
+The owner confirmed this record on 2026-12-03.
 
 ## Decision
 

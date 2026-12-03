@@ -13,8 +13,29 @@ function advice(change: InterruptedChange): string {
   return "Trying again helps only when the file is again what the change expects."
 }
 
+/** The way on that was asked for and is not answered yet. */
+export type Settling = "retry" | "set-aside"
+
+/**
+ * What the screen says about a try: that one is under way, or that one came back with nothing
+ * changed. Without it, Try again that changes nothing looks like a button that does nothing.
+ */
+function progress(settling: Settling | null, triedAgain: boolean): string {
+  if (settling === "retry") {
+    return "Trying again..."
+  }
+  if (settling === "set-aside") {
+    return "Setting the change aside..."
+  }
+  return triedAgain ? "Tried again just now. The change still cannot be completed." : ""
+}
+
 interface Props {
   readonly change: InterruptedChange
+  /** Which way on is under way; null when none is. Nothing else can be asked for meanwhile. */
+  readonly settling: Settling | null
+  /** The last try came back with this same change. */
+  readonly triedAgain: boolean
   readonly onRetry: () => void
   readonly onSetAside: () => void
   readonly onCancel: () => void
@@ -25,7 +46,8 @@ interface Props {
  * finished does not open: this says what the change was, what stands in its way, which files it
  * touches, and where what it was going to write is kept, and offers the two ways on.
  */
-export function InterruptedChangeDialog({ change, onRetry, onSetAside, onCancel }: Props) {
+export function InterruptedChangeDialog({ change, settling, triedAgain, onRetry, onSetAside, onCancel }: Props) {
+  const busy = settling !== null
   return (
     <Dialog
       title="An interrupted change could not be completed"
@@ -72,14 +94,19 @@ export function InterruptedChangeDialog({ change, onRetry, onSetAside, onCancel 
         </code>
         , for you to use by hand.
       </p>
+      <p role="status" className="mt-4 min-h-5 text-sm font-medium">
+        {progress(settling, triedAgain)}
+      </p>
       <DialogActions>
-        <Button variant="outline" onClick={onCancel}>
+        <Button variant="outline" onClick={onCancel} disabled={busy}>
           Cancel
         </Button>
-        <Button variant="outline" onClick={onSetAside}>
+        <Button variant="outline" onClick={onSetAside} disabled={busy}>
           Keep the files, set the change aside
         </Button>
-        <Button onClick={onRetry}>Try again</Button>
+        <Button onClick={onRetry} disabled={busy}>
+          Try again
+        </Button>
       </DialogActions>
     </Dialog>
   )

@@ -394,6 +394,9 @@ without touching globals.
 | `stores/settings-store.ts` | The Settings view: the configuration as the form has it while it differs from the one in effect, the version it was started from, the answers for deleted statuses and priorities, the counts of use, the tags, the versions of the configuration, the progress of a change that is being written, and what the last change did. The configuration in effect is not here; it comes with the workspace. |
 | `stores/prompt-store.ts` | The question that waits for an answer, with a queue behind it. Code outside React asks through it and gets a promise. |
 
+`app/PageFailure.tsx` stands around the whole page and is what the window shows when anything
+inside fails while it is drawn (spec 12.15); it uses no store.
+
 `app/navigation.ts` ties the stores together for everything that moves between views or could lose
 unsaved text: opening an issue in the panel or a tab, closing either, closing the workspace,
 archiving or trashing an issue, saving the settings or leaving them unsaved, and the question that

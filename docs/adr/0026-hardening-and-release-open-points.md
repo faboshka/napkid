@@ -1,6 +1,6 @@
 # 0026. Hardening and release: what the spec left open
 
-Status: Proposed
+Status: Accepted
 
 Date: 2026-11-24
 
@@ -10,8 +10,8 @@ Phase 7 completes the Problems and recovery screens, makes reconciliation robust
 release (spec sections 10.5, 11, 12.13, 16, 18, 19.3). Building it raised cases the spec does not
 decide. None of them changes the format of a workspace. This record is what was built, and the spec
 says the same. The owner decided four things when the phase was planned
-([progress.md](../progress.md)); the points below are the ones taken while building, and they wait
-for the owner's word.
+([progress.md](../progress.md)); the points below are the ones taken while building. The owner
+confirmed them on 2026-12-03.
 
 ## Decision
 

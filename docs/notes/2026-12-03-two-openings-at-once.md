@@ -85,4 +85,6 @@ says why.
 - **The recovery screen does not show that a try is under way.** Try again that changes nothing
   looks like a button that does nothing. The test of INV-5 can only look that the screen is still
   there, which it also is before the answer has come. A sign of work in progress would be a
-  change to what the app shows, so it is a question and not something that was built.
+  change to what the app shows, so it is a question and not something that was built. Answered by
+  the owner on 2026-12-03 ("preferable"), and built that day
+  ([note](2026-12-03-a-failing-page-and-a-try-under-way.md)).

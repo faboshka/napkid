@@ -159,11 +159,17 @@ describe("welcome screen (spec 12.1)", () => {
     // No workspace is shown behind it.
     expect(screen.queryByRole("tab", { name: "Board" })).not.toBeInTheDocument()
 
-    // A try that ends the same way leaves the screen as it is.
+    // Nothing was tried yet, and the screen does not say that anything was.
+    expect(within(dialog).getByRole("status")).toBeEmptyDOMElement()
+
+    // A try that ends the same way leaves the screen as it is, and the screen says that it was tried.
     fake.failNext("open", stuck())
     await user.click(within(dialog).getByRole("button", { name: "Try again" }))
     await waitFor(() => expect(fake.openRequests).toHaveLength(2))
     expect(fake.openRequests.at(-1)).toEqual({ recentKey: "key-beta" })
+    expect(within(dialog).getByRole("status")).toHaveTextContent(
+      "Tried again just now. The change still cannot be completed.",
+    )
 
     await user.click(await screen.findByRole("button", { name: "Keep the files, set the change aside" }))
     expect(await screen.findByRole("tab", { name: "Board" })).toBeVisible()
@@ -173,6 +179,66 @@ describe("welcome screen (spec 12.1)", () => {
     expect(await screen.findByText(/The interrupted change was set aside\./)).toHaveTextContent(
       "What it was going to write is in .napkid/recovery/set-aside/tx-1.",
     )
+  })
+
+  it("says that a try is under way, takes no other request meanwhile, and says so when it changed nothing (spec 10.5)", async () => {
+    const { fake, user } = renderApp({ recent })
+    fake.failNext("open", stuck())
+    await user.click(await screen.findByRole("button", { name: /^Beta/ }))
+    const dialog = await screen.findByRole("dialog", { name: "An interrupted change could not be completed" })
+    const status = within(dialog).getByRole("status")
+    const buttons = ["Cancel", "Keep the files, set the change aside", "Try again"].map((name) =>
+      within(dialog).getByRole("button", { name }),
+    )
+
+    // The answer takes as long as a disk takes: here, until the test lets it through.
+    fake.failNext("open", stuck())
+    const answerTheTry = fake.holdNext("open")
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }))
+    expect(status).toHaveTextContent("Trying again...")
+    for (const button of buttons) {
+      expect(button).toBeDisabled()
+    }
+    // A press that comes all the same asks for nothing: one request is on its way, and no second one.
+    await user.click(within(dialog).getByRole("button", { name: "Keep the files, set the change aside" }))
+    expect(fake.openRequests).toHaveLength(2)
+
+    answerTheTry()
+    await waitFor(() => expect(status).toHaveTextContent("Tried again just now. The change still cannot be completed."))
+    for (const button of buttons) {
+      expect(button).toBeEnabled()
+    }
+
+    const answerTheSettingAside = fake.holdNext("open")
+    await user.click(within(dialog).getByRole("button", { name: "Keep the files, set the change aside" }))
+    expect(status).toHaveTextContent("Setting the change aside...")
+    for (const button of buttons) {
+      expect(button).toBeDisabled()
+    }
+    answerTheSettingAside()
+    expect(await screen.findByRole("tab", { name: "Board" })).toBeVisible()
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
+  it("does not call a change tried again that is another one, or that is shown for the first time", async () => {
+    const { fake, user } = renderApp({ recent })
+    fake.failNext("open", stuck())
+    await user.click(await screen.findByRole("button", { name: /^Beta/ }))
+    const dialog = await screen.findByRole("dialog", { name: "An interrupted change could not be completed" })
+
+    // The try got one change out of the way and met the next: that one was not tried before.
+    fake.failNext("open", stuck({ ...interrupted, id: "tx-2", operation: "Change issue 2" }))
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }))
+    const next = await screen.findByRole("dialog", { name: "An interrupted change could not be completed" })
+    await waitFor(() => expect(next).toHaveTextContent("Change issue 2"))
+    expect(within(next).getByRole("status")).toBeEmptyDOMElement()
+
+    // Put away and met again later, the screen starts anew.
+    await user.click(within(next).getByRole("button", { name: "Cancel" }))
+    fake.failNext("open", stuck({ ...interrupted, id: "tx-2", operation: "Change issue 2" }))
+    await user.click(await screen.findByRole("button", { name: /^Beta/ }))
+    const later = await screen.findByRole("dialog", { name: "An interrupted change could not be completed" })
+    expect(within(later).getByRole("status")).toBeEmptyDOMElement()
   })
 
   it("says what can be done about a change that waits for a file, and about one whose record cannot be read", async () => {

@@ -1,6 +1,7 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { App } from "./app/App"
+import { PageFailureBoundary } from "./app/PageFailure"
 import "./styles/globals.css"
 
 const container = document.getElementById("root")
@@ -10,6 +11,8 @@ if (container === null) {
 
 createRoot(container).render(
   <StrictMode>
-    <App api={window.napkid} />
+    <PageFailureBoundary reload={() => window.location.reload()} closeWorkspace={() => window.napkid.workspace.close()}>
+      <App api={window.napkid} />
+    </PageFailureBoundary>
   </StrictMode>,
 )

@@ -12,7 +12,7 @@ the workspace. The app has no account, never connects to a network, and sends no
 | [archive-and-trash.md](archive-and-trash.md) | Done, archived, and trashed; automatic archiving; restoring; deleting for good. |
 | [history.md](history.md) | Activity and versions of an issue, versions of the configuration, what deleting does not remove. |
 | [settings.md](settings.md) | Statuses, priorities, fields, tags, and themes. |
-| [troubleshooting.md](troubleshooting.md) | Recovered drafts, workspace problems, an interrupted change, a workspace that closed, the log. |
+| [troubleshooting.md](troubleshooting.md) | Recovered drafts, workspace problems, an interrupted change, a workspace that closed, a window that could not be shown, the log. |
 | [backups.md](backups.md) | How to back a workspace up. |
 | [migrating-from-github.md](migrating-from-github.md) | Turning a GitHub Project into a new workspace with `napkid-migrate`, a separate command-line program. |
 

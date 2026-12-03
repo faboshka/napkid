@@ -1,6 +1,6 @@
 # 0031. Attachments of the migrator: what its specification left open
 
-Status: Proposed
+Status: Accepted
 
 Date: 2026-12-01
 
@@ -11,7 +11,7 @@ M3 of the migrator builds the three attachment modes
 with a request for an upload was seen in M1, for public repositories only
 ([note](../notes/2026-12-01-migrator-spike-second-runs.md#attachments)); the specification left the
 values and the forms to this phase. This record is what was built, and the specification says the
-same. The points wait for the owner's word.
+same. The owner confirmed the points on 2026-12-03.
 
 ## Decision
 

@@ -27,7 +27,7 @@ phases of its own, M0 to M5, defined in
 | M2 | Baseline migrator | Built and verified on macOS on 2026-12-01: a project becomes a workspace that opens, in the tests and against a stand-in for `gh`. The owner migrated a real project the same day: 974 items became a workspace that validated, and that the owner opened in the app and found right. Merged on 2026-12-01; the owner reported CI green: see [M2](#m2---baseline-migrator). |
 | M3 | Attachments | Built and verified on macOS on 2026-12-01: the three modes, with downloads tested against a network that exists only in the tests. On the same day the owner migrated the roadmap with downloads: 159 of 163 uploads were fetched, the workspace passed validation, and the pictures of the issue the owner opened in the app show. Merged on 2026-12-01; the owner reported CI green: see [M3](#m3---attachments). Does not hold the release. |
 | M4 | Historical activity (optional) | Built and verified on macOS on 2026-12-01, on the owner's word to go on with the next phase, in the shape that [Appendix B of the specification](github-migrator-spec.md#appendix-b-open-questions-for-the-owner) recommends: the changes of status are read, and one of them can give the time of completion. On the same day the owner ran a dry run against the roadmap: GitHub answered for every issue, with 1683 changes of status. Merged on 2026-12-01; what CI showed has not been recorded: see [M4](#m4---historical-activity). One line of output was added after the merge and goes with the pull request of M5 ([Outside the phases](#outside-the-phases)). Does not hold the release. |
-| M5 | Hardening and distribution | Built and verified on macOS on 2026-12-03: the migrator is one file of the napkid release, with a smoke test of that file, a hardened run, and its documentation. Not committed, not run in CI, and not tried on Windows: see [M5](#m5---hardening-and-distribution). napkid 1.0.0 is released after M2 and M5. |
+| M5 | Hardening and distribution | Built and verified on macOS on 2026-12-03: the migrator is one file of the napkid release, with a smoke test of that file, a hardened run, and its documentation. Merged on 2026-12-03; the owner reported CI green, after one failure that led to a fix in the app: see [M5](#m5---hardening-and-distribution). Nothing of it was tried by hand on Windows. With it every phase of the migrator is built; napkid 1.0.0 is the owner's to release ([what is left](#what-is-left-before-100)). |
 
 ## Phase 0 - Foundation
 
@@ -658,7 +658,7 @@ artifacts, stays open until something is published.
 - [ADR 0025](adr/0025-svg-attachments-are-shown-as-images.md): SVG attachments are shown as images,
   on the owner's condition. Accepted.
 - [ADR 0026](adr/0026-hardening-and-release-open-points.md): what the spec left open, nineteen
-  points. Proposed: it was built without an answer from the owner and waits for one.
+  points. Accepted: the owner confirmed it on 2026-12-03.
 - Findings: [notes/2026-11-24-phase-7-findings.md](notes/2026-11-24-phase-7-findings.md).
 
 ### What was run, on macOS, on 2026-11-24
@@ -921,7 +921,7 @@ specification left open or that could not be built as it said, the last of them 
 M3 and M4. Two of them changed the
 specification: a REST request is not among the invocations yet (7.7), and the pause after a rate
 limit is fixed, because `gh` does not pass on the header that says when to come back (8.5). The
-record is marked Proposed until the owner has read it.
+owner confirmed the record on 2026-12-03.
 
 ### What was run, on macOS, on 2026-11-30
 
@@ -1129,8 +1129,7 @@ Left to their phases: the `--attachments` argument and everything it does (M3), 
 [ADR 0029](adr/0029-a-workspace-written-in-one-go.md) is the addition to the core.
 [ADR 0030](adr/0030-baseline-migrator-open-points.md) lists 27 points that the specification left
 open, among them: how the report deals with line endings, which names count as completed, the
-color table, and that `--attachments` waits for M3. Both are marked Proposed until the owner has
-read them.
+color table, and that `--attachments` waits for M3. The owner confirmed both on 2026-12-03.
 
 ### What was run, on macOS, on 2026-12-01
 
@@ -1250,8 +1249,7 @@ of the spike had a private repository; such an upload is a failed download whose
 this phase: the forms that are recognized, what each mode does to a reference, the four hosts, the
 limits (100 MB, 60 seconds, three redirects, one download at a time), and where what was fetched
 waits. [ADR 0029](adr/0029-a-workspace-written-in-one-go.md) gained a sentence: the core takes
-the content of an attachment as a function that reads it. Both are marked Proposed until the owner
-has read them.
+the content of an attachment as a function that reads it. The owner confirmed both on 2026-12-03.
 
 ### What was run, on macOS, on 2026-12-01
 
@@ -1388,7 +1386,7 @@ that the extraction and the history share moved into a module of its own
 ### Decisions
 
 [ADR 0032](adr/0032-historical-activity-open-points.md) lists 19 points that the specification
-left to this phase. It is marked Proposed until the owner has read it. The ones most likely to be
+left to this phase. The owner confirmed it on 2026-12-03. The ones that were most likely to be
 wanted otherwise:
 
 - GitHub is asked only when the statuses come from the field called `Status` (point 3). A project
@@ -1497,7 +1495,7 @@ From sections 5.1, 7.4, 8.5, 22.4, 24, 28, 29, 30, 31, 32, 34, and 36 of
 | M5.1 | The program as it is distributed: one file that needs nothing of the repository, under the version of the app, with a `bin` entry, a first line that lets a system start it, the license notices of what is built into it, and a plain message under a Node.js that is too old (spec 5.1, 30.3) | Done |
 | M5.2 | The run, hardened: a wait for GitHub is said and ends with the run; output that nobody reads any more does not end a migration; a terminal that is closed ends the run like Ctrl+C; nothing that looks like a token of GitHub gets from the GitHub CLI into a message (spec 8.5, 22.4, 28.4) | Done |
 | M5.3 | A smoke test of the built file, away from the repository, on every system: its version, its help, wrong arguments, an output that exists, and a real program started in the place of `gh` (spec 29, 31.9) | Done |
-| M5.4 | CI and the release: the file is built and smoke-tested on the three systems for every pull request, and is the tenth file of a release, with its checksum (spec 30.5) | Done; not yet run in CI |
+| M5.4 | CI and the release: the file is built and smoke-tested on the three systems for every pull request, and is the tenth file of a release, with its checksum (spec 30.5) | Done; green in CI on 2026-12-03, as the owner reported |
 | M5.5 | The tests that section 31 lists, gone through one by one, and what is missing added (spec 31.2 to 31.7) | Done |
 | M5.6 | Documentation: `apps/migrator/README.md`, a page of the user documentation, the notes of the first release, and the pages on development, testing, CI, and dependencies (spec 34) | Done |
 | M5.7 | The definition of done of the migrator, point by point (spec 36) | Done: [below](#definition-of-done-migrator-spec-section-36) |
@@ -1523,7 +1521,7 @@ What changed for somebody who works on the repository:
 
 | Criterion (migrator spec, section 32) | State |
 |---|---|
-| The migrator works on Windows, macOS, and Linux | In the tests, which CI runs on the three systems, and in the smoke test of the file, which is new: it passed on macOS and has not run in CI. By hand on Windows: not done, and the owner's. |
+| The migrator works on Windows, macOS, and Linux | In the tests and in the smoke test of the file, which CI ran on the three systems: green on 2026-12-03, as the owner reported. By hand on Windows: not done, and the owner's. |
 | Its workspaces pass the validation | Yes: every migration validates what it wrote by opening it, and removes it otherwise. The owner's migrations of a real project validated. |
 | Failed required extraction is never passed over | Yes: the tests of what is cut short, of comments that cannot be read to their end, and of a project that changes while it is read. |
 | A failed migration overwrites nothing | Yes: the destination is claimed by creating it, every file is created and none replaced, and a failure removes what was written and nothing else (`MIG-C`, `MIG-J`). |
@@ -1566,7 +1564,7 @@ What changed for somebody who works on the repository:
 | 29 | Never overwrites a destination | Holds: `MIG-C`, `MIG-J`, and a destination that appears during the run |
 | 30 | Exposes no credentials | Holds: see the acceptance criteria above |
 | 31 | Is independent of the app, and the app of it | Holds: the dependency rules, in both directions |
-| 32 | Works on Windows, macOS, and Linux | In the tests on the three systems. The smoke test of the file has run on macOS only; by hand on Windows nothing was tried. Open until CI and the owner have seen it |
+| 32 | Works on Windows, macOS, and Linux | Holds in CI: the tests and the smoke test of the file on the three systems, green on 2026-12-03 as the owner reported. By hand on Windows nothing was tried; that is the owner's |
 | 33 | Produces workspaces that work completely offline | Holds: `MIG-K` |
 | 34 | Is documented: installation, use, limits | Holds: the user page and the README |
 | - | Historical activity: imported accurately, or deferred with the limit documented | Imported: M4 |
@@ -1574,8 +1572,8 @@ What changed for somebody who works on the repository:
 ### Decisions
 
 [ADR 0033](adr/0033-migrator-hardening-and-distribution-open-points.md) lists 16 points. The
-first is the owner's decision on the release. The others are marked Proposed until the owner has
-read them. The ones most likely to be wanted otherwise:
+first is the owner's decision on the release. The owner confirmed the others on 2026-12-03. The
+ones that were most likely to be wanted otherwise:
 
 - A release holds the copy of the file that was built on Linux; that the copies of the three
   systems are the same bytes is not checked (point 3).
@@ -1634,9 +1632,32 @@ The step that failed was the last one before the board: after "Keep the files, s
 aside" the workspace did not open. The cause that fits is a fault of the app, which is fixed on
 this branch ([Outside the phases](#outside-the-phases)): the window had asked to try again just
 before, the main process ran both openings at once, and the second was refused by the lock of
-the first. The job is to be looked at again after the push. If the same test fails at the same
-place, the [note](notes/2026-12-03-two-openings-at-once.md#if-the-job-fails-again-at-the-same-place)
-says what to read.
+the first. If the same test fails at the same place again, the
+[note](notes/2026-12-03-two-openings-at-once.md#if-the-job-fails-again-at-the-same-place) says
+what to read.
+
+After the fix was pushed the owner reported CI green and merged, on 2026-12-03. `required` passes
+only when every job it needs passed, so that includes `package` with the smoke test of the
+migrator on the three systems, and `assets` with its ten files. None of the runs was read from
+the development machine.
+
+### What is left before 1.0.0
+
+Nothing is left to build: phases 0 to 7 of napkid and M0 to M5 of the migrator are merged. What
+is left is the owner's, and none of it can be done from the development machine:
+
+1. By hand on Windows, from the files of a `ci` run (`release-assets`): install the app and go
+   through the lists of the phases, the one of Phase 7 first; then the migrator, by the list
+   above. Nothing of napkid has been installed or started on Windows or Linux outside CI.
+2. Read the notes of the release, [releases/1.0.0.md](releases/1.0.0.md), and the pages on
+   installation with the files in hand. The user page of the migrator has been read by nobody
+   but its author.
+3. The [open questions](#open-questions). No decision record is marked Proposed any more.
+4. Start the `perf` workflow by hand on `main` and read its summary.
+5. The release itself, as [ci.md](ci.md#release) says: push the tag `v1.0.0`, read the draft,
+   install from its files once more, publish it, and change the status line of the README.
+6. Once for the release: open on one system a workspace that was made on another (scenario L).
+7. On GitHub, unless it is done: require the check `required` in the branch rule for `main`.
 
 ### For the owner: trying it
 
@@ -1680,8 +1701,9 @@ nobody else.
 | A shortcut pressed on the button of a card was lost ([note](notes/2026-11-21-shortcut-lost-on-the-button-of-a-card.md)) | Fixed on 2026-11-21, on the branch of Phase 6, after its commit. Found through the `e2e` job on macOS, which failed twice on pushes to `main`, one of them the push of Phase 4, at the same step of `issue.spec.ts`, while the pull requests were green. The fault is shown and fixed; that it is what failed in CI was not reproduced locally. Merged with Phase 6, and every job was green; a failure that came now and then is not proven gone by one run, so if it comes back at that step the note says what to read. |
 | The end-to-end fixtures removed the workspace under the running app ([note](notes/2026-11-21-workspace-removed-under-the-running-app.md)) | Fixed on 2026-11-21, in the fixtures and two tests; the app is unchanged. Found through the `e2e` job on Windows on the pull request of Phase 6: the steps of one test passed, and the cleanup after it ran until the test was out of time. The cause was replayed on macOS; Merged with Phase 6, and `e2e` on Windows was green after it. |
 | A card dragged from column to column without being let go blanked the window ([note](notes/2026-12-01-a-dragged-card-blanked-the-window.md)) | Fixed on 2026-12-01, on the branch of M2, after its commits. Found by the owner in the packaged build, on the first workspace the migrator wrote; it happens on a board of six cards as well and has been there since Phase 2. A card now enters one column per drawn frame. A new end-to-end test fails without the change and passes with it. Verified on macOS, and tried by the owner in the rebuilt packaged build on a board of 100 issues, where dragging felt right. Merged with M2; the owner reported CI green. Two things are left to the owner: a page that fails while it draws still shows a blank window, and a drag on a very large board has hitches. |
-| The migrator says how many completed issues have their time of completion from GitHub ([M4](#against-github-on-2026-12-01-a-dry-run-of-the-roadmap)) | Built on 2026-12-01, after the owner's dry run of M4 showed that the number was nowhere on the screen. One line under "Reading the history...", left out when no issue is completed. Verified on macOS with everything a phase is verified with, and with five deliberate defects, all caught. M4 was merged before it. On the owner's word of 2026-12-02 it gets no pull request of its own and goes with that of M5. |
-| Two requests for a workspace at once met each other's lock ([note](notes/2026-12-03-two-openings-at-once.md)) | Fixed on 2026-12-03, on the branch of M5, after its commit. Found through the job `e2e` on Windows, which failed once on that pull request in a test of the recovery screen. A window that asked to open a workspace twice in quick succession, as by Try again and then "set the change aside", had the second request refused with "open in another napkid window" by its own first one; no file was at risk. The main process now takes creating, opening, and closing one at a time. A unit test and a new end-to-end test fail without the change, the second with the message of the failed job, and pass with it. Verified on macOS. That this is what failed on the runner is the reading that fits and is not shown by the run; CI has not run since. One thing is left to the owner: the recovery screen does not show that a try is under way. |
+| The migrator says how many completed issues have their time of completion from GitHub ([M4](#against-github-on-2026-12-01-a-dry-run-of-the-roadmap)) | Built on 2026-12-01, after the owner's dry run of M4 showed that the number was nowhere on the screen. One line under "Reading the history...", left out when no issue is completed. Verified on macOS with everything a phase is verified with, and with five deliberate defects, all caught. M4 was merged before it. On the owner's word of 2026-12-02 it got no pull request of its own and was merged with M5. |
+| Two requests for a workspace at once met each other's lock ([note](notes/2026-12-03-two-openings-at-once.md)) | Fixed on 2026-12-03, on the branch of M5, after its commit. Found through the job `e2e` on Windows, which failed once on that pull request in a test of the recovery screen. A window that asked to open a workspace twice in quick succession, as by Try again and then "set the change aside", had the second request refused with "open in another napkid window" by its own first one; no file was at risk. The main process now takes creating, opening, and closing one at a time. A unit test and a new end-to-end test fail without the change, the second with the message of the failed job, and pass with it. Verified on macOS. That this is what failed on the runner is the reading that fits and is not shown by the run. Merged with M5; after it the owner reported CI green, the job that had failed included. One thing is left to the owner: the recovery screen does not show that a try is under way. |
+| A page that fails while it is drawn says so, and the recovery screen shows a try that is under way ([note](notes/2026-12-03-a-failing-page-and-a-try-under-way.md)) | Built on 2026-12-03, on the owner's answers to the two questions that were open about them. A page that fails while it is drawn shows a screen with what failed and two ways on, to load the window again and to close the workspace; the recovery screen says that a try or a setting aside is under way, takes nothing else meanwhile, and says when a try changed nothing. Verified on macOS: `pnpm check` (2911 tests passed, the 3 Windows-only ones skipped), the coverage floors, `pnpm test:e2e` twice (62 tests passed each time, one of them new, and the new one with the test of the recovery screen five times in a row), `pnpm package` with both smoke tests, gitleaks over the history and the files, and 24 deliberate defects, all caught, one of them the page with nothing around it, which the end-to-end test finds blank. Not committed, and not run in CI or on Windows. The second way on, closing the workspace, was added while building and waits for the owner's word. |
 
 What was run for the Try again, on macOS, on 2026-11-21: `pnpm check` (2474 tests, the 3 Windows-only
 ones skipped), `pnpm test:coverage` (floors passed, 92.6% of lines), `pnpm test:e2e` (48 tests, one
@@ -1745,8 +1767,9 @@ Board and workspaces:
   A drag on a board of 664 cards has hitches: about one frame in seventeen takes 50 ms or more,
   because every card is drawn again when the dragged one comes over another
   ([note](notes/2026-12-01-a-dragged-card-blanked-the-window.md#how-a-drag-feels-on-a-large-board)).
-- An error thrown while the page is drawn leaves the window blank: nothing says what happened, and
-  the way back is to close the window. No file is affected.
+- The screen for a page that fails while it is drawn covers that and no more: a failure in the
+  answer to a click, or in something the page waits for, is not caught by it, and nothing of it
+  is written to the log.
 - An issue file that is deleted outside the app is not offered back from its history (the owner's
   decision, not in V1). [The user documentation](user/other-programs.md#an-issue-file-that-was-deleted)
   says how to copy it back.
@@ -1788,62 +1811,18 @@ App shell and release:
 
 ## Open questions
 
-For the owner, from the building of M5:
-[ADR 0033](adr/0033-migrator-hardening-and-distribution-open-points.md) lists 16 points, marked
-Proposed until the owner has read them. Its first point is the owner's own decision of 2026-12-02,
-that the migrator is released with the app. The notes of the first release
-([releases/1.0.0.md](releases/1.0.0.md)) now speak of the migrator and are to be read again with
-the rest of them.
+For the owner, from the dragged card that blanked the window: should a drag on a very large
+board be made smoother before 1.0.0? The owner asked on 2026-12-03 how it would be done. The
+answer, in three steps of rising cost and risk, is in the
+[note](notes/2026-12-01-a-dragged-card-blanked-the-window.md#how-the-drag-could-be-made-smoother-2026-12-03);
+nothing of it is built. The owner's word on it, of the same day: in a pull request of its own,
+and whether before or after 1.0.0 is not decided.
 
-For the owner, from the building of M4:
-[ADR 0032](adr/0032-historical-activity-open-points.md) lists 19 points, marked Proposed until
-the owner has read them. Its first point is that the phase was built at all: the owner asked for
-the next phase, and that was taken as the answer to question 2 of the appendix. If M5 was meant,
-M4 can be left out as a whole. The other points most likely to be wanted otherwise: GitHub is
-asked only when the statuses come from the field called `Status`, no argument switches the
-reading off, and an issue that moved between two completed statuses gets the time of that move.
-
-For the owner, from the building of M1:
-[ADR 0028](adr/0028-github-adapter-and-extraction-open-points.md) lists twenty points that were
-built as the migrator's specification left them open, and as its last point two proposals for M3
-and M4. It is marked Proposed until the owner has read it.
-
-For the owner, from the two openings at once
-([note](notes/2026-12-03-two-openings-at-once.md#still-open-for-the-owner)): should the recovery
-screen show that a try is under way? Today Try again that changes nothing looks like a button
-that does nothing.
-
-For the owner, from the dragged card that blanked the window
-([note](notes/2026-12-01-a-dragged-card-blanked-the-window.md#still-open-for-the-owner)): should a
-page that fails while it draws show a screen that says so and offers to load the window again, and
-should a drag on a very large board be made smoother before 1.0.0?
-
-For the owner, from the building of M3: [ADR 0031](adr/0031-attachments-open-points.md) lists 15
-points, marked Proposed until the owner has read them. The ones most likely to be wanted
-otherwise: the limit of 100 MB a file, one download at a time, that a failed download is not tried
-again, and that an image without a description of its own is stored as `attachment.png`.
-
-For the owner, from the building of M2:
-
-1. Line endings in the report. The question was asked twice and not answered, so it was decided
-   and built, and waits for a word: the JSON report lists every text whose line endings became
-   LF, and the Markdown report gives their number
-   ([ADR 0030](adr/0030-baseline-migrator-open-points.md), point 1). The specification says the
-   same now (16.3).
-2. [ADR 0029](adr/0029-a-workspace-written-in-one-go.md), the addition to the core, and the other
-   26 points of ADR 0030 are marked Proposed until the owner has read them. The ones most likely
-   to be wanted otherwise: which names count as completed (point 12), the two new colors (point
-   17), and that `--attachments` is refused until M3 (point 5).
-
-For the owner, from the building of Phase 7:
-
-1. [ADR 0026](adr/0026-hardening-and-release-open-points.md) lists nineteen points that were built
-   as the spec left them open, three of them on the owner's word. It is marked Proposed until the
-   owner has read it.
-2. The notes of the first release, [releases/1.0.0.md](releases/1.0.0.md), and the user pages on
-   installation are written before any build was published. Both are to be read again with the
-   first draft release in hand. The part on macOS has been tried with a build that was downloaded;
-   the parts on Windows and Linux have not.
+For the owner, from the building of Phase 7 and of M5: the notes of the first release,
+[releases/1.0.0.md](releases/1.0.0.md), which now speak of the migrator too, and the user pages on
+installation are written before any build was published. Both are to be read again with the
+first draft release in hand. The part on macOS has been tried with a build that was downloaded;
+the parts on Windows and Linux have not.
 
 The questions named Q10, Q15, and Q16 below are those of the
 [reference project review](notes/2026-11-12-reference-project-review.md#not-covered-by-the-spec-questions-for-the-owner).
@@ -1913,6 +1892,32 @@ Settled:
   - With a workspace open the theme is in Settings and in the View menu, not in the header
     (spec 12.11).
   - A board filter for a priority or a tag that is not offered any more is dropped.
+- Decided by the owner on 2026-12-03, and built that day
+  ([note](notes/2026-12-03-a-failing-page-and-a-try-under-way.md)):
+  - A page that fails while it is drawn shows a screen that says so and offers to load the window
+    again (spec 12.15). It also offers to close the workspace, for a window that fails again at
+    once; that second way on is an addition while building and waits for a word.
+  - The recovery screen shows that a try is under way ("preferable"), and says when a try changed
+    nothing (spec 10.5).
+- Confirmed by the owner on 2026-12-03, as built: the decision records 0026 and 0028 to 0033
+  ([the list](adr/README.md)), which were all that were still marked Proposed. Named one by one
+  when they were confirmed:
+  - The log is two files of one megabyte at most, and a release is a draft that a person
+    publishes (0026).
+  - A request to GitHub is sent four times at most, an answer is limited to 64 MB, and a request
+    to 60 seconds (0028).
+  - `populateWorkspace` refuses whatever the board would warn about, and what it wrote before a
+    failure is the caller's to remove (0029).
+  - Finished are the statuses named `Done`, `Completed`, `Complete`, and `Closed`; the color
+    table; line endings counted in the Markdown report and listed in the JSON one (0030). Good
+    for now: the owner may come back to these.
+  - A file of at most 100 MB, one download at a time, no second try, and `attachment.png` for an
+    image without a name (0031). Several such images of one issue are `attachment.png`,
+    `attachment-2.png`, and so on, each reference to its own file, which a test shows.
+  - The changes of status are read only when the statuses come from the field called `Status`,
+    and no argument switches the reading off (0032).
+  - A release holds the copy of the migrator's file that was built on Linux, and a Node.js newer
+    than 24 is not refused (0033).
 - A change that waits for a file is tried again from the window (spec 10.4). The owner asked for it
   before Phase 7, on 2026-11-21; see [Outside the phases](#outside-the-phases).
 
@@ -1950,6 +1955,16 @@ Settled:
     in V1 (spec 11.5).
 
 Set aside by the owner for now. Each stays as it is until the phase that needs an answer:
+
+- A standalone executable of the migrator: looked at again once the repository is on Node.js 26
+  (the owner's word of 2026-12-03). The way Node.js itself offers is marked as in active
+  development in 24 and in 26; on 24 it needs a second tool and the built file in another form,
+  and an executable holds a whole Node.js for each system and processor.
+- Node.js 26, which is the long-term line since 2026-10-28: the repository stays on 24, because
+  its Node.js is the one that the pinned Electron brings, and the newest stable Electron on
+  2026-12-03, 45, brings 24. The first that brings 26 is 46, which is not stable yet. This is a
+  recommendation that the owner did not speak against, not a decision. Node.js 24 is supported
+  until 2028-04-30.
 
 - The interface font: the system font stack, no font bundled (review question Q24).
 - `tslib` (0BSD) as a transitive production dependency, `skipLibCheck`, and Markdown that no tool

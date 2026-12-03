@@ -117,7 +117,9 @@ fail on: the tag itself, and the call that makes the draft.
 
 To release:
 
-1. Set the version in `apps/desktop/package.json` and write `docs/releases/<version>.md`
+1. Set the version in `apps/desktop/package.json`, and the same one in
+   `apps/migrator/package.json` and `apps/migrator/src/version.ts`, which a test holds together,
+   and write `docs/releases/<version>.md`
    ([spec 16.3](spec.md#163-distribution-and-updates) lists what the notes say). The pull request
    with that change is packaged like every other, under the new version; `version` fails it while
    the notes are missing. Merge it.

@@ -1,6 +1,6 @@
 # 0030. The baseline migrator: what its specification left open
 
-Status: Proposed
+Status: Accepted
 
 Date: 2026-12-01
 
@@ -9,8 +9,10 @@ Date: 2026-12-01
 M2 of the migrator builds the mapping, the generation, the report, and the command line
 ([migrator spec](../github-migrator-spec.md), sections 6, 10 to 17, 19, and 21 to 27). Building it
 raised points the specification does not decide. None changes the format of a workspace or the
-app. This record is what was built, and the specification says the same. The points wait for the
-owner's word; point 1 is a question the owner was asked twice and did not answer.
+app. This record is what was built, and the specification says the same. The owner confirmed the
+points on 2026-12-03, as they are for now: which names count as completed, the colors, and how
+the report shows line endings (points 1, 12, and 17) may be taken up again. Points 5, 8, 21, and
+27 say how things stood after M2; the records of the later phases say what holds since.
 
 ## Decision
 
