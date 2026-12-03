@@ -1,6 +1,6 @@
 # 0033. Hardening and distribution of the migrator: what its specification left open
 
-Status: Proposed
+Status: Accepted
 
 Date: 2026-12-02
 
@@ -11,7 +11,7 @@ M5 of the migrator makes it a program that can be handed out
 release, documentation, and a run that holds up outside the conditions of a test. How it is
 released was the owner's question and is answered. The rest the specification left to this phase.
 This record is what was built, and the specification says the same. Point 1 is the owner's
-decision; the other points wait for the owner's word.
+decision of 2026-12-02; the owner confirmed the other points on 2026-12-03.
 
 ## Decision
 
@@ -77,7 +77,9 @@ The tests of section 31:
 Not built:
 
 16. Standalone executables (spec 30.4), continuing a run that was ended (22.6), and a check that
-    the copies of the file from the three systems are the same bytes.
+    the copies of the file from the three systems are the same bytes. On standalone executables
+    the owner said on 2026-12-03: looked at again once the repository is on Node.js 26. Until
+    then the way Node.js itself offers needs a second tool and another form of the built file.
 
 ## Consequences
 

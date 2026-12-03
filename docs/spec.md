@@ -1382,6 +1382,9 @@ Before a workspace becomes editable:
   it, or a record of the operation that cannot be read. An operation that is set aside goes to
   `.napkid/recovery/set-aside/<operation ID>/`, and the app says so once more when the workspace
   has opened.
+- While a retry or a setting aside is under way, the screen says so and takes no other request.
+  When a retry comes back with the same operation, the screen says that it was tried and that the
+  operation still cannot be completed (the owner's decision of 2026-12-03).
 
 A partially applied workspace is never presented as valid.
 
@@ -1720,6 +1723,21 @@ clears the unsaved state. Cancel leaves everything as it was.
 - The core is authoritative for committed data. The stores are a projection plus drafts. Nothing is
   written to disk from a store; store state is not persisted wholesale.
 - Selectors are granular: one issue changing must not re-render the whole board.
+
+### 12.15 A page that fails while it is drawn
+
+Added on 2026-12-03, on the owner's decision.
+
+- An error that is thrown while the page is drawn would leave the window blank. It is caught around
+  the whole page, and the window then says that it could not be shown and that no file of the
+  workspace is affected, shows what was thrown, and offers two ways on (INV-13).
+- **Load the window again** loads the page anew. The workspace stays open in the main process
+  meanwhile; the page shows it as it is on disk, and offers recovered drafts as after a crash (10.7).
+- **Close the workspace** closes the open workspace and then loads the page anew, for a window that
+  fails again at once.
+- The screen needs nothing of the app that could itself have failed. It covers failures while the
+  page is drawn only; a failed operation is reported where it was asked for, as everywhere (10.6).
+  Nothing of it is written to the log, which holds no issue content (12.13).
 
 ---
 

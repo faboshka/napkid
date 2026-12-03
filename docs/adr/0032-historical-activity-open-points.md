@@ -1,6 +1,6 @@
 # 0032. Historical activity of the migrator: what its specification left open
 
-Status: Proposed
+Status: Accepted
 
 Date: 2026-12-01
 
@@ -12,7 +12,7 @@ optional. What GitHub answers was seen in M1, on thirty issues of two projects
 ([note](../notes/2026-12-01-migrator-spike-second-runs.md#history)), and the specification gave
 the shape: a change of status can give the time of completion, every change is listed in the JSON
 report, and nothing is written as a revision. This record is what was built, and the
-specification says the same. The points wait for the owner's word.
+specification says the same. The owner confirmed the points on 2026-12-03.
 
 ## Decision
 

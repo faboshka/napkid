@@ -1,6 +1,6 @@
 # 0028. The GitHub adapter and the extraction: what the migrator's specification left open
 
-Status: Proposed
+Status: Accepted
 
 Date: 2026-11-30
 
@@ -10,7 +10,7 @@ M1 of the migrator builds the adapter for the GitHub CLI and the extraction of a
 ([migrator spec](../github-migrator-spec.md), sections 7 and 8). Building it raised points the
 specification does not decide, and two where what it says could not be built as written. None of
 them changes the format of a workspace or the app. This record is what was built, and the
-specification says the same. The points wait for the owner's word.
+specification says the same. The owner confirmed the points on 2026-12-03.
 
 Points 15 to 17 were changed on 2026-12-01, after the first run of the spike against GitHub
 ([note](../notes/2026-12-01-migrator-spike-first-run.md)). Points 13 and 16 were changed and points

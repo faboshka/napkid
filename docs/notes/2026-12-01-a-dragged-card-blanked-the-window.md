@@ -75,6 +75,43 @@ with one column of 400 is unusual; it came from a project in which most items ha
   window, with no word of what happened and no way back but closing it. A screen that says so and
   offers to load the window again would make such a failure visible, as INV-13 asks of failures in
   general. It is a change to what the app shows, so it is a question and not something that was
-  built.
+  built. Answered by the owner on 2026-12-03 with a yes, and built that day
+  ([note](2026-12-03-a-failing-page-and-a-try-under-way.md)).
 - **The hitches on a large board.** They can be reduced by drawing again only the columns and
-  cards that a drag concerns. Whether that is worth doing before 1.0.0 is the owner's call.
+  cards that a drag concerns. Whether that is worth doing before 1.0.0 is the owner's call. The
+  owner asked on 2026-12-03 how it would be done; the answer is below, and nothing of it is built.
+
+## How the drag could be made smoother (2026-12-03)
+
+Read off the code, not measured again. What happens today when a dragged card comes over another
+card or enters a column:
+
+- The library tells every card that what is under the dragged one has changed, and every card is
+  drawn again: 664 of them on the board of the measurement. The content of a card is kept from one
+  drawing to the next; what is drawn again is the thin part around it that the library moves.
+- When the card enters another column, the board itself is drawn again, and with it every column,
+  each with a new list of its cards, also the columns that nothing happened to.
+- The library decides what the card is over by comparing it with every card and every column of
+  the board, on every movement of the pointer.
+
+Three steps, in the order of what they cost and risk:
+
+1. Draw a column again only when its cards changed: keep its list from one drawing to the next,
+   and what it is handed besides. A move then touches the two columns it concerns. Small, and no
+   behavior changes.
+2. Let the browser leave out what is not on screen: cards outside the visible part of a column
+   are then neither laid out nor painted. One line of style for each card, with an estimate of
+   its height. It helps the browser's part of the work and not the app's.
+3. Hold only the visible cards of a long column in the page at all. That is the step that takes a
+   column of 400 off the list of what is slow, and the only one that does: with it about fifteen
+   cards exist where 400 do now. It is also the one that can break things: dragging by keyboard,
+   scrolling while a card is dragged, and a card that enters a part of a column that is not there
+   yet. It needs either a library for it, which is a production dependency and the owner's word,
+   or code of our own for cards of unequal height.
+
+Before any of it: measure where the 50 to 90 ms go, with the way the frames were measured above.
+Steps 1 and 2 are for before a release if the owner wants them; step 3 is for after one. A board
+with one column of 400 came from a project in which most items had no status, and is unusual.
+
+The owner said on 2026-12-03 that this is to be a pull request of its own, and left open whether
+it comes before or after 1.0.0.

@@ -72,8 +72,10 @@ test("INV-5: a workspace with a change that cannot be finished stays closed, say
   // The workspace is not held while it waits for the answer.
   expect(await readdir(join(folder, ".napkid"))).not.toContain("lock")
 
-  // Trying again changes nothing while the file is what it is.
+  // Trying again changes nothing while the file is what it is, and the screen says that it was tried.
+  await expect(screen.getByRole("status")).toBeEmpty()
   await screen.getByRole("button", { name: "Try again" }).click()
+  await expect(screen.getByRole("status")).toHaveText("Tried again just now. The change still cannot be completed.")
   await expect(screen).toBeVisible()
   await expect(page.getByRole("tab", { name: "Board" })).toHaveCount(0)
   expect(await issueText(folder)).toBe(current)

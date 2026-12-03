@@ -17,7 +17,13 @@ export type OpenTrouble =
       readonly token: string
       readonly message: string
     }
-  | { readonly kind: "recovery"; readonly request: OpenWorkspaceRequest; readonly change: InterruptedChange }
+  | {
+      readonly kind: "recovery"
+      readonly request: OpenWorkspaceRequest
+      readonly change: InterruptedChange
+      /** A try came back with this same change: the screen says that it was tried (spec 10.5). */
+      readonly again: boolean
+    }
 
 function troubleOf(request: OpenWorkspaceRequest, error: IpcError): OpenTrouble | null {
   const details = typeof error.details === "object" && error.details !== null ? error.details : {}
@@ -27,7 +33,7 @@ function troubleOf(request: OpenWorkspaceRequest, error: IpcError): OpenTrouble 
   if (error.code === "WORKSPACE_RECOVERY_REQUIRED") {
     const change = InterruptedChangeSchema.safeParse(error.details)
     if (change.success) {
-      return { kind: "recovery", request, change: change.data }
+      return { kind: "recovery", request, change: change.data, again: false }
     }
   }
   return null
@@ -66,7 +72,11 @@ export function useWorkspaceFlows(mayLeave: () => Promise<boolean>) {
         return
       }
       const found = troubleOf(request, result.error)
-      setTrouble(found)
+      setTrouble((before) =>
+        found?.kind === "recovery"
+          ? { ...found, again: before?.kind === "recovery" && before.change.id === found.change.id }
+          : found,
+      )
       setFailure(found === null ? result.error.message : null)
     },
     [openWorkspace, mayLeave, announce],

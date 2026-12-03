@@ -3,8 +3,8 @@ import { useWorkspace } from "@/app/stores"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogActions } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { InterruptedChangeDialog } from "@/features/recovery/InterruptedChange"
-import type { WorkspaceFlows } from "./use-workspace-flows"
+import { InterruptedChangeDialog, type Settling } from "@/features/recovery/InterruptedChange"
+import type { OpenTrouble, WorkspaceFlows } from "./use-workspace-flows"
 
 function CreateWorkspaceDialog({ flows }: { flows: WorkspaceFlows }) {
   const createWorkspace = useWorkspace((state) => state.createWorkspace)
@@ -68,8 +68,18 @@ function CreateWorkspaceDialog({ flows }: { flows: WorkspaceFlows }) {
 
 function TroubleDialog({ flows }: { flows: WorkspaceFlows }) {
   const trouble = flows.trouble
+  // Which of the two ways on is under way. The answer can take as long as a disk takes (spec 10.5).
+  const [settling, setSettling] = useState<Settling | null>(null)
   if (trouble === null) {
     return null
+  }
+  async function settle(way: Settling, request: OpenTrouble["request"]): Promise<void> {
+    setSettling(way)
+    try {
+      await flows.open(request)
+    } finally {
+      setSettling(null)
+    }
   }
   if (trouble.kind === "takeover") {
     return (
@@ -93,9 +103,11 @@ function TroubleDialog({ flows }: { flows: WorkspaceFlows }) {
   return (
     <InterruptedChangeDialog
       change={trouble.change}
+      settling={settling}
+      triedAgain={trouble.again}
       onCancel={flows.dismissTrouble}
-      onRetry={() => void flows.open(trouble.request)}
-      onSetAside={() => void flows.open({ ...trouble.request, setAside: trouble.change.id })}
+      onRetry={() => void settle("retry", trouble.request)}
+      onSetAside={() => void settle("set-aside", { ...trouble.request, setAside: trouble.change.id })}
     />
   )
 }

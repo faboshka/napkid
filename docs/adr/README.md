@@ -32,11 +32,11 @@ for its status; a later record supersedes it. Start a new one from
 | [0023](0023-configuration-changes.md) | Configuration changes: edited in place, one transaction, a history of versions | Accepted |
 | [0024](0024-configuration-open-points.md) | Configuration: what the spec left open | Accepted |
 | [0025](0025-svg-attachments-are-shown-as-images.md) | SVG attachments are shown as images | Accepted |
-| [0026](0026-hardening-and-release-open-points.md) | Hardening and release: what the spec left open | Proposed |
+| [0026](0026-hardening-and-release-open-points.md) | Hardening and release: what the spec left open | Accepted |
 | [0027](0027-github-migrator-in-the-repository.md) | The GitHub migrator is built now, as a second program in this repository | Accepted |
-| [0028](0028-github-adapter-and-extraction-open-points.md) | The GitHub adapter and the extraction: what the migrator's specification left open | Proposed |
-| [0029](0029-a-workspace-written-in-one-go.md) | A workspace written in one go: `populateWorkspace` in the core | Proposed |
-| [0030](0030-baseline-migrator-open-points.md) | The baseline migrator: what its specification left open | Proposed |
-| [0031](0031-attachments-open-points.md) | Attachments of the migrator: what its specification left open | Proposed |
-| [0032](0032-historical-activity-open-points.md) | Historical activity of the migrator: what its specification left open | Proposed |
-| [0033](0033-migrator-hardening-and-distribution-open-points.md) | Hardening and distribution of the migrator: what its specification left open | Proposed |
+| [0028](0028-github-adapter-and-extraction-open-points.md) | The GitHub adapter and the extraction: what the migrator's specification left open | Accepted |
+| [0029](0029-a-workspace-written-in-one-go.md) | A workspace written in one go: `populateWorkspace` in the core | Accepted |
+| [0030](0030-baseline-migrator-open-points.md) | The baseline migrator: what its specification left open | Accepted |
+| [0031](0031-attachments-open-points.md) | Attachments of the migrator: what its specification left open | Accepted |
+| [0032](0032-historical-activity-open-points.md) | Historical activity of the migrator: what its specification left open | Accepted |
+| [0033](0033-migrator-hardening-and-distribution-open-points.md) | Hardening and distribution of the migrator: what its specification left open | Accepted |
