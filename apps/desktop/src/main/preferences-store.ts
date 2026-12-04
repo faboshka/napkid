@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto"
 import { mkdir, readdir, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
-import { PanelWidthSchema, type Preferences, ThemePreferenceSchema } from "@napkid/contracts"
+import { PanelWidthSchema, type Preferences, ThemePreferenceSchema, UpdatesOrderSchema } from "@napkid/contracts"
 import { createNodeFileSystem, type FileSystem, writeFileDurable } from "@napkid/core"
 import { z } from "zod"
 
 const FILE_NAME = "preferences.json"
 const FORMAT = 1
 
-export const DEFAULT_PREFERENCES: Preferences = { theme: "system", panelWidth: null }
+export const DEFAULT_PREFERENCES: Preferences = { theme: "system", panelWidth: null, updatesOrder: "oldest-first" }
 
 /**
  * Where the window was and how large, when it was last closed (spec 12.13). The position and the size
@@ -47,6 +47,8 @@ const RecentEntrySchema = z.object({ path: z.string().min(1), name: z.string(), 
 const StoredPreferencesSchema = z.object({
   theme: ThemePreferenceSchema.catch(DEFAULT_PREFERENCES.theme),
   panelWidth: PanelWidthSchema.nullable().catch(null),
+  // A file from before this preference existed has none: it gets the default, as a damaged value does.
+  updatesOrder: UpdatesOrderSchema.catch(DEFAULT_PREFERENCES.updatesOrder),
   window: WindowStateSchema.nullable().catch(null),
   recent: z.array(RecentEntrySchema).catch([]),
 })
@@ -108,11 +110,12 @@ async function writeDurably(directory: string, files: FileSystem, stored: Stored
     }
   }
   // What was never set is left out, so the file says only what somebody chose.
-  const { panelWidth, ...chosen } = stored.preferences
+  const { panelWidth, updatesOrder, ...chosen } = stored.preferences
   const content = {
     format: FORMAT,
     ...chosen,
     ...(panelWidth === null ? {} : { panelWidth }),
+    ...(updatesOrder === DEFAULT_PREFERENCES.updatesOrder ? {} : { updatesOrder }),
     ...(stored.window === null ? {} : { window: stored.window }),
     ...(stored.recent.length === 0 ? {} : { recent: stored.recent }),
   }

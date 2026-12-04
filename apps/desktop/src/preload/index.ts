@@ -31,6 +31,7 @@ const api: NapkidApi = {
     openExternalLink: call(IPC_CHANNELS.appOpenExternalLink),
     setCloseGuard: call(IPC_CHANNELS.appSetCloseGuard),
     answerCloseRequest: call(IPC_CHANNELS.appAnswerCloseRequest),
+    reportPageFailure: call(IPC_CHANNELS.appReportPageFailure),
     onCloseRequested: (listener) => subscription<undefined>(IPC_EVENTS.appCloseRequested)(() => listener()),
   },
   workspace: {

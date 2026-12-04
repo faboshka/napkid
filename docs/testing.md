@@ -271,6 +271,15 @@ Things to know when writing one:
 - A key name is not a key press. `Shift+z` holds Shift and sends the key of an unshifted `z`, which
   no keyboard does; the editor reads that as Ctrl+Z. Write the key that the keyboard would send:
   `Shift+Z`.
+- What depends on the styles is tested here and nowhere else: the component tests apply no styles,
+  so there a hidden button shows and every box is at 0, 0. `e2e/interface.spec.ts` reads sizes,
+  places, and colors of the built app: the arrow of a list inside its box, a tab and its close
+  button as one box, the title of an issue as text until it is pointed at.
+- The pointer stays where the last click left it, and what is under it looks the way it does under a
+  pointer. A test that reads a color, or whether something shows, takes the pointer to a corner of
+  the window first.
+- The page has no way to the clipboard. Text is pasted by the main process: `clipboard.writeText`
+  and then `webContents.paste()`, through `electron.evaluate`.
 - Each board test gets a temporary folder as its workspace and changes files in it the way another
   program would: with `writeFile` and `rm`, while the app is running. What the watcher makes of that
   is awaited with assertions that retry, never with a pause.

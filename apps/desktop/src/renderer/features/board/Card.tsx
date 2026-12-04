@@ -68,8 +68,9 @@ const CARD = "rounded-md border bg-card p-3 text-card-foreground shadow-xs"
 
 /**
  * A card on the board (spec 12.3). A click opens the issue in the side panel; the middle button,
- * Ctrl/Cmd+click, the expand button, and the context menu open its tab. It can be dragged with the
- * pointer or the keyboard unless dragging is switched off.
+ * Ctrl/Cmd+click, the expand button, and the context menu open its tab. The context menu also
+ * archives the issue and moves it to the trash. It can be dragged with the pointer or the keyboard
+ * unless dragging is switched off.
  */
 export function Card({ issue, config, draggable }: CardProps & { readonly draggable: boolean }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -200,6 +201,10 @@ const CardItem = memo(function CardItem({
           items={[
             { id: "panel", label: "Open in side panel", onSelect: () => navigation.openInPanel(issue.id) },
             { id: "tab", label: "Open in tab", onSelect: () => navigation.openInTab(issue.id) },
+            // The same two as in the menu of the issue view, with the same question about unsaved
+            // text. A refusal is shown in the view of the issue, which is opened for it.
+            { id: "archive", label: "Archive", onSelect: () => void navigation.sendAway(issue.id, "archive") },
+            { id: "trash", label: "Move to trash", onSelect: () => void navigation.sendAway(issue.id, "trash") },
           ]}
         />
       )}

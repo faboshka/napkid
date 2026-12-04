@@ -36,8 +36,11 @@ archiving**.
 
 ## The Archive and Trash tabs
 
-**Archive** and **Trash** in the toolbar open the lists, newest first. An entry opens the issue to
-read: archived and trashed issues cannot be edited until they are back on the board.
+**Archive** and **Trash**, at the top of the window, open the lists, newest first. An entry opens
+the issue to read: archived and trashed issues cannot be edited until they are back on the board.
+
+The box above a list narrows it to the issues whose title holds the text, or to a number (`42` or
+`#42`), as quick find does on the board. It does not search descriptions.
 
 The Trash tab also shows how much room the trash takes: issue files, history, and attachments.
 

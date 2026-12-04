@@ -6,6 +6,7 @@ import { PromptHost } from "@/features/prompts/PromptHost"
 import { ThemeSwitcher } from "@/features/theme/ThemeSwitcher"
 import { useWorkspaceFlows } from "@/features/workspace/use-workspace-flows"
 import { WelcomeScreen } from "@/features/workspace/WelcomeScreen"
+import { WorkspaceActions } from "@/features/workspace/WorkspaceActions"
 import { WorkspaceDialogs } from "@/features/workspace/WorkspaceDialogs"
 import { useAppStore } from "./AppStoreContext"
 import { useNavigation, useUi, useWorkspace } from "./stores"
@@ -65,22 +66,22 @@ export function AppShell({ api }: { api: NapkidApi }) {
   return (
     <div className="flex h-full flex-col">
       <header className="flex h-12 shrink-0 items-center justify-between gap-4 border-b px-4">
-        <span dir="auto" className="truncate text-sm font-semibold">
+        <span dir="auto" className="min-w-0 truncate text-sm font-semibold">
           {workspace === null ? "napkid" : workspace.config.workspace.name}
         </span>
         {/* With a workspace open the theme is in Settings (spec 12.8). */}
-        {workspace === null && <ThemeSwitcher />}
+        {workspace === null ? (
+          <ThemeSwitcher />
+        ) : (
+          <WorkspaceActions onCloseWorkspace={() => void navigation.closeWorkspace()} />
+        )}
       </header>
       {appError !== null && <Notice message={appError.message} />}
       {error !== null && <Notice message={error.message} onDismiss={dismissError} />}
       {notice !== null && <Notice message={notice} onDismiss={dismissNotice} />}
       {flows.failure !== null && <Notice message={flows.failure} onDismiss={flows.dismissFailure} />}
       <div className="min-h-0 flex-1 overflow-auto">
-        {!ready ? null : workspace === null ? (
-          <WelcomeScreen flows={flows} />
-        ) : (
-          <WorkspaceView onCloseWorkspace={() => void navigation.closeWorkspace()} />
-        )}
+        {!ready ? null : workspace === null ? <WelcomeScreen flows={flows} /> : <WorkspaceView />}
       </div>
       <WorkspaceDialogs flows={flows} />
       <PromptHost />

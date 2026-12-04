@@ -3,11 +3,15 @@ import {
   AppInfoSchema,
   appCalls,
   EXTERNAL_LINK_MAX_LENGTH,
+  PAGE_FAILURE_MAX_LINE_LENGTH,
+  PAGE_FAILURE_MAX_LINES,
+  PageFailureReportSchema,
   PANEL_WIDTH_MAX,
   PANEL_WIDTH_MIN,
   PreferencesSchema,
   SetPreferenceRequestSchema,
   ThemePreferenceSchema,
+  UpdatesOrderSchema,
 } from "./app"
 import {
   attachmentCalls,
@@ -70,14 +74,37 @@ describe("app.setPreference request", () => {
   })
 })
 
+describe("app.setPreference request for the order of updates", () => {
+  it("accepts the two orders and nothing else (spec 12.13)", () => {
+    const order = (value: unknown) => SetPreferenceRequestSchema.safeParse({ key: "updatesOrder", value }).success
+    expect(order("oldest-first")).toBe(true)
+    expect(order("newest-first")).toBe(true)
+    expect(order("newest")).toBe(false)
+    expect(order(true)).toBe(false)
+    expect(order(null)).toBe(false)
+    // The value of one preference is not taken for another.
+    expect(SetPreferenceRequestSchema.safeParse({ key: "theme", value: "newest-first" }).success).toBe(false)
+    expect(SetPreferenceRequestSchema.safeParse({ key: "updatesOrder", value: "dark" }).success).toBe(false)
+  })
+})
+
 describe("the preferences the window reads", () => {
+  const read = { theme: "dark", panelWidth: null, updatesOrder: "oldest-first" }
+
   it("hold the theme and the width of the side panel, which is null until the user gave it one", () => {
-    expect(PreferencesSchema.parse({ theme: "dark", panelWidth: null })).toEqual({ theme: "dark", panelWidth: null })
-    expect(PreferencesSchema.safeParse({ theme: "dark", panelWidth: 640 }).success).toBe(true)
-    expect(PreferencesSchema.safeParse({ theme: "dark" }).success).toBe(false)
-    expect(PreferencesSchema.safeParse({ theme: "dark", panelWidth: 10 }).success).toBe(false)
+    expect(PreferencesSchema.parse(read)).toEqual(read)
+    expect(PreferencesSchema.safeParse({ ...read, panelWidth: 640 }).success).toBe(true)
+    expect(PreferencesSchema.safeParse({ theme: "dark", updatesOrder: "oldest-first" }).success).toBe(false)
+    expect(PreferencesSchema.safeParse({ ...read, panelWidth: 10 }).success).toBe(false)
     // Where the window is on the screen is the main process's to know.
-    expect(PreferencesSchema.safeParse({ theme: "dark", panelWidth: null, window: {} }).success).toBe(false)
+    expect(PreferencesSchema.safeParse({ ...read, window: {} }).success).toBe(false)
+  })
+
+  it("hold the order an issue view starts with, one of two (spec 12.5)", () => {
+    expect(UpdatesOrderSchema.options).toEqual(["oldest-first", "newest-first"])
+    expect(PreferencesSchema.safeParse({ ...read, updatesOrder: "newest-first" }).success).toBe(true)
+    expect(PreferencesSchema.safeParse({ theme: "dark", panelWidth: null }).success).toBe(false)
+    expect(PreferencesSchema.safeParse({ ...read, updatesOrder: "newest" }).success).toBe(false)
   })
 })
 
@@ -94,6 +121,49 @@ describe("app.openExternalLink", () => {
       expect(response.safeParse({ outcome }).success).toBe(true)
     }
     expect(response.safeParse({ outcome: "navigated" }).success).toBe(false)
+  })
+})
+
+describe("app.reportPageFailure", () => {
+  const report = { name: "TypeError", stack: ["at Card (app://napkid/assets/index.js:1:2)"], components: ["at Card"] }
+  const accepts = (value: unknown) => PageFailureReportSchema.safeParse(value).success
+
+  it("takes the kind of an error and the lines of two stacks, and nothing else (spec 12.15)", () => {
+    expect(accepts(report)).toBe(true)
+    expect(accepts({ ...report, stack: [], components: [] })).toBe(true)
+    expect(accepts({ ...report, name: "napkid.StorageError" })).toBe(true)
+    // No place for the message of the error: it can quote the text of an issue.
+    expect(accepts({ ...report, message: "The title of an issue" })).toBe(false)
+    expect(accepts({ name: "TypeError", stack: [] })).toBe(false)
+    expect(appCalls.reportPageFailure.response.safeParse(null).success).toBe(true)
+  })
+
+  it("takes only lines that say where, one line each, of limited length and number", () => {
+    const stack = (lines: unknown) => accepts({ ...report, stack: lines }) && accepts({ ...report, components: lines })
+    expect(stack(["at Card"])).toBe(true)
+    expect(stack(["The title of an issue"])).toBe(false)
+    expect(stack(["TypeError: The title of an issue"])).toBe(false)
+    expect(stack(["at Card\nThe title of an issue"])).toBe(false)
+    expect(stack(["at Card\rThe title of an issue"])).toBe(false)
+    expect(stack(["  at Card"])).toBe(false)
+    expect(stack(["at "])).toBe(false)
+    expect(stack([`at ${"x".repeat(PAGE_FAILURE_MAX_LINE_LENGTH - 3)}`])).toBe(true)
+    expect(stack([`at ${"x".repeat(PAGE_FAILURE_MAX_LINE_LENGTH - 2)}`])).toBe(false)
+    expect(stack(Array.from({ length: PAGE_FAILURE_MAX_LINES }, () => "at Card"))).toBe(true)
+    expect(stack(Array.from({ length: PAGE_FAILURE_MAX_LINES + 1 }, () => "at Card"))).toBe(false)
+    expect(stack("at Card")).toBe(false)
+  })
+
+  it("takes only a name that code would write", () => {
+    const name = (value: unknown) => accepts({ ...report, name: value })
+    expect(name("Error")).toBe(true)
+    expect(name("$Error_2")).toBe(true)
+    expect(name("The title of an issue")).toBe(false)
+    expect(name("Error: text")).toBe(false)
+    expect(name("")).toBe(false)
+    expect(name("E".repeat(81))).toBe(false)
+    expect(name("Type\nError")).toBe(false)
+    expect(name(null)).toBe(false)
   })
 })
 

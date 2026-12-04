@@ -33,7 +33,9 @@ Lists:
    its name is the canonical one. A name that is not canonical is listed and never acted on.
 6. A list is read when its tab is shown and on Refresh. Nothing of it is kept while the tab is not
    on screen, so a change elsewhere never makes the app read a folder nobody is looking at.
-7. The toolbar's Refresh reads the lists again. They have no button of their own.
+7. The toolbar's Refresh reads the lists again. They have no button of their own. Since 2026-12-03
+   Refresh is in the header of the window, on every tab
+   ([ADR 0034](0034-interface-before-the-first-release.md)).
 
 Moving and deleting:
 

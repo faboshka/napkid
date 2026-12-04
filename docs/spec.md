@@ -955,7 +955,8 @@ position would be ambiguous. The UI says so. Status can still be changed in the 
 ### 8.5 Updates
 
 - An update has a unique ID (a random UUID), a creation time, Markdown content, and optionally
-  `edited_at` and `deleted_at`. Updates are stored and shown oldest first; new ones are appended.
+  `edited_at` and `deleted_at`. Updates are stored oldest first; new ones are appended. They are shown
+  oldest first unless the other order is preferred or chosen (12.5); that is about the screen alone.
 - Editing keeps the ID and creation time, sets `edited_at`, and marks the heading `(edited)`.
 - Deleting leaves a visible tombstone; the content stays recoverable from history:
 
@@ -1537,6 +1538,11 @@ V1 does no automatic three-way text merge.
 - A tab bar at the top. The Board tab is permanent and cannot be closed. Other tabs are closable and
   session-only: issue tabs, and one tab each for Archive, Trash, Settings, and Problems.
 - The title bar shows the workspace name.
+- With a workspace open, the header of the window shows its name and, at its right, what belongs to
+  the workspace as a whole: Problems while there are any, Archive, Trash, Settings, Refresh, and Close
+  workspace. They are there on every tab. On a narrow window Archive, Trash, and Settings are shown
+  by their pictures alone and keep their names for assistive technology. (Changed on 2026-12-03,
+  ADR 0034: they were in the toolbar of the board.)
 - With no workspace open, a welcome screen offers Create workspace, Open workspace, and the recent list.
 
 ### 12.2 Board
@@ -1546,8 +1552,9 @@ V1 does no automatic three-way text merge.
 - A column shows: status name, status color, count of visible issues, cards, an Add Issue action, and
   an empty state.
 - Columns can be collapsed. Collapse state is session-only.
-- A toolbar holds New Issue, quick find, filters, sort, Refresh, and access to Archive, Trash, Settings,
-  Problems, and workspace switching.
+- A toolbar holds what acts on the board: New Issue, quick find, filters, and sort. It shows with the
+  Board tab and on no other tab. Refresh and the way to Archive, Trash, Settings, Problems, and to
+  another workspace are in the header (12.1).
 
 ### 12.3 Cards
 
@@ -1560,7 +1567,7 @@ V1 does no automatic three-way text merge.
 |---|---|
 | Click, or Enter on a focused card | Open the issue in the side panel |
 | Middle click, Ctrl/Cmd+click, or the card's expand action | Open or focus the issue's tab |
-| Context menu | Offers both: open in the side panel, open in a tab |
+| Context menu | Open in the side panel, open in a tab, Archive, Move to trash. The last two act as in the issue view (12.5, 12.9) and open no view. When one of them is refused, the reason is shown in the view of the issue: in its tab when it has one, otherwise in the side panel, which opens for it (INV-13). |
 | Drag | Move or reorder, when allowed (8.4) |
 
 Keyboard dragging provided by the drag-and-drop library SHOULD be enabled. Space picks a card up and
@@ -1581,25 +1588,43 @@ puts it down; Enter is left for opening.
   there has unsaved content and no tab, it gets a tab, opened in the background.
 - A tab is also closed by a middle click on it. A tab whose issue is no longer on the board stays, with
   a notice in place of the issue.
+- A tab and its close button are one box, which takes one color when it is selected or under the
+  pointer. The close button of a tab that is not selected shows while the pointer or the focus is on
+  the tab. It keeps its place while it does not show, so a tab keeps its width.
 
 ### 12.5 Issue view
 
-- Header: ID, title (editable), status, and a menu with Archive, Move to trash, Reveal in file manager,
+- Header: ID, title (editable), and a menu with Archive, Move to trash, Reveal in file manager,
   Copy file path. The last two are done by the main process: the page never learns the path (14.4).
-- Metadata: priority, due date, tags (per configuration), created and updated times, lifecycle times.
+- The title reads as text, on as many lines as it needs, and is a field all the same: under the
+  pointer it is marked as one, and a click or the keyboard changes it. Enter saves it. A title is one
+  line (6.3), so a line break that is pasted into it becomes a space.
+- Metadata: status, priority, due date, tags (per configuration), each named beside its control, then
+  the created and updated times and the lifecycle times. The tags of the issue are shown in the box
+  in which a tag is added.
+- In a tab on a wide window the metadata is a column at the right, set off from the main column by a
+  line. The parts of the main column (description, updates, attachments, history) are set off from
+  each other by a line as well, in the side panel too.
 - Description: Preview and Write modes. Preview is the default when opening. Write mode has Save and
   Cancel. While text is being edited, Preview shows the unsaved text, and Save and Cancel stay in
   reach. A view that opens on an issue with a draft opens in Write mode.
 - Warnings of the issue (6.8) are listed with the fields.
-- Updates: oldest first, each with Edit and Delete; an editor for a new update at the end; tombstones
-  with Restore. Each update that is being edited has a draft of its own, with the conflict handling
-  of 11.5. Unsaved text for an update that another program removed from the file stays on screen until
-  the user discards it.
+- Updates: each with Edit and Delete; an editor for a new update; tombstones with Restore. Each
+  update that is being edited has a draft of its own, with the conflict handling of 11.5. Unsaved
+  text for an update that another program removed from the file stays on screen until the user
+  discards it.
+- The order of the updates on screen is oldest first or newest first. An issue opens in the order
+  that is preferred, which is an application preference set in Settings (12.8, 12.13) and oldest
+  first until it is changed. An issue with two updates or more offers the other order. That choice is
+  for the one issue and lasts while the issue is open in the side panel or in a tab; it is stored
+  nowhere, and the issue opens as preferred the next time. The editor for a new update is where a new
+  update lands: after the list when it is oldest first, before it when it is newest first. The file
+  keeps the updates oldest first whatever the screen shows (8.5). (Added on 2026-12-03, ADR 0034.)
 - Attachments list (8.6). Files dropped on the issue view or pasted into it are attached.
 - History: Activity and Versions (section 9), closed until the user opens it.
 - Archived and trashed issues show a read-only view with Unarchive or Restore: the fields, the
-  lifecycle times, the description, the updates, the names of the attachments, and the number of
-  revisions. Attached images are shown as on the board. The same view takes the place of an issue
+  lifecycle times, the description, the updates in the preferred order, the names of the attachments,
+  and the number of revisions. Attached images are shown as on the board. The same view takes the place of an issue
   in a panel or a tab when that issue is archived or trashed, by the user or automatically.
 - Archive and Move to trash are offered while the issue file can be changed. Move to trash asks
   nothing: the trash is the way back.
@@ -1626,8 +1651,16 @@ puts it down; Enter is left for opening.
 - Archive (8.8) and Trash (8.10) are lists with their actions; details load on demand. A list is
   read from disk when its tab is shown and on Refresh, and nothing of it is kept while the tab is
   not on screen. The newest entry is first.
+- Each of the two lists has a find box that works as quick find does on the board (12.7): it narrows
+  the list to the entries whose title contains the text (case-insensitive) or whose ID matches (`42`
+  or `#42`), and says how many of how many it shows. A file that cannot be read has no title and is
+  found by its name. It looks through the list that was read and asks nothing of the disk; it is not
+  full-text search. The text is kept while the tab is open, and the issue that is shown beside the
+  list stays while its row is not among what was found. Empty Trash empties the trash, whatever is
+  looked for. (Added on 2026-12-03, on the owner's decision.)
 - Settings has two parts. Workspace: name, statuses, priorities, field modes and visibility, tags
-  (rename, merge), archiving, configuration history (list, preview, restore). Application: theme.
+  (rename, merge), archiving, configuration history (list, preview, restore). Application: theme,
+  order of updates (12.5).
 - The workspace part is a form with one Save: one save is one version of the configuration (7.8)
   and, where it rewrites issues, one transaction (7.7). A save that rewrites issue files says how
   many at most and asks first; while it writes, its progress is shown and nothing else can be
@@ -1691,8 +1724,8 @@ clears the unsaved state. Cancel leaves everything as it was.
   View (Theme, Refresh; developer tools in development builds only), Help (About with version, open the
   log folder, open the releases page through the external-link flow of 14.6).
 - Application preferences live in the OS user-data directory, are validated on load, and are written
-  durably: recent workspaces, window size and position, theme, side panel width. They are not workspace
-  data and have no history.
+  durably: recent workspaces, window size and position, theme, side panel width, order of updates.
+  They are not workspace data and have no history.
 - The main process writes a local, size-limited log file in the user-data directory. Logs are never
   uploaded. They contain paths and error details, not issue content.
 - As built:
@@ -1712,12 +1745,16 @@ clears the unsaved state. Cancel leaves everything as it was.
   - The width of the side panel is a preference the window reads at its start and writes half a
     second after the user stopped changing it. A value in the preferences file that makes no sense
     is dropped by itself; the others stay.
+  - The order of updates is written when it is changed in Settings. It is in the file only while it
+    is not oldest first, and a file without it, or with a value that is neither of the two, means
+    oldest first.
+  - A page that failed while it was drawn has an entry of its own in the log (12.15).
 
 ### 12.14 Frontend state
 
 - Zustand, two stores to start with. No Redux, no query-caching library.
 - UI store: active tab, open tabs, side panel state, selection, quick find, filters, sort, collapsed
-  columns.
+  columns, the order of updates chosen for an open issue, what is looked for in Archive and Trash.
 - Issue store: active issue summaries, loaded issue details, drafts, unsaved flags, pending operations,
   conflict states, loaded versions.
 - The core is authoritative for committed data. The stores are a projection plus drafts. Nothing is
@@ -1737,7 +1774,15 @@ Added on 2026-12-03, on the owner's decision.
   fails again at once.
 - The screen needs nothing of the app that could itself have failed. It covers failures while the
   page is drawn only; a failed operation is reported where it was asked for, as everywhere (10.6).
-  Nothing of it is written to the log, which holds no issue content (12.13).
+- Where it failed is written to the log (12.13). The page tells the main process the name of the kind
+  of error, the lines of its stack that say where it was thrown, and the components around it, and
+  the main process takes nothing else: a name as code writes one, and lines that start with `at`,
+  forty of each kind at most and three hundred characters each. The message of the error is not
+  written. A message can quote what it failed on, which may be the text of an issue, and the log
+  holds no issue content. A draw that failed in several places at once is one entry, with the first
+  of them. The screen says that the log has it once the main process has said so, and where the log
+  is found; a report that fails changes nothing on the screen. (Changed on 2026-12-03, on the
+  owner's decision: until then nothing of it was written to the log.)
 
 ---
 
@@ -1763,7 +1808,7 @@ Illustrative; the final API is small, typed, and organized by feature.
 
 | Group | Operations |
 |---|---|
-| app | getInfo, getPreferences, setPreference (the theme, the width of the side panel), openExternalLink, setCloseGuard, answerCloseRequest |
+| app | getInfo, getPreferences, setPreference (the theme, the width of the side panel, the order of updates), openExternalLink, setCloseGuard, answerCloseRequest, reportPageFailure (12.15) |
 | workspace | create, open, close, listRecent, getConfig, getConfigUsage, updateConfig, refresh, getProblems, openProblem, revealProblem (11.6), retryPending (10.4) |
 | issues | listActive, get, create, applyChange (fields, description, and updates), move, reveal, copyPath |
 | lifecycle | archive, unarchive, trash, restoreFromTrash, deletePermanently, emptyTrash, listArchived, listTrashed, get (an archived or trashed issue in full), getTrashUsage, archiveCompleted (8.9) |

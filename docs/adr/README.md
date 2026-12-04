@@ -40,3 +40,4 @@ for its status; a later record supersedes it. Start a new one from
 | [0031](0031-attachments-open-points.md) | Attachments of the migrator: what its specification left open | Accepted |
 | [0032](0032-historical-activity-open-points.md) | Historical activity of the migrator: what its specification left open | Accepted |
 | [0033](0033-migrator-hardening-and-distribution-open-points.md) | Hardening and distribution of the migrator: what its specification left open | Accepted |
+| [0034](0034-interface-before-the-first-release.md) | The interface before the first release: places, the issue view, and what the owner's list left open | Accepted |

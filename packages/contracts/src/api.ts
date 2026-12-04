@@ -4,6 +4,7 @@ import type {
   CloseGuardRequest,
   ExternalLinkRequest,
   ExternalLinkResult,
+  PageFailureReport,
   Preferences,
   SetPreferenceRequest,
   ThemeChangedEvent,
@@ -80,6 +81,8 @@ export interface NapkidApi {
     /** Tells the main process whether closing the window has to wait for an answer (spec 12.9). */
     setCloseGuard(request: CloseGuardRequest): Promise<IpcResult<null>>
     answerCloseRequest(request: CloseAnswer): Promise<IpcResult<null>>
+    /** Has the main process write to the log where the page failed while it was drawn (spec 12.15). */
+    reportPageFailure(request: PageFailureReport): Promise<IpcResult<null>>
     /** The user wants to close the window while the guard is on. */
     onCloseRequested(listener: () => void): Unsubscribe
   }

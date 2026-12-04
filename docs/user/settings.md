@@ -1,6 +1,6 @@
 # Settings and themes
 
-**Settings** in the toolbar opens a tab with two parts: the settings of the workspace, which are
+**Settings**, at the top of the window, opens a tab with two parts: the settings of the workspace, which are
 stored in the workspace (`.napkid/config.yaml`), and those of the application, which are stored on
 this computer.
 
@@ -56,6 +56,12 @@ with it. The choice is in **Settings**, in **View > Theme**, and on the welcome 
 at once and is remembered on this computer, for every workspace.
 
 The colors of statuses and priorities are yours and are the same in both themes.
+
+### Order of updates
+
+**Oldest first** or **Newest first**: the order in which an issue shows its updates when it is
+opened. An open issue can show the other order until it is closed
+([updates](issues.md#updates)). Nothing in a file changes with it.
 
 ### What else is remembered on this computer
 

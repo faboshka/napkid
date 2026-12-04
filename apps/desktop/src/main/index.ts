@@ -45,6 +45,7 @@ import { type ExternalLinkDependencies, openExternalLink } from "./external-link
 import { createIpcHandler, type IpcHandlerOptions, isTrustedSender } from "./ipc/ipc-handler"
 import { createLogFile, type LogFile } from "./log-file"
 import { buildMenuTemplate } from "./menu"
+import { pageFailureEntry } from "./page-failure"
 import { openPreferencesStore, type PreferencesStore, type WindowState } from "./preferences-store"
 import { buildContentSecurityPolicy } from "./security/content-security-policy"
 import { hardenSession, hardenWebContents } from "./security/harden"
@@ -292,7 +293,12 @@ function registerCalls(store: PreferencesStore): void {
       if (request.key === "theme") {
         return ok(await setTheme(store, request.value))
       }
-      await store.write({ ...store.current(), panelWidth: request.value })
+      const current = store.current()
+      await store.write(
+        request.key === "panelWidth"
+          ? { ...current, panelWidth: request.value }
+          : { ...current, updatesOrder: request.value },
+      )
       return ok(store.current())
     } catch (error) {
       reportInternalError("setPreference", error)
@@ -306,6 +312,10 @@ function registerCalls(store: PreferencesStore): void {
   })
   registerCall(appCalls.answerCloseRequest, (request) => {
     closeGuard.answer(request.proceed)
+    return ok(null)
+  })
+  registerCall(appCalls.reportPageFailure, (request) => {
+    log("error", pageFailureEntry(request))
     return ok(null)
   })
 }

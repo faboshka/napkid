@@ -265,3 +265,74 @@ test("archives a completed issue on its own when the workspace opens, says so, a
   expect(await exists(join(folder, ".napkid", "trash"))).toBe(false)
   expect(await issueText(folder, 3)).toBe(today)
 })
+
+test("archives and trashes from the menu of a card, with no view open, and finds them in the lists by title or number", async ({
+  launch,
+  folder,
+}) => {
+  const app = await launch()
+  const { page } = app
+  const errors = pageErrors(page)
+  await createWorkspace(app, folder, "From the card")
+  for (const title of ["Ship the installer", "Write the notes", "Shipped last week", "Thrown away"]) {
+    await createIssue(page, title)
+  }
+  const fromCard = async (id: number, item: string): Promise<void> => {
+    await page.getByRole("button", { name: new RegExp(`^Issue ${id}:`) }).click({ button: "right" })
+    await page.getByRole("menuitem", { name: item, exact: true }).click()
+    await expect(page.getByRole("button", { name: new RegExp(`^Issue ${id}:`) })).toHaveCount(0)
+  }
+
+  await fromCard(1, "Archive")
+  await fromCard(2, "Archive")
+  await fromCard(3, "Archive")
+  await fromCard(4, "Move to trash")
+
+  // Nothing was opened for it, and the files are where the lists read them from.
+  await expect(page.getByRole("complementary", { name: "Issue panel" })).toHaveCount(0)
+  await expect(page.getByRole("tab")).toHaveCount(1)
+  expect(await titles(page, "Backlog")).toEqual([])
+  for (const id of [1, 2, 3]) {
+    expect(await exists(stored(folder, "archive", id))).toBe(true)
+    expect(await exists(issuePath(folder, id))).toBe(false)
+  }
+  expect(await exists(stored(folder, "trash", 4))).toBe(true)
+
+  const list = await openList(page, "Archive")
+  const shown = (): Promise<string[]> =>
+    list
+      .getByRole("row")
+      .getByRole("button", { name: /^[A-Z]/ })
+      .allTextContents()
+  const titlesShown = async (): Promise<string[]> =>
+    (await shown()).filter((text) => text !== "Unarchive" && text !== "Move to trash").sort()
+  const find = list.getByRole("searchbox", { name: "Find in the archive" })
+  expect(await titlesShown()).toEqual(["Ship the installer", "Shipped last week", "Write the notes"])
+
+  await find.fill("ship")
+  await expect.poll(titlesShown).toEqual(["Ship the installer", "Shipped last week"])
+  await expect(list.getByRole("status")).toHaveText("2 of 3")
+  await find.fill("#2")
+  await expect.poll(titlesShown).toEqual(["Write the notes"])
+  await find.fill("nothing like it")
+  await expect(list.getByRole("status")).toHaveText("Nothing in the archive matches.")
+  await expect(list.getByRole("table")).toHaveCount(0)
+
+  // What was found can be acted on, and looking for something changes no file.
+  const before = await contents(folder)
+  await find.fill("notes")
+  expect(await contents(folder)).toEqual(before)
+  await list.getByRole("button", { name: "Unarchive issue 2" }).click()
+  await expect(list.getByRole("status")).toHaveText("Nothing in the archive matches.")
+  await find.fill("")
+  await expect.poll(titlesShown).toEqual(["Ship the installer", "Shipped last week"])
+
+  const trash = await openList(page, "Trash")
+  await trash.getByRole("searchbox", { name: "Find in the trash" }).fill("thrown")
+  await expect(trash.getByRole("status")).toHaveText("1 of 1")
+  await expect(trash.getByRole("button", { name: "Thrown away" })).toBeVisible()
+
+  await page.getByRole("tab", { name: "Board" }).click()
+  expect(await titles(page, "Backlog")).toEqual(["Write the notes"])
+  expect(errors).toEqual([])
+})

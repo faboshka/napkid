@@ -7,6 +7,7 @@ export const IPC_CHANNELS = {
   appOpenExternalLink: "app:openExternalLink",
   appSetCloseGuard: "app:setCloseGuard",
   appAnswerCloseRequest: "app:answerCloseRequest",
+  appReportPageFailure: "app:reportPageFailure",
   workspaceGetState: "workspace:getState",
   workspaceChooseFolder: "workspace:chooseFolder",
   workspaceCreate: "workspace:create",

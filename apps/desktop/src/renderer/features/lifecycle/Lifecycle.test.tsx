@@ -6,6 +6,7 @@ import { App } from "@/app/App"
 import { typeInEditor } from "@/test/editor"
 import { createFakeApi, type FakeApi, type FakeWorkspace, issue, update } from "@/test/fake-api"
 import { deletionMessage } from "./StoredIssue"
+import { matchesStoredFind } from "./StoredLists"
 
 const WORKSPACE: FakeWorkspace = {
   issues: [issue(1, { title: "First" }), issue(2, { title: "Second", status: "done" })],
@@ -191,6 +192,25 @@ describe("the Archive tab (spec 8.8, 12.8)", () => {
     expect(screen.queryByRole("article")).not.toBeInTheDocument()
   })
 
+  it("shows the updates of an archived issue in the order that is preferred (spec 12.5)", async () => {
+    const updates = { 5: [update("u-a", "Deployed on Friday."), update("u-b", "Checked on Monday.")] }
+    for (const [updatesOrder, expected] of [
+      ["oldest-first", ["Deployed on Friday.", "Checked on Monday."]],
+      ["newest-first", ["Checked on Monday.", "Deployed on Friday."]],
+    ] as const) {
+      const fake = createFakeApi({ workspace: { ...WORKSPACE, updates }, updatesOrder })
+      const { unmount } = render(<App api={fake.api} />)
+      const user = userEvent.setup()
+      const view = await openTab(user, "Archive")
+      await user.click(view.getByRole("button", { name: "Shipped" }))
+
+      const shown = within(await screen.findByRole("article", { name: "Issue 5, archived" }))
+      const items = within(shown.getByRole("region", { name: "Updates" })).getAllByRole("listitem")
+      expect(items.map((item) => item.querySelector("p:last-child")?.textContent)).toEqual(expected)
+      unmount()
+    }
+  })
+
   it("moves an issue from the archive to the trash, from its row and from its view", async () => {
     const { fake, user } = renderApp()
     const view = await openTab(user, "Archive")
@@ -255,6 +275,133 @@ describe("the Archive tab (spec 8.8, 12.8)", () => {
     await waitFor(() => expect(fake.calls).toContain("listArchived"))
     expect(fake.calls).toContain("refresh")
     expect(fake.calls).not.toContain("listTrashed")
+  })
+})
+
+describe("finding an issue in the Archive and in the Trash (spec 12.8)", () => {
+  const MANY: FakeWorkspace = {
+    ...WORKSPACE,
+    archived: [
+      issue(5, { title: "Shipped", status: "done" }),
+      issue(6, { title: "Old status", status: "retired" }),
+      issue(15, { title: "Ship the installer", status: "done" }),
+      issue(42, { title: "Write the notes", status: "done" }),
+    ],
+  }
+  const titles = (view: View) => rows(view).map((cells) => cells[1])
+  const findBox = (view: View, name = "Find in the archive") => view.getByRole("searchbox", { name })
+
+  it("narrows the list to the titles that contain the text, whatever the case", async () => {
+    const { fake, user } = renderApp(MANY)
+    const view = await openTab(user, "Archive")
+    expect(titles(view)).toHaveLength(4)
+    expect(view.queryByRole("status")).not.toBeInTheDocument()
+    const reads = fake.lifecycleRequests.length
+
+    await user.type(findBox(view), "  SHIP ")
+
+    expect(titles(view).sort()).toEqual(["Ship the installer", "Shipped"])
+    expect(view.getByRole("status")).toHaveTextContent("2 of 4")
+    // It looks through the list that was read, and asks the main process for nothing.
+    expect(fake.lifecycleRequests).toHaveLength(reads)
+
+    await user.clear(findBox(view))
+    expect(titles(view)).toHaveLength(4)
+    expect(view.queryByRole("status")).not.toBeInTheDocument()
+  })
+
+  it("finds an issue by its number, written 42 or #42, and not the numbers that only contain it", async () => {
+    const { user } = renderApp(MANY)
+    const view = await openTab(user, "Archive")
+
+    await user.type(findBox(view), "5")
+    expect(titles(view)).toEqual(["Shipped"])
+    await user.clear(findBox(view))
+    await user.type(findBox(view), "#42")
+    expect(titles(view)).toEqual(["Write the notes"])
+  })
+
+  it("says so when nothing matches, and offers no table", async () => {
+    const { user } = renderApp(MANY)
+    const view = await openTab(user, "Archive")
+
+    await user.type(findBox(view), "nowhere")
+
+    expect(view.getByRole("status")).toHaveTextContent("Nothing in the archive matches.")
+    expect(view.queryByRole("table")).not.toBeInTheDocument()
+    expect(findBox(view)).toHaveValue("nowhere")
+  })
+
+  it("keeps the issue that is shown beside the list while its row is not among what was found", async () => {
+    const { user } = renderApp(MANY)
+    const view = await openTab(user, "Archive")
+    await user.click(view.getByRole("button", { name: "Shipped" }))
+    await screen.findByRole("article", { name: "Issue 5, archived" })
+
+    await user.type(findBox(view), "notes")
+
+    expect(titles(view)).toEqual(["Write the notes"])
+    expect(screen.getByRole("article", { name: "Issue 5, archived" })).toBeVisible()
+  })
+
+  it("acts on the row that was found", async () => {
+    const { fake, user } = renderApp(MANY)
+    const view = await openTab(user, "Archive")
+    await user.type(findBox(view), "installer")
+
+    await user.click(view.getByRole("button", { name: "Unarchive issue 15" }))
+
+    await waitFor(() => expect(fake.stored("archive")).not.toContain(15))
+    await user.click(screen.getByRole("tab", { name: "Board" }))
+    expect(await card(15)).toBeVisible()
+  })
+
+  it("is kept while the tab is open, and forgotten when the tab is closed", async () => {
+    const { user } = renderApp(MANY)
+    const view = await openTab(user, "Archive")
+    await user.type(findBox(view), "ship")
+
+    await user.click(screen.getByRole("tab", { name: "Board" }))
+    await user.click(screen.getByRole("tab", { name: "Archive" }))
+    const again = within(await screen.findByRole("region", { name: "Archive" }))
+    await again.findByRole("table")
+    expect(findBox(again)).toHaveValue("ship")
+    expect(titles(again)).toHaveLength(2)
+
+    await user.click(screen.getByRole("button", { name: "Close Archive" }))
+    const reopened = await openTab(user, "Archive")
+    expect(findBox(reopened)).toHaveValue("")
+    expect(titles(reopened)).toHaveLength(4)
+  })
+
+  it("looks through the trash the same way, each list with its own text", async () => {
+    const { user } = renderApp(MANY)
+    const archive = await openTab(user, "Archive")
+    await user.type(findBox(archive), "ship")
+    const trash = await openTab(user, "Trash")
+    expect(findBox(trash, "Find in the trash")).toHaveValue("")
+
+    await user.type(findBox(trash, "Find in the trash"), "gone")
+
+    expect(titles(trash)).toEqual(["Also gone"])
+    expect(trash.getByRole("status")).toHaveTextContent("1 of 2")
+    // Empty trash is about the whole trash, whatever is looked for.
+    await user.click(trash.getByRole("button", { name: "Empty trash" }))
+    expect(await dialog("Empty trash")).toHaveTextContent("All 2 issues in the trash")
+  })
+
+  it("finds a file that cannot be read by its name, and a file that can be read by its title alone", () => {
+    const row = { id: 7, name: "000007 copy.md", title: null, status: null, archivedAt: null, trashedAt: null }
+    const unreadable = { ...row, problem: "The front matter cannot be read." }
+    expect(matchesStoredFind(unreadable, "COPY")).toBe(true)
+    expect(matchesStoredFind(unreadable, "#7")).toBe(true)
+    expect(matchesStoredFind(unreadable, "front matter")).toBe(false)
+    const readable = { ...row, title: "Seven", problem: null }
+    expect(matchesStoredFind(readable, "copy")).toBe(false)
+    expect(matchesStoredFind(readable, "seven")).toBe(true)
+    // A number is the whole ID, with or without the zeros of the file name, never a part of one.
+    expect(matchesStoredFind(readable, "007")).toBe(true)
+    expect(matchesStoredFind({ ...readable, id: 70 }, "7")).toBe(false)
   })
 })
 
@@ -568,6 +715,80 @@ describe("Archive and Move to trash in the issue view (spec 8.7, 12.5, 12.9)", (
       "Reveal in file manager",
       "Copy file path",
     ])
+  })
+})
+
+describe("Archive and Move to trash in the menu of a card (spec 12.3, 12.9)", () => {
+  async function chooseOnCard(user: User, id: number, item: string) {
+    await user.pointer({ keys: "[MouseRight]", target: await card(id) })
+    await user.click(within(screen.getByRole("menu", { name: `Issue ${id}` })).getByRole("menuitem", { name: item }))
+  }
+
+  it("archives from the menu of a card, with no view of the issue open", async () => {
+    const { fake, user } = renderApp()
+
+    await chooseOnCard(user, 1, "Archive")
+
+    await waitFor(() => expect(cardIds()).toEqual(["Issue 2: Second"]))
+    expect(fake.stored("archive")).toEqual([1, 5, 6])
+    expect(moves(fake)).toEqual([{ call: "archive", request: { id: 1 } }])
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument()
+  })
+
+  it("moves to the trash from the menu of a card and asks nothing: the trash is the way back", async () => {
+    const { fake, user } = renderApp()
+
+    await chooseOnCard(user, 2, "Move to trash")
+
+    await waitFor(() => expect(cardIds()).toEqual(["Issue 1: First"]))
+    expect(fake.stored("trash")).toEqual([2, 8, 9])
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
+  it("asks what to do with unsaved text first, as the menu of the issue view does", async () => {
+    const { fake, user } = renderApp()
+    const view = await openPanel(user)
+    await user.click(view.getByRole("radio", { name: "Write" }))
+    typeInEditor(" And more.", panel())
+
+    await chooseOnCard(user, 1, "Archive")
+    await user.click(within(await dialog("Unsaved changes")).getByRole("button", { name: "Cancel" }))
+    expect(fake.calls).not.toContain("archive")
+    expect(cardIds()).toContain("Issue 1: First")
+
+    await chooseOnCard(user, 1, "Move to trash")
+    await user.click(within(await dialog("Unsaved changes")).getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(fake.stored("trash")).toEqual([1, 8, 9]))
+    expect(fake.description(1)).toBe("The saved text. And more.")
+  })
+
+  it("INV-13: opens the issue in the side panel to say why it could not be archived", async () => {
+    const { fake, user } = renderApp()
+    fake.failNext("archive", {
+      code: "INVALID_PATH",
+      message: '"attachments/000001" is not a folder, so napkid does not move it. Nothing was changed.',
+    })
+
+    await chooseOnCard(user, 1, "Archive")
+
+    expect(await within(panel()).findByRole("alert")).toHaveTextContent('"attachments/000001" is not a folder')
+    await waitFor(() => expect(within(panel()).getByLabelText("Title")).toHaveValue("First"))
+    expect(cardIds()).toContain("Issue 1: First")
+  })
+
+  it("INV-13: says why in the tab of the issue when it has one, and opens no panel for it", async () => {
+    const { fake, user } = renderApp()
+    await chooseOnCard(user, 1, "Open in tab")
+    await screen.findByRole("article", { name: "Issue 1" })
+    await user.click(screen.getByRole("tab", { name: "Board" }))
+    fake.failNext("trash", { code: "FILE_BUSY", message: "Another program has the file open." })
+
+    await chooseOnCard(user, 1, "Move to trash")
+
+    await waitFor(() => expect(fake.calls).toContain("trash"))
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument()
+    await user.click(screen.getByRole("tab", { name: "#1 First" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent("Another program has the file open.")
   })
 })
 
