@@ -1653,8 +1653,40 @@ the development machine.
 Phases 0 to 7 of napkid and M0 to M5 of the migrator are merged. The owner's list of 2026-12-03
 ([Before 1.0.0](#before-100---the-owners-list)) is built and verified on macOS. The owner
 committed it on 2026-12-05 on the branch `prerelease-fixes` and pushed it. It is not merged, and
-what CI showed for it is not known here. What is left after that is the owner's, and none of it
-can be done from the development machine:
+what CI showed for it is not known here, but for one thing the owner passed on that day: a run
+could not keep its files, "Artifact storage quota has been hit". Every run of `package` keeps the
+builds of the three systems and, a second time, the set of a release, each for 14 days. A run of
+`release` uploads the same way and would fail the same way, so this is to be cleared before the
+tag is pushed. The owner removed every artifact of the repository that day. The usage report of
+the account, read by the owner the same day, shows 1488 gigabyte-hours of Actions storage for
+December, all of it napkid's: that is 2 GB for the whole month of 31 days, used up in its first
+five days. GitHub's page on billing says that what has accrued in a billing cycle stays in its
+total when artifacts are removed, so uploads may stay refused until the next cycle or until the
+account allows paid storage; which of the two was not tried. Whether the files are kept for
+fewer days is the owner's to decide ([ci.md](ci.md#package)).
+
+The repository is private. The owner meant to make it public after 1.0.0 and said on 2026-12-05
+that it can be done now, with a couple of pull requests still to come before the release. GitHub
+describes the storage allowance as one for private repositories, so that would very likely end
+the refusal; no page of GitHub's says so in as many words, and none says what becomes of what a
+repository accrued while it was private. Looked at on the development machine that day, for what
+a public repository shows:
+
+- gitleaks over the 52 commits of every branch finds nothing.
+- No file and no commit holds a path of this machine, a report of a spike, a preferences file, a
+  key, or the name of another repository of the owner's. `LICENSE` is there.
+- The commits of `main`, and those of the pull requests, which GitHub keeps, carry the owner's
+  own mail address as their author. It becomes readable with the repository, and a history that
+  is rewritten does not take it out of the pull requests.
+- Everything GitHub holds for the repository becomes readable with it: the pull requests with
+  their descriptions and comments, and the logs of the runs.
+- There was no page that says how a security problem is to be reported. On the owner's word of
+  2026-12-05 there is one, [SECURITY.md](SECURITY.md), in `docs/` with the other documents, where
+  GitHub reads it as the security policy of the repository. It names GitHub's private reporting,
+  which the owner switches on in the settings of the repository. What it says of answers, of
+  fixes, and of earlier releases is a first wording and the owner's to change.
+
+What is left after that is the owner's, and none of it can be done from the development machine:
 
 1. By hand on Windows, from the files of a `ci` run (`release-assets`) that has the owner's list
    in it: install the app and go through the lists of the phases, the one under Before 1.0.0
@@ -1894,7 +1926,7 @@ Board and workspaces:
   2026-12-03 a frame of 50 ms about once in five such moments, and frames of 25 to 42 ms with
   the others, where every such moment had a frame of 50 to 100 ms before. What is left is the
   drag library's work for every card the page holds; only holding fewer cards in the page would
-  take it away, and that is not built
+  take it away, and that is not built: the owner keeps it for after 1.0.0 (2026-12-05)
   ([note](notes/2026-12-03-smoother-dragging-on-a-large-board.md#what-is-left)). It was first
   measured on 2026-12-01
   ([note](notes/2026-12-01-a-dragged-card-blanked-the-window.md#how-a-drag-feels-on-a-large-board)).
@@ -2000,7 +2032,10 @@ Settled:
     the end of a tab that is not selected (spec 12.4).
 - A drag on a board of about two hundred issues is smooth enough: the owner, on 2026-12-03. The
   third step, which would hold only the visible cards of a long column in the page, is not built
-  ([note](notes/2026-12-03-smoother-dragging-on-a-large-board.md#what-is-left)).
+  ([note](notes/2026-12-03-smoother-dragging-on-a-large-board.md#what-is-left)). On 2026-12-05
+  the owner said to keep it for after 1.0.0, in the shape that was put to them: for long columns
+  only, so that a small board stays as it is. A library for it would be a new production
+  dependency and needs the owner's word.
 - A card that makes room for a dragged one is at its new place at once, without the drag
   library's slide: the owner, on 2026-12-03, with the measurements of both at hand
   ([ADR 0012](adr/0012-drag-and-drop.md), point 5).

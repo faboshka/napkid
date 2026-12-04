@@ -2198,6 +2198,7 @@ docs/
   testing.md            levels, how to run, fixtures, fault injection
   ci.md                 workflows and what gates what
   dependencies.md       production dependencies: purpose and license
+  SECURITY.md           how to report a security problem, and what counts as one
   progress.md           phase checklist, current state, next steps, open questions
   adr/                  decision records, index, template
   notes/                dated notes: problems met, investigations, spike results

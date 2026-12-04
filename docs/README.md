@@ -11,6 +11,7 @@
 | [testing.md](testing.md) | Test levels, how to run them, how the tests are written. |
 | [ci.md](ci.md) | Workflows, what gates what, runner costs. |
 | [dependencies.md](dependencies.md) | Production dependencies: purpose and license. |
+| [SECURITY.md](SECURITY.md) | How to report a security problem, and what counts as one. GitHub shows it as the security policy of the repository. |
 | [adr/](adr/README.md) | Decision records. |
 | [notes/](notes/) | Dated notes: problems met, investigations, spike results. |
 | [user/](user/README.md) | User documentation: installing, working with the app, what to do when something is in the way. |
