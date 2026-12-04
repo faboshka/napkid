@@ -155,6 +155,12 @@ fail the run.
 - Actions are pinned to a commit hash, with the version in a comment. To update one, look up the
   commit of the new version tag, replace the hash and the comment together, and read the action's
   release notes for changed inputs.
+- The repository's settings on GitHub hold the same rules, as the owner set them on 2026-12-05
+  (Settings, Actions, General): an action has to be pinned to a full commit hash; only GitHub's
+  own actions and the ones listed there may be used, and `pnpm/action-setup` is the one listed;
+  the token of a run only reads unless a job asks for more; a pull request from a fork runs no
+  workflow until the owner approves it. A workflow that uses an action from anybody else does
+  not start until that action is added to the list.
 - Runner images are named by version (`ubuntu-24.04`, `windows-2025`, `macos-15`), not `latest`.
 - `.github/actions/setup` is shared by all jobs: pnpm from the `packageManager` field, Node.js from
   `.nvmrc`, the pnpm store cache, the Electron download cache, and `pnpm install --frozen-lockfile`.
@@ -169,7 +175,9 @@ disabled with a command-line switch (spec 16.2).
 ## Runner minutes and the macOS switch
 
 On a private repository, Windows and macOS minutes are charged at a multiple of Linux minutes, macOS
-the highest. Static checks therefore run on Linux only.
+the highest. Static checks therefore run on Linux only. The repository is public since 2026-12-05,
+and GitHub charges nothing for its standard runners on a public repository; what follows is kept
+for the case that this changes.
 
 If minutes run short, the first lever is to run the macOS `test` and `e2e` jobs only on pushes to
 `main`: macOS is the development machine, so its tests run locally anyway. The switch is one

@@ -1665,12 +1665,17 @@ total when artifacts are removed, so uploads may stay refused until the next cyc
 account allows paid storage; which of the two was not tried. Whether the files are kept for
 fewer days is the owner's to decide ([ci.md](ci.md#package)).
 
-The repository is private. The owner meant to make it public after 1.0.0 and said on 2026-12-05
-that it can be done now, with a couple of pull requests still to come before the release. GitHub
-describes the storage allowance as one for private repositories, so that would very likely end
-the refusal; no page of GitHub's says so in as many words, and none says what becomes of what a
-repository accrued while it was private. Looked at on the development machine that day, for what
-a public repository shows:
+The repository is public since 2026-12-05. The owner had meant to make it public after 1.0.0 and
+did it that day, with a couple of pull requests still to come before the release. GitHub
+describes the storage allowance as one for private repositories, so that very likely ends the
+refusal; no page of GitHub's says so in as many words, and none says what becomes of what a
+repository accrued while it was private. Whether a run keeps its files again is to be seen at
+the next run of `package`. The settings the owner made with it, as shown that day: a pull
+request from a fork runs no workflow until the owner approves it, private reporting of
+vulnerabilities is on, and so are GitHub's scanning for secrets and its refusal of a push that
+holds one; for the actions a workflow may use, see [ci.md](ci.md#rules). The dependency graph,
+the alerts of Dependabot, and CodeQL are off. Looked at on the development machine before it
+was made public, for what a public repository shows:
 
 - gitleaks over the 52 commits of every branch finds nothing.
 - No file and no commit holds a path of this machine, a report of a spike, a preferences file, a
@@ -1683,8 +1688,8 @@ a public repository shows:
 - There was no page that says how a security problem is to be reported. On the owner's word of
   2026-12-05 there is one, [SECURITY.md](SECURITY.md), in `docs/` with the other documents, where
   GitHub reads it as the security policy of the repository. It names GitHub's private reporting,
-  which the owner switches on in the settings of the repository. What it says of answers, of
-  fixes, and of earlier releases is a first wording and the owner's to change.
+  which the owner switched on that day. What it says of answers, of fixes, and of earlier
+  releases is a first wording and the owner's to change.
 
 What is left after that is the owner's, and none of it can be done from the development machine:
 

@@ -5,7 +5,8 @@ How to report a security problem in napkid or in `napkid-migrate`, and what coun
 ## Reporting a problem
 
 Report it privately, not in a public issue: on the page of the repository on GitHub, open the
-Security tab and choose "Report a vulnerability". Such a report is seen by the maintainer only.
+Security tab, then Advisories, and choose "Report a vulnerability". Such a report is seen by the
+maintainer only.
 
 If that button is not there, open an issue that says only that you have a security report, with
 no details, and wait for an answer.
