@@ -12,6 +12,8 @@ import {
 } from "@playwright/test"
 
 const appDirectory = join(import.meta.dirname, "..")
+// What the runtime loads before the app, so that a test's first call cannot break the app's first page.
+const beforeTheApp = join(import.meta.dirname, "before-the-app.cjs")
 
 export interface RunningApp {
   readonly electron: ElectronApplication
@@ -175,7 +177,7 @@ export const test = base.extend<Fixtures>({
     const output: string[] = []
     const start = async (options: LaunchOptions): Promise<RunningApp> => {
       const app = await electron.launch({
-        args: [appDirectory, `--user-data-dir=${userDataDirectory}`],
+        args: ["-r", beforeTheApp, appDirectory, `--user-data-dir=${userDataDirectory}`],
         // Playwright emulates a light scheme unless told not to; the app has to decide the scheme itself.
         colorScheme: null,
       })

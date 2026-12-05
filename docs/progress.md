@@ -1654,8 +1654,9 @@ Phases 0 to 7 of napkid and M0 to M5 of the migrator are merged. The owner's lis
 ([Before 1.0.0](#before-100---the-owners-list)) is built and verified on macOS. The owner
 committed it on 2026-12-05 on the branch `prerelease-fixes` and pushed it. It is not merged:
 its first run on GitHub that was read failed in three jobs
-([below](#the-first-run-on-github-on-2026-12-05)). Before that run the owner passed on one
-thing: a run could not keep its files, "Artifact storage quota has been hit". Every run of `package` keeps the
+([below](#the-first-run-on-github-on-2026-12-05)), and the second in one, for a reason that is
+found and removed ([below](#the-second-run-on-github-on-2026-12-05)). Before those runs the
+owner passed on one thing: a run could not keep its files, "Artifact storage quota has been hit". Every run of `package` keeps the
 builds of the three systems and, a second time, the set of a release, each for 14 days. A run of
 `release` uploads the same way and would fail the same way, so this is to be cleared before the
 tag is pushed. The owner removed every artifact of the repository that day. The usage report of
@@ -1871,6 +1872,41 @@ read that failed there never failed here.
 
 Open from this run: the limit for the sweeps, which is the owner's to allow, and the Linux
 failure, which was seen once and is not explained.
+
+### The second run on GitHub, on 2026-12-05
+
+Run 47453716261 of `ci`, after the owner committed the changes above and pushed them. Again the
+owner ran the commands and handed over the log of the steps that failed and what the tests kept.
+One job failed, and `required` with it: `e2e` on Linux. `e2e` on Windows passed, so the read
+that came too soon is gone there, and `test` on Linux passed, the sweep of the core within its
+5 seconds this time.
+
+`e2e` on Linux: 63 tests passed and five did not, each at the start of the app, each like the
+one of the first run, and each with the line about a main process that gave no answer. So it
+was no single case. This time the log and the output of the app were kept, and they name the
+cause, which is in how the tests drive the app and not in the app:
+
+- Playwright reads `performance` in the main process when a test first calls into it. When that
+  read arrives in the few milliseconds in which the app serves its first page, the runtime is
+  left without that name, its fetch classes fail to load, and with them the page. The app then
+  opens its error box, as it does for a page that fails to load, and waits for somebody to
+  close it.
+- A release cannot be driven over the debugger, so it is not affected.
+- It was made to happen on macOS: with the first call some 90 to 100 milliseconds after the
+  start, one start of 123 failed with the same error and the same entry in the log.
+- `e2e/before-the-app.cjs` is new, and `launch` has the runtime load it before the app. It reads
+  the name first, which settles it. Aimed the same way, two starts of 108 failed without the
+  file and none of 108 with it; and in Node.js by itself, without Electron or Playwright, the
+  fault shows six times of six without such a first read and never with it.
+
+The [note](notes/2026-12-05-an-app-that-showed-nothing-and-did-not-answer.md) has the whole of
+it: what was kept, how it reads, what is shown and what is only read from the source of the
+runtime, and what it costs.
+
+Open from this run: the limit for the sweeps of the core is still the owner's to allow, though
+this run passed without it. Whether the change holds on the runner is seen at the next run:
+with one failed start in 68 and five in 68 before it, a run without one says something and is
+no proof.
 
 ### To try by hand on Windows
 

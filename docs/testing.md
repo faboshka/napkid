@@ -207,6 +207,12 @@ Things to know when writing one:
   loading passes `{ waitForContent: false }` and calls `contentShown(page)` when it wants to go on.
 - Playwright emulates a light color scheme unless told otherwise. The fixture passes
   `colorScheme: null`, because the app decides the scheme.
+- The fixture has the runtime load `e2e/before-the-app.cjs` before the app. Playwright drives the
+  main process over the debugger and reads `performance` there at the first call of a test. When
+  that read came while the app served its first page, the page failed to load, in one start of
+  some dozens on a runner and almost never on the development machine. The file reads the name
+  first, which settles it. Whoever starts the app through Playwright some other way needs the
+  file as well ([note](notes/2026-12-05-an-app-that-showed-nothing-and-did-not-answer.md)).
 - After the app cancels a navigation, Playwright keeps waiting for it. Assert a blocked navigation
   from the main process (`electron.evaluate`) and do it last in the test.
 - Closing the page through Playwright does not close the window. Close the window from the main
