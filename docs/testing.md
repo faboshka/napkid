@@ -124,7 +124,13 @@ priority that issues on the board and in the archive carry, changing the categor
 change that writes no issue file but removes an old snapshot, restoring a version, renaming a tag,
 and the snapshot that an opening records for a file another program changed. The whole workspace
 is compared, the trash must be the same in both states, and the session that opens afterwards must
-know no status that its issues do not have.
+know no status that its issues do not have. These are the longest sweeps, because such a change
+rewrites every issue it concerns: three of them cut 49 calls short in three ways each, which is
+147 runs of the operation and as many openings. The two longest take a second and a half each on
+the development machine with coverage, and ran into the five seconds a test has by default on a
+runner of CI, in two runs of three. The tests of this file have 30 seconds each. How long a sweep
+takes is not what it checks. The sweeps of the two other files stay below a second there and keep
+the default.
 
 The complete sweep runs in memory. `integration/real-directory.test.ts` repeats it for creating an
 issue on a real directory, with one state per call, because every flush waits for the drive.

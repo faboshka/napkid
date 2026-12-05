@@ -1908,6 +1908,37 @@ this run passed without it. Whether the change holds on the runner is seen at th
 with one failed start in 68 and five in 68 before it, a run without one says something and is
 no proof.
 
+### The third run on GitHub, on 2026-12-05
+
+Run 47458415103 of `ci`, after the owner committed the file that is loaded before the app. The
+owner handed over the job that failed, `test` on Linux, and nothing of the other jobs: what
+`e2e` on Linux did in this run is not known here.
+
+`test` on Linux, with the coverage thresholds: two tests of
+`packages/core/src/workspace/config-crash.test.ts` ran into the 5 seconds a test has by default,
+the one of the first run and "INV-5 INV-6: changing the category of a status is all or
+nothing". The other 2961 passed. It failed in two runs of three, so it is no single case
+either.
+
+- These two are the longest sweeps of the core. Each cuts 49 calls short in three ways, which
+  is 147 runs of the operation, each followed by an opening of the workspace. They take 1.0
+  second each on the development machine and 1.5 with coverage. The whole suite with coverage
+  takes 27 seconds there and took 77 on the runner, so on the runner they are at 5 seconds, a
+  little under or a little over.
+- To make them shorter would mean to cut fewer calls short, which is what they are there for.
+- The tests of that file now have 30 seconds each, with the reason beside it. Nothing they
+  check was changed, and a limit of a tenth of a second fails all six, so the limit is the one
+  in force. The sweeps of `crash.test.ts` and `lifecycle-crash.test.ts` are not changed: the
+  longest takes 0.9 seconds with coverage on the development machine, which is some 3 on the
+  runner.
+
+This changes a check, which is the owner's to allow. It was asked twice and not answered, the
+failure came back, and the change was made so that it could be looked at. The owner allowed it
+the same day: "Yes, keep it".
+
+Run on macOS afterwards: `pnpm test:coverage`, 2963 passed with the 3 Windows-only ones skipped
+and the floors hold; `pnpm check`.
+
 ### To try by hand on Windows
 
 1. The header: Archive, Trash, Settings, Refresh, and Close workspace at the right of the name, on
