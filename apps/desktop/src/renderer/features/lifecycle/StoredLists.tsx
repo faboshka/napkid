@@ -2,6 +2,7 @@ import type { StoredIssue, StoredLocation } from "@napkid/contracts"
 import { useEffect } from "react"
 import { useLifecycle, usePrompts, useUi, useWorkspace } from "@/app/stores"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { formatSize } from "@/features/issue/Attachments"
 import { cn } from "@/lib/utils"
 import { formatTime, StoredIssueView, useBringBack, useDeletePermanently } from "./StoredIssue"
@@ -13,6 +14,8 @@ const TEXTS = {
       "Archived issues are off the board and kept for as long as you like. They stay in step with the workspace: bring one back with Unarchive.",
     empty: "Nothing is archived.",
     when: "Archived",
+    find: "Find in the archive",
+    none: "Nothing in the archive matches.",
   },
   trash: {
     title: "Trash",
@@ -20,6 +23,8 @@ const TEXTS = {
       "Issues in the trash stay here until you delete them. Nothing is ever deleted automatically. Restore brings an issue back to the board.",
     empty: "The trash is empty.",
     when: "Moved to trash",
+    find: "Find in the trash",
+    none: "Nothing in the trash matches.",
   },
 } as const
 
@@ -38,6 +43,20 @@ function inOrder(rows: readonly StoredIssue[], location: StoredLocation): Stored
     }
     return first < second ? 1 : -1
   })
+}
+
+/**
+ * The search of a list (spec 12.8), which is quick find for what is off the board: the title contains
+ * the text, or the text is the ID, written `42` or `#42`. A file that cannot be read has no title, and
+ * is found by its name.
+ */
+export function matchesStoredFind(row: StoredIssue, text: string): boolean {
+  const query = text.trim().toLowerCase()
+  if (query === "") {
+    return true
+  }
+  const id = /^#?([0-9]+)$/.exec(query)?.[1]
+  return (id !== undefined && Number(id) === row.id) || (row.title ?? row.name).toLowerCase().includes(query)
 }
 
 /** The name napkid gives the file of an issue. Only a file under that name is one it can act on. */
@@ -70,6 +89,7 @@ function Usage() {
 /**
  * The Archive tab and the Trash tab (spec 8.8, 8.10, 12.8): a list that is read from disk when the tab
  * opens and on Refresh, with the actions of each row, and the issue of the selected row in full beside it.
+ * A find box narrows the list; the issue beside it stays while its row is not among what was found.
  */
 function StoredList({ location }: { location: StoredLocation }) {
   const rows = useLifecycle((state) => state.lists[location])
@@ -85,6 +105,8 @@ function StoredList({ location }: { location: StoredLocation }) {
   const dismissError = useLifecycle((state) => state.dismissError)
   const config = useWorkspace((state) => state.workspace?.config)
   const ask = usePrompts((state) => state.ask)
+  const find = useUi((state) => state.storedFind[location])
+  const setFind = useUi((state) => state.setStoredFind)
   const { start, dialog } = useBringBack()
   const deletePermanently = useDeletePermanently()
   const texts = TEXTS[location]
@@ -117,6 +139,7 @@ function StoredList({ location }: { location: StoredLocation }) {
   }
 
   const ordered = rows === null ? [] : inOrder(rows, location)
+  const found = ordered.filter((row) => matchesStoredFind(row, find))
   const shown =
     selected !== null && ordered.some((row) => row.id === selected && row.problem === null) ? selected : null
   const statusName = (status: string | null): string =>
@@ -153,96 +176,115 @@ function StoredList({ location }: { location: StoredLocation }) {
         ) : ordered.length === 0 ? (
           <p className="text-sm text-muted-foreground">{texts.empty}</p>
         ) : (
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="border-b text-left text-xs text-muted-foreground">
-                <th scope="col" className="py-2 pr-3 font-medium">
-                  ID
-                </th>
-                <th scope="col" className="py-2 pr-3 font-medium">
-                  Title
-                </th>
-                {location === "archive" && (
-                  <th scope="col" className="py-2 pr-3 font-medium">
-                    Status
-                  </th>
-                )}
-                <th scope="col" className="py-2 pr-3 font-medium">
-                  {texts.when}
-                </th>
-                <th scope="col" className="py-2 font-medium">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {ordered.map((row) => (
-                <tr
-                  key={row.name}
-                  aria-selected={shown === row.id && row.problem === null}
-                  className={cn("border-b align-top", shown === row.id && row.problem === null && "bg-accent")}
-                >
-                  <td className="py-2 pr-3 whitespace-nowrap text-muted-foreground">#{row.id}</td>
-                  <td className="py-2 pr-3">
-                    {row.problem === null ? (
-                      <button
-                        type="button"
-                        dir="auto"
-                        className="rounded-sm text-left font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                        onClick={() => select(location, row.id)}
-                      >
-                        {row.title}
-                      </button>
-                    ) : (
-                      <>
-                        <code className="font-semibold">{row.name}</code>
-                        <p className="text-destructive">{row.problem}</p>
-                      </>
+          <>
+            <div className="mb-3 flex items-center gap-3">
+              <Input
+                type="search"
+                aria-label={texts.find}
+                placeholder="Find by title or #ID"
+                className="h-8 w-64"
+                value={find}
+                onChange={(event) => setFind(location, event.target.value)}
+              />
+              {find.trim() !== "" && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  {found.length === 0 ? texts.none : `${found.length} of ${ordered.length}`}
+                </p>
+              )}
+            </div>
+            {found.length > 0 && (
+              <table className="w-full border-collapse text-sm">
+                <thead>
+                  <tr className="border-b text-left text-xs text-muted-foreground">
+                    <th scope="col" className="py-2 pr-3 font-medium">
+                      ID
+                    </th>
+                    <th scope="col" className="py-2 pr-3 font-medium">
+                      Title
+                    </th>
+                    {location === "archive" && (
+                      <th scope="col" className="py-2 pr-3 font-medium">
+                        Status
+                      </th>
                     )}
-                  </td>
-                  {location === "archive" && <td className="py-2 pr-3">{statusName(row.status)}</td>}
-                  <td className="py-2 pr-3 whitespace-nowrap">
-                    {row.problem === null ? formatTime(timeOf(row, location)) : ""}
-                  </td>
-                  <td className="py-1">
-                    <div className="flex flex-wrap justify-end gap-1">
-                      {row.problem === null && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          aria-label={`${location === "archive" ? "Unarchive" : "Restore"} issue ${row.id}`}
-                          onClick={() => void start(row.id, location)}
-                        >
-                          {location === "archive" ? "Unarchive" : "Restore"}
-                        </Button>
-                      )}
-                      {location === "archive" && row.problem === null && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-label={`Move issue ${row.id} to the trash`}
-                          onClick={() => void trash(row.id, "archive")}
-                        >
-                          Move to trash
-                        </Button>
-                      )}
-                      {/* A file that cannot be read can still be deleted, as long as its name says which issue it is. */}
-                      {location === "trash" && row.name === canonicalName(row.id) && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-label={`Delete issue ${row.id} permanently`}
-                          onClick={() => void deletePermanently(row.id, row.name)}
-                        >
-                          Delete permanently
-                        </Button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                    <th scope="col" className="py-2 pr-3 font-medium">
+                      {texts.when}
+                    </th>
+                    <th scope="col" className="py-2 font-medium">
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {found.map((row) => (
+                    <tr
+                      key={row.name}
+                      aria-selected={shown === row.id && row.problem === null}
+                      className={cn("border-b align-top", shown === row.id && row.problem === null && "bg-accent")}
+                    >
+                      <td className="py-2 pr-3 whitespace-nowrap text-muted-foreground">#{row.id}</td>
+                      <td className="py-2 pr-3">
+                        {row.problem === null ? (
+                          <button
+                            type="button"
+                            dir="auto"
+                            className="rounded-sm text-left font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                            onClick={() => select(location, row.id)}
+                          >
+                            {row.title}
+                          </button>
+                        ) : (
+                          <>
+                            <code className="font-semibold">{row.name}</code>
+                            <p className="text-destructive">{row.problem}</p>
+                          </>
+                        )}
+                      </td>
+                      {location === "archive" && <td className="py-2 pr-3">{statusName(row.status)}</td>}
+                      <td className="py-2 pr-3 whitespace-nowrap">
+                        {row.problem === null ? formatTime(timeOf(row, location)) : ""}
+                      </td>
+                      <td className="py-1">
+                        <div className="flex flex-wrap justify-end gap-1">
+                          {row.problem === null && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              aria-label={`${location === "archive" ? "Unarchive" : "Restore"} issue ${row.id}`}
+                              onClick={() => void start(row.id, location)}
+                            >
+                              {location === "archive" ? "Unarchive" : "Restore"}
+                            </Button>
+                          )}
+                          {location === "archive" && row.problem === null && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Move issue ${row.id} to the trash`}
+                              onClick={() => void trash(row.id, "archive")}
+                            >
+                              Move to trash
+                            </Button>
+                          )}
+                          {/* A file that cannot be read can still be deleted, as long as its name says which issue it is. */}
+                          {location === "trash" && row.name === canonicalName(row.id) && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Delete issue ${row.id} permanently`}
+                              onClick={() => void deletePermanently(row.id, row.name)}
+                            >
+                              Delete permanently
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </>
         )}
       </section>
       {shown !== null && (

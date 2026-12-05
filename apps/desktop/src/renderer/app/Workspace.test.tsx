@@ -488,6 +488,47 @@ describe("workspace view", () => {
     expect(await screen.findByRole("dialog", { name: "Create workspace" })).toBeVisible()
   })
 
+  it("holds what belongs to the workspace in the header on every tab, and the tools of the board with the board alone (spec 12.1, 12.2)", async () => {
+    const { fake, user } = renderApp({ workspace })
+    await waitFor(() => expect(cards("Backlog")).toHaveLength(2))
+    // The header of the window, which is the one that names the workspace: a column has a header too.
+    const top = screen.getAllByRole("banner").find((found) => within(found).queryByText("Project Alpha") !== null)
+    const header = within(top as HTMLElement)
+    const ofWorkspace = ["Archive", "Trash", "Settings", "Refresh", "Close workspace"]
+    const ofBoard = () => [
+      screen.queryByRole("button", { name: "New issue" }),
+      screen.queryByRole("searchbox", { name: "Quick find" }),
+      screen.queryByRole("combobox", { name: "Sort" }),
+    ]
+    const offered = () => ofWorkspace.filter((name) => header.queryByRole("button", { name }) !== null)
+
+    expect(header.getByText("Project Alpha")).toBeVisible()
+    expect(offered()).toEqual(ofWorkspace)
+    expect(ofBoard().every((found) => found !== null)).toBe(true)
+    // The theme is in Settings while a workspace is open, so the header has room for these.
+    expect(header.queryByRole("radiogroup", { name: "Theme" })).not.toBeInTheDocument()
+
+    for (const name of ["Archive", "Trash", "Settings"]) {
+      await user.click(header.getByRole("button", { name }))
+      expect(await screen.findByRole("tab", { name, selected: true })).toBeVisible()
+      expect(offered()).toEqual(ofWorkspace)
+      expect(ofBoard().every((found) => found === null)).toBe(true)
+    }
+
+    // On the tab of an issue as well, and Refresh reads the folder from there.
+    await user.click(screen.getByRole("tab", { name: "Board" }))
+    await user.click(screen.getByRole("button", { name: "Open issue 1 in a tab" }))
+    expect(await screen.findByRole("tab", { name: /^#1 /, selected: true })).toBeVisible()
+    expect(offered()).toEqual(ofWorkspace)
+    expect(ofBoard().every((found) => found === null)).toBe(true)
+    const refreshes = fake.calls.filter((call) => call === "refresh").length
+    await user.click(header.getByRole("button", { name: "Refresh" }))
+    await waitFor(() => expect(fake.calls.filter((call) => call === "refresh")).toHaveLength(refreshes + 1))
+
+    await user.click(screen.getByRole("tab", { name: "Board" }))
+    expect(ofBoard().every((found) => found !== null)).toBe(true)
+  })
+
   it("starts each opened workspace with a plain board: quick find and filters do not carry over", async () => {
     const { user } = renderApp({
       workspace,

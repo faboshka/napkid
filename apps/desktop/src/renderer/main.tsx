@@ -11,7 +11,11 @@ if (container === null) {
 
 createRoot(container).render(
   <StrictMode>
-    <PageFailureBoundary reload={() => window.location.reload()} closeWorkspace={() => window.napkid.workspace.close()}>
+    <PageFailureBoundary
+      reload={() => window.location.reload()}
+      closeWorkspace={() => window.napkid.workspace.close()}
+      report={(failure) => window.napkid.app.reportPageFailure(failure)}
+    >
       <App api={window.napkid} />
     </PageFailureBoundary>
   </StrictMode>,

@@ -1,11 +1,13 @@
 import type { StoredIssueDetail, StoredLocation } from "@napkid/contracts"
 import { X } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
+import { useAppStore } from "@/app/AppStoreContext"
 import { useApi, useLifecycle, usePrompts, useWorkspace } from "@/app/stores"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogActions } from "@/components/ui/dialog"
 import { Select } from "@/components/ui/input"
 import { MarkdownPreview } from "@/features/issue/MarkdownPreview"
+import { inUpdatesOrder } from "@/features/issue/Updates"
 import { type MissingValue, missingValueOf, type Replacements } from "@/stores/lifecycle-store"
 
 export function formatTime(timestamp: string | null): string {
@@ -157,6 +159,7 @@ export interface StoredIssueViewProps {
 export function StoredIssueView({ id, onClose }: StoredIssueViewProps) {
   const api = useApi()
   const detail = useLifecycle((state) => state.details[id])
+  const updatesOrder = useAppStore((state) => state.updatesOrder)
   const trash = useLifecycle((state) => state.trash)
   const fail = useLifecycle((state) => state.fail)
   const error = useLifecycle((state) => state.error)
@@ -276,7 +279,7 @@ export function StoredIssueView({ id, onClose }: StoredIssueViewProps) {
         <section aria-label="Updates" className="flex flex-col gap-2">
           <h4 className="text-sm font-semibold">Updates</h4>
           <ol className="flex flex-col gap-2">
-            {issue.updates.map((update) => (
+            {inUpdatesOrder(issue.updates, updatesOrder).map((update) => (
               <li key={update.id} className="rounded-md border p-3">
                 <p className="mb-1 text-xs text-muted-foreground">
                   <time dateTime={update.at}>{formatTime(update.at)}</time>

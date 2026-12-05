@@ -22,11 +22,11 @@ phases of its own, M0 to M5, defined in
 
 | Phase | Topic | State |
 |---|---|---|
-| M0 | Rules and documents | Written and checked on macOS on 2026-11-30, and merged that day. What CI showed has not been recorded: see [M0](#m0---rules-and-documents). |
+| M0 | Rules and documents | Written and checked on macOS on 2026-11-30, and merged that day. No single run was read; the branch rule lets a pull request in only when the check `required` passed, as the owner said on 2026-12-03: see [M0](#m0---rules-and-documents). |
 | M1 | Extraction and the spike | Done. Merged on 2026-12-01; the owner reported CI green. On 2026-12-01 the owner ran the spike four times against two real projects, which corrected one query of the migrator and the spike itself: see [M1](#against-github-on-2026-12-01). Three things were not seen against GitHub, for want of a project that has them: an upload of a private repository, the project of a user, a pull request among the items. |
 | M2 | Baseline migrator | Built and verified on macOS on 2026-12-01: a project becomes a workspace that opens, in the tests and against a stand-in for `gh`. The owner migrated a real project the same day: 974 items became a workspace that validated, and that the owner opened in the app and found right. Merged on 2026-12-01; the owner reported CI green: see [M2](#m2---baseline-migrator). |
 | M3 | Attachments | Built and verified on macOS on 2026-12-01: the three modes, with downloads tested against a network that exists only in the tests. On the same day the owner migrated the roadmap with downloads: 159 of 163 uploads were fetched, the workspace passed validation, and the pictures of the issue the owner opened in the app show. Merged on 2026-12-01; the owner reported CI green: see [M3](#m3---attachments). Does not hold the release. |
-| M4 | Historical activity (optional) | Built and verified on macOS on 2026-12-01, on the owner's word to go on with the next phase, in the shape that [Appendix B of the specification](github-migrator-spec.md#appendix-b-open-questions-for-the-owner) recommends: the changes of status are read, and one of them can give the time of completion. On the same day the owner ran a dry run against the roadmap: GitHub answered for every issue, with 1683 changes of status. Merged on 2026-12-01; what CI showed has not been recorded: see [M4](#m4---historical-activity). One line of output was added after the merge and goes with the pull request of M5 ([Outside the phases](#outside-the-phases)). Does not hold the release. |
+| M4 | Historical activity (optional) | Built and verified on macOS on 2026-12-01, on the owner's word to go on with the next phase, in the shape that [Appendix B of the specification](github-migrator-spec.md#appendix-b-open-questions-for-the-owner) recommends: the changes of status are read, and one of them can give the time of completion. On the same day the owner ran a dry run against the roadmap: GitHub answered for every issue, with 1683 changes of status. Merged on 2026-12-01. No single run was read; the branch rule lets a pull request in only when the check `required` passed, as the owner said on 2026-12-03: see [M4](#m4---historical-activity). One line of output was added after the merge and goes with the pull request of M5 ([Outside the phases](#outside-the-phases)). Does not hold the release. |
 | M5 | Hardening and distribution | Built and verified on macOS on 2026-12-03: the migrator is one file of the napkid release, with a smoke test of that file, a hardened run, and its documentation. Merged on 2026-12-03; the owner reported CI green, after one failure that led to a fix in the app: see [M5](#m5---hardening-and-distribution). Nothing of it was tried by hand on Windows. With it every phase of the migrator is built; napkid 1.0.0 is the owner's to release ([what is left](#what-is-left-before-100)). |
 
 ## Phase 0 - Foundation
@@ -43,7 +43,7 @@ phases of its own, M0 to M5, defined in
 | 0.6 | Themes: Light, Dark, System; stored in application preferences; set before the window exists | Done |
 | 0.7 | Tooling: Biome, scripts, dependency-rule enforcement, docs ASCII check | Done |
 | 0.8 | Tests: unit, component, end-to-end smoke | Done |
-| 0.9 | CI workflows: `ci`, `package`, `audit` | Written; not run yet |
+| 0.9 | CI workflows: `ci`, `package`, `audit` | Written. `ci` has run for every pull request since, and `package` is one of its jobs since Phase 7. Whether `audit` has run was not recorded |
 | 0.10 | Packaging proof of concept | Done on macOS; Windows and Linux configured, not launched |
 | 0.11 | Documentation: README, CLAUDE.md, docs, ADR template and five ADRs, notes | Done |
 
@@ -152,8 +152,10 @@ Two failures on the way there, both on Windows and both fixed, are described in
 [the findings note](notes/2026-11-20-phase-1-findings.md): a file in place of a folder was reported
 differently there, and one end-to-end test did not allow for a slow first start.
 
-Still open from Phase 0: the `package` workflow, started by hand (item 6 of the Phase 0 list). Run
-results cannot be read from the development machine, so the owner reports them.
+Still open from Phase 0 when this phase ended: the `package` workflow, started by hand (item 6 of
+the Phase 0 list). Since Phase 7 it runs as a job of `ci` for every pull request, and it has been
+green on the three systems since 2026-11-26. Run results cannot be read from the development
+machine, so the owner reports them.
 
 ### To try by hand on Windows
 
@@ -595,10 +597,10 @@ Planned on 2026-11-24.
 | 7.6 | SVG attachments shown inline, on the condition the owner set: only if it is shown that no script runs. A spike with tests comes first; an ADR records the result either way | Done on macOS: shown inline, as an image and in no other way ([ADR 0025](adr/0025-svg-attachments-are-shown-as-images.md)). A drawing with script in every place it can carry it is drawn and nothing runs, loads, or leads anywhere; opened as a page of its own, as a control, the script does run |
 | 7.7 | Scenarios (spec 18.5): H end to end; P by its name; L with workspaces made on each system and opened on the others, in CI | Done on macOS: H has its end-to-end test; P was named already; for L every system makes one workspace with a fixed clock and fixed IDs, finds it to be the bytes that a list in the fixtures holds, and opens and uses it as another machine. The hand-over of real folders between the systems of CI was tried locally and left out: it needs jobs that pass files to each other, and proves nothing that equal bytes do not |
 | 7.8 | Performance smoke test (spec 15): the reference workspace is generated, the four measures are reported, a `perf` workflow runs it by hand; what earlier phases left as "not measured" is measured | Done on macOS: `pnpm perf` makes the two workspaces of the spec and reports; the `perf` workflow is written and has not run. On an Apple M1 Max: 200 issues open in 0.13 s (target 0.5 s), the reference workspace in 0.9 s (target 2 s), a field edit and a card move are on disk in 0.09 s at the median (target 0.15 s). Without a target: one pass over 10,000 archived files takes 3.3 s, so the Archive tab takes 4.4 s and the counts in Settings, which read the archive twice, 7.3 s |
-| 7.9 | Packaged smoke test (spec 18.2): start, create a workspace, create an issue, quit; the fuses are checked on the built app | Done on macOS: the packaged build starts, makes a workspace and an issue through its own page, shows the card, closes the workspace, and quits; the script then finds the issue file and no lock, reads the five fuses out of the binary, and finds the notices. The build is started with the three things a release build must ignore, set in earnest. Windows and Linux: by the `package` workflow, not run yet |
+| 7.9 | Packaged smoke test (spec 18.2): start, create a workspace, create an issue, quit; the fuses are checked on the built app | Done on macOS: the packaged build starts, makes a workspace and an issue through its own page, shows the card, closes the workspace, and quits; the script then finds the issue file and no lock, reads the five fuses out of the binary, and finds the notices. The build is started with the three things a release build must ignore, set in earnest. Windows and Linux: by the `package` job of `ci`, green on both as the owner confirmed on 2026-11-26 |
 | 7.10 | Third-party notices (spec 16.3, 17): generated from the dependency inventory and shipped in every artifact | Done: `pnpm notices` writes the license of each of the 215 bundled packages from the inventory, refuses a license without a note, and runs before every packaging; the notices and the app's own license are in every build |
 | 7.11 | Application icon: the owner supplies two candidates, a plain generated one is made, the three are compared, and the choice goes into the build | Done on macOS with the owner's choice of 2026-11-24, the sleeping figure, as drawn: `apps/desktop/build/icon.svg` is the source, `pnpm icons` renders the pictures, macOS gets the one with a margin. A variant for small sizes was shown to the owner and stays out of the build. The files are in plain Git, as the owner settled |
-| 7.12 | Release (spec 19.3, 16.3): a `release` workflow for a version tag that builds on three systems, runs the packaged smoke test, and makes a draft release with the artifacts, their checksums, and notes; `package` also runs for tags | Written, not run: `release` for a tag `v<version>` checks that the tag is the version of the app and that the version has its notes, calls `package` on three systems, checks that every file of spec 16.2 is there, and makes a draft release with the artifacts, the notices, and their checksums. Everything but the draft is the `package` workflow, which `ci` now runs for every pull request and every push to `main`, as a job that `required` needs. The check of the files was tried on made-up files; nothing else of the workflows can be tried here |
+| 7.12 | Release (spec 19.3, 16.3): a `release` workflow for a version tag that builds on three systems, runs the packaged smoke test, and makes a draft release with the artifacts, their checksums, and notes; `package` also runs for tags | Written. `release` itself has never run, because it needs a tag; the `package` workflow that it calls has been green on the three systems since 2026-11-26. `release` for a tag `v<version>` checks that the tag is the version of the app and that the version has its notes, calls `package` on three systems, checks that every file of spec 16.2 is there, and makes a draft release with the artifacts, the notices, and their checksums. Everything but the draft is the `package` workflow, which `ci` now runs for every pull request and every push to `main`, as a job that `required` needs. The check of the files was tried on made-up files; nothing else of the workflows can be tried here |
 | 7.13 | User documentation (spec 20.7): `docs/user/` | Done: ten short pages in [`docs/user/`](user/README.md), every topic of spec 20.7, with the names of the controls as the app has them. The way to bring back an issue file that was deleted outside the app, which the owner asked to have documented, has a test of the core behind it. The steps for unsigned builds are written from what the systems are known to do: no build has been downloaded and installed yet. The notes of the first release are in [`docs/releases/1.0.0.md`](releases/1.0.0.md), under the version that is proposed |
 | 7.14 | Section 24 gone through point by point; architecture, testing, CI, and development docs; ADRs; findings note | Done: [below](#definition-of-done-spec-section-24); [ADR 0026](adr/0026-hardening-and-release-open-points.md) for what the spec left open; [findings](notes/2026-11-24-phase-7-findings.md) |
 
@@ -876,6 +878,9 @@ reading.
 To confirm after the push: `static` on Linux (lint with the new rule, the dependency rules) and
 `test` on all three systems. The new tests read `biome.json` from the repository root and use no
 path of one system.
+
+No run of this pull request was read. It was merged, and the branch rule for `main` requires the
+check `required`, as the owner said on 2026-12-03.
 
 ### To try by hand on Windows
 
@@ -1427,7 +1432,9 @@ wanted otherwise:
 ### CI
 
 Merged on 2026-12-01 as one commit. The owner said that the branch was merged and removed; what
-the jobs showed was not said, and nothing was recorded. To look at: `test` on all three systems.
+the jobs showed was not said, and nothing was recorded. On 2026-12-03 the owner said that the
+branch rule for `main` requires the check `required`, so the merge stands for a green run; no
+single run was read. To look at: `test` on all three systems.
 The new tests use the made-up GitHub of the earlier phases and no file system beyond what the
 tests of M2 use; they pass on macOS.
 
@@ -1643,21 +1650,66 @@ the development machine.
 
 ### What is left before 1.0.0
 
-Nothing is left to build: phases 0 to 7 of napkid and M0 to M5 of the migrator are merged. What
-is left is the owner's, and none of it can be done from the development machine:
+Phases 0 to 7 of napkid and M0 to M5 of the migrator are merged. The owner's list of 2026-12-03
+([Before 1.0.0](#before-100---the-owners-list)) is built and verified on macOS. The owner
+committed it on 2026-12-05 on the branch `prerelease-fixes` and pushed it. It is not merged:
+its first run on GitHub that was read failed in three jobs
+([below](#the-first-run-on-github-on-2026-12-05)), and the second in one, for a reason that is
+found and removed ([below](#the-second-run-on-github-on-2026-12-05)). Before those runs the
+owner passed on one thing: a run could not keep its files, "Artifact storage quota has been hit". Every run of `package` keeps the
+builds of the three systems and, a second time, the set of a release, each for 14 days. A run of
+`release` uploads the same way and would fail the same way, so this is to be cleared before the
+tag is pushed. The owner removed every artifact of the repository that day. The usage report of
+the account, read by the owner the same day, shows 1488 gigabyte-hours of Actions storage for
+December, all of it napkid's: that is 2 GB for the whole month of 31 days, used up in its first
+five days. GitHub's page on billing says that what has accrued in a billing cycle stays in its
+total when artifacts are removed, so uploads may stay refused until the next cycle or until the
+account allows paid storage; which of the two was not tried. Whether the files are kept for
+fewer days is the owner's to decide ([ci.md](ci.md#package)).
 
-1. By hand on Windows, from the files of a `ci` run (`release-assets`): install the app and go
-   through the lists of the phases, the one of Phase 7 first; then the migrator, by the list
-   above. Nothing of napkid has been installed or started on Windows or Linux outside CI.
-2. Read the notes of the release, [releases/1.0.0.md](releases/1.0.0.md), and the pages on
-   installation with the files in hand. The user page of the migrator has been read by nobody
-   but its author.
+The repository is public since 2026-12-05. The owner had meant to make it public after 1.0.0 and
+did it that day, with a couple of pull requests still to come before the release. GitHub
+describes the storage allowance as one for private repositories, so that very likely ends the
+refusal; no page of GitHub's says so in as many words, and none says what becomes of what a
+repository accrued while it was private. A run keeps its files again: every job of `package`
+passed in the run of that day. The settings the owner made with it, as shown that day: a pull
+request from a fork runs no workflow until the owner approves it, private reporting of
+vulnerabilities is on, and so are GitHub's scanning for secrets and its refusal of a push that
+holds one; for the actions a workflow may use, see [ci.md](ci.md#rules). The dependency graph,
+the alerts of Dependabot, and CodeQL are off. Looked at on the development machine before it
+was made public, for what a public repository shows:
+
+- gitleaks over the 52 commits of every branch finds nothing.
+- No file and no commit holds a path of this machine, a report of a spike, a preferences file, a
+  key, or the name of another repository of the owner's. `LICENSE` is there.
+- The commits of `main`, and those of the pull requests, which GitHub keeps, carry the owner's
+  own mail address as their author. It becomes readable with the repository, and a history that
+  is rewritten does not take it out of the pull requests.
+- Everything GitHub holds for the repository becomes readable with it: the pull requests with
+  their descriptions and comments, and the logs of the runs.
+- There was no page that says how a security problem is to be reported. On the owner's word of
+  2026-12-05 there is one, [SECURITY.md](SECURITY.md), in `docs/` with the other documents, where
+  GitHub reads it as the security policy of the repository. It names GitHub's private reporting,
+  which the owner switched on that day. What it says of answers, of fixes, and of earlier
+  releases is a first wording and the owner's to change.
+
+What is left after that is the owner's, and none of it can be done from the development machine:
+
+1. By hand on Windows, from the files of a `ci` run (`release-assets`) that has the owner's list
+   in it: install the app and go through the lists of the phases, the one under Before 1.0.0
+   first, since it moved things the older lists name, then the one of Phase 7; then the migrator,
+   by the list above. Nothing of napkid has been installed or started on Windows or Linux outside
+   CI.
+2. Read the pages on installation with the files in hand. The notes of the release,
+   [releases/1.0.0.md](releases/1.0.0.md), were read by the owner on 2026-12-05 and "seem ok".
+   The user page of the migrator has been read by nobody but its author.
 3. The [open questions](#open-questions). No decision record is marked Proposed any more.
 4. Start the `perf` workflow by hand on `main` and read its summary.
 5. The release itself, as [ci.md](ci.md#release) says: push the tag `v1.0.0`, read the draft,
    install from its files once more, publish it, and change the status line of the README.
 6. Once for the release: open on one system a workspace that was made on another (scenario L).
-7. On GitHub, unless it is done: require the check `required` in the branch rule for `main`.
+
+Done, by the owner's word of 2026-12-03: the branch rule for `main` requires the check `required`.
 
 ### For the owner: trying it
 
@@ -1691,6 +1743,229 @@ nobody else.
 6. `node napkid-migrate-1.0.0.js github ... | Select-Object -First 3`: the lines stop, and the
    migration still ends with a workspace that opens.
 
+## Before 1.0.0 - the owner's list
+
+Planned and built on 2026-12-03, from the owner's answers to what was open and from the owner's own
+notes on the interface. It is no phase of spec section 21: it changes what the app shows, on the
+owner's word, before the first release. From spec sections 8.5, 12.1 to 12.5, 12.8, 12.13, and
+12.15, which were changed with it. The choices the list left open are in
+[ADR 0034](adr/0034-interface-before-the-first-release.md). The owner confirmed them as built on
+2026-12-05; they are listed as settled under [Open questions](#open-questions).
+
+### Milestones
+
+| No. | Milestone | State |
+|---|---|---|
+| B1 | A card's menu offers Archive and Move to trash, with no view open; a refusal opens the issue in the side panel, or shows in its tab (spec 12.3) | Done |
+| B2 | The Archive and the Trash list have a find box, by title and by number, as quick find has; the text is kept while the tab is open (spec 12.8) | Done |
+| B3 | A page that fails while it is drawn leaves an entry in the log: the kind of the error and where it was thrown, never its message; the screen says so once the log has it (spec 12.15, 12.13) | Done |
+| B4 | The arrow of a list control is inside its box: the app draws it, over the system's control | Done |
+| B5 | A tab and its close button are one box; the button shows on the selected tab, under the pointer, and with the focus in the tab (spec 12.4) | Done |
+| B6 | The title of an issue is shown as text, on as many lines as it needs, and is marked as a field under the pointer and while it is changed (spec 12.5) | Done |
+| B7 | The updates of an issue can be shown newest first: a switch in the issue view that lasts while the issue is open, and a default among the application preferences, in Settings (spec 8.5, 12.5, 12.13) | Done |
+| B8 | Archive, Trash, Settings, Problems, Refresh, and Close workspace are in the header, beside the name of the workspace, on every tab; the toolbar keeps what belongs to the board and shows on the Board tab only (spec 12.1, 12.2) | Done |
+| B9 | The tags of an issue and the field that adds one are one box (spec 12.5) | Done |
+| B10 | The fields of an issue are one column of names beside their controls, with the status first; the issue view has lines between its parts (spec 12.5) | Done |
+| B11 | Tests beside each change; the end-to-end tests follow the new places, and `e2e/interface.spec.ts` looks at what depends on the styles; the documents | Done |
+
+Not in this stretch, by the owner's answers of 2026-12-03: the history of an archived or trashed
+issue with Reveal and Copy path ("would be nice"), the difference view for a conflict and a
+progress display for a large attachment (each "if easy"), and everything about Settings (reordering
+by dragging, the color of a new option, comparing two versions), which is for a later version. The
+sample workspace the owner proposed that day is not built either: on 2026-12-05 the owner said it
+gets a pull request of its own, after this one.
+
+### What changed for somebody who knew the app
+
+- The row under the tabs is shorter and is there only with the board. What it lost is one row up,
+  at the right of the name of the workspace, on every tab.
+- The status of an issue is the first of its fields, not a list under its title.
+- The preferences file can hold `updatesOrder`. The format of a workspace is unchanged.
+- The page has one more call, `app.reportPageFailure`.
+
+### What was run, on macOS, on 2026-12-03
+
+All of it after the last change to the code:
+
+- `pnpm check`: 2963 tests passed with the 3 Windows-only ones skipped. 47 are new.
+- `pnpm test:coverage`: the floors hold, with 93.5% of lines.
+- `pnpm test:e2e`: 68 tests passed, in each of two complete runs. Six are new: the four of
+  `e2e/interface.spec.ts`, one in `lifecycle.spec.ts`, and one in `updates.spec.ts`; the test of
+  `failure.spec.ts` now reads the log as well. `interface.spec.ts` with `failure.spec.ts`, and
+  the two other new tests, passed five times in a row.
+- 40 deliberate defects, one at a time, all caught. 32 were tried against the tests beside the
+  code: the menu of a card that trashes where it should archive, a refusal that opens no view, a
+  title that keeps a pasted line break, the order of updates that is never turned around, that
+  outlives its panel or its tab, that is written to the file when it is the default, a find box
+  that ignores the number or takes a part of one, a find text that outlives its tab, a report of
+  a page failure that carries the message of the error, a schema that takes one, a screen that
+  says "written to the log" whatever the answer, a toolbar on every tab, a Refresh that leaves
+  out the lists or the folder, and so on. 8 were tried against the built app, since no test
+  beside the code sees a style: the arrow of a list at the edge of its box, a second arrow from
+  the system, a close button that never hides, one that the keyboard reaches unseen, a tab that
+  colors only its label, a title that is a box at all times, an order of updates that is not
+  stored, and a page failure that is not written.
+- One fault was found by the end-to-end test while building, not planted: two cards that failed
+  in one drawing left two entries in the log. The screen reports the first failure only, and a
+  test beside the code fails without that.
+- The look: pictures of the built app from before and after, in the light and in the dark theme,
+  were looked at side by side. They are kept nowhere in the repository.
+- `pnpm package`: the app, and `apps/migrator/release/napkid-migrate-1.0.0.js`, now 802,495
+  bytes. It is 952 bytes larger without a change to the migrator: it carries the contracts of the
+  app, which got the new call and the new preference. `pnpm smoke:packaged` and
+  `pnpm smoke:migrator` passed. The notices list 215 packages, as before; no dependency was
+  added.
+- gitleaks over the history and over a copy of the files as they are, the new ones included: no
+  finding.
+- Not run: anything on Windows or Linux; any job of CI, which has not seen this work;
+  `pnpm perf`, since nothing a measurement covers was changed on purpose. The frames of a drag
+  were not measured again: a card got two entries in its menu and reads nothing new, and the
+  test of what the board draws again holds.
+
+### The first run on GitHub, on 2026-12-05
+
+Run 47448409440 of `ci`, for the pull request of `prerelease-fixes`. The owner ran the commands
+and handed over its jobs and the log of the steps that failed; nothing else of it was read.
+`static`, `test` on Windows and macOS, `e2e` on macOS, and every job of `package` passed, so a
+run keeps its files again now that the repository is public. Three jobs failed, and `required`
+with them:
+
+- `test` on Linux, in the run with the coverage thresholds: "INV-5 INV-6: deleting a status and
+  a priority in use is all or nothing, across the board and the archive" in
+  `packages/core/src/workspace/config-crash.test.ts` ran into the 5 seconds a test gets when it
+  names no limit. The other 2962 tests passed. The test tries a crash at every point of the
+  change, in memory. It takes about 1 second on the development machine and 1.5 with coverage;
+  on the runner its file took 17 seconds. Nothing of the core was changed on this branch, and
+  the same test passed in the runs before it. The sweeps over a real folder name a limit of
+  their own (`real-directory.test.ts`, 60 to 120 seconds); the ones of this file do not. To give
+  them one is proposed and not done: it changes a check, and that takes the owner's word.
+- `e2e` on Windows: the new test of B1 and B2 in `lifecycle.spec.ts` read the Archive list once,
+  as soon as its tab showed, and got no title: the list is read from the folder after the tab is
+  there. The fault was in the test, which is mine, and not in the app. The test now waits for
+  what it reads, and so do the other reads of that kind in the new tests of `updates.spec.ts`
+  and `interface.spec.ts`. The other 66 tests passed, with the one that Windows skips.
+- `e2e` on Linux: in "shows a deleted or broken file as such in the open view, and keeps unsaved
+  text as a draft" of `issue.spec.ts`, the window of the app showed nothing within 30 seconds of
+  its first start, and after that the main process gave the fixture no answer until the 120
+  seconds of the test were over. The other 67 tests passed, the new ones among them. Neither the
+  test nor what it starts was changed on this branch. The cause is not known. What Playwright
+  kept of the failure was read and holds no more than the log of the job; the log of the app was
+  not kept. One reading fits and is not shown: the main process opened an error box, which it
+  does when its page fails to load or when starting fails, and waited for somebody to close it.
+  The [note](notes/2026-12-05-an-app-that-showed-nothing-and-did-not-answer.md) has what is
+  known, what is not, and what to read if it happens again.
+
+What Playwright kept of the two end-to-end failures was read afterwards. For Windows it shows
+the Archive tab with "Loading..." where the list would be, which is the read that came too soon.
+
+For the Linux failure the fixture of the end-to-end tests was changed, and nothing of the app:
+an app whose main process gives no answer when a test ends is ended after 30 seconds, and the
+test fails with that; with a test that failed, the log of the app and what it wrote to its
+output are kept with what Playwright keeps. Before, such a test ran until its time was up and
+left nothing to read. Tried with an app that was made to hang, by tests that are not kept. This
+was not asked for by the owner and is theirs to confirm.
+
+Run on macOS after the changes: the three changed tests five times in a row, 15 passed;
+`pnpm check`, 2963 passed with the 3 Windows-only ones skipped; `pnpm test:e2e`, 68 passed, in
+each of two complete runs after the change to the fixture. That says nothing of Windows: the
+read that failed there never failed here.
+
+Open from this run: the limit for the sweeps, which is the owner's to allow, and the Linux
+failure, which was seen once and is not explained.
+
+### The second run on GitHub, on 2026-12-05
+
+Run 47453716261 of `ci`, after the owner committed the changes above and pushed them. Again the
+owner ran the commands and handed over the log of the steps that failed and what the tests kept.
+One job failed, and `required` with it: `e2e` on Linux. `e2e` on Windows passed, so the read
+that came too soon is gone there, and `test` on Linux passed, the sweep of the core within its
+5 seconds this time.
+
+`e2e` on Linux: 63 tests passed and five did not, each at the start of the app, each like the
+one of the first run, and each with the line about a main process that gave no answer. So it
+was no single case. This time the log and the output of the app were kept, and they name the
+cause, which is in how the tests drive the app and not in the app:
+
+- Playwright reads `performance` in the main process when a test first calls into it. When that
+  read arrives in the few milliseconds in which the app serves its first page, the runtime is
+  left without that name, its fetch classes fail to load, and with them the page. The app then
+  opens its error box, as it does for a page that fails to load, and waits for somebody to
+  close it.
+- A release cannot be driven over the debugger, so it is not affected.
+- It was made to happen on macOS: with the first call some 90 to 100 milliseconds after the
+  start, one start of 123 failed with the same error and the same entry in the log.
+- `e2e/before-the-app.cjs` is new, and `launch` has the runtime load it before the app. It reads
+  the name first, which settles it. Aimed the same way, two starts of 108 failed without the
+  file and none of 108 with it; and in Node.js by itself, without Electron or Playwright, the
+  fault shows six times of six without such a first read and never with it.
+
+The [note](notes/2026-12-05-an-app-that-showed-nothing-and-did-not-answer.md) has the whole of
+it: what was kept, how it reads, what is shown and what is only read from the source of the
+runtime, and what it costs.
+
+Open from this run: the limit for the sweeps of the core is still the owner's to allow, though
+this run passed without it. Whether the change holds on the runner is seen at the next run:
+with one failed start in 68 and five in 68 before it, a run without one says something and is
+no proof.
+
+### The third run on GitHub, on 2026-12-05
+
+Run 47458415103 of `ci`, after the owner committed the file that is loaded before the app. The
+owner handed over the job that failed, `test` on Linux, and nothing of the other jobs: what
+`e2e` on Linux did in this run is not known here.
+
+`test` on Linux, with the coverage thresholds: two tests of
+`packages/core/src/workspace/config-crash.test.ts` ran into the 5 seconds a test has by default,
+the one of the first run and "INV-5 INV-6: changing the category of a status is all or
+nothing". The other 2961 passed. It failed in two runs of three, so it is no single case
+either.
+
+- These two are the longest sweeps of the core. Each cuts 49 calls short in three ways, which
+  is 147 runs of the operation, each followed by an opening of the workspace. They take 1.0
+  second each on the development machine and 1.5 with coverage. The whole suite with coverage
+  takes 27 seconds there and took 77 on the runner, so on the runner they are at 5 seconds, a
+  little under or a little over.
+- To make them shorter would mean to cut fewer calls short, which is what they are there for.
+- The tests of that file now have 30 seconds each, with the reason beside it. Nothing they
+  check was changed, and a limit of a tenth of a second fails all six, so the limit is the one
+  in force. The sweeps of `crash.test.ts` and `lifecycle-crash.test.ts` are not changed: the
+  longest takes 0.9 seconds with coverage on the development machine, which is some 3 on the
+  runner.
+
+This changes a check, which is the owner's to allow. It was asked twice and not answered, the
+failure came back, and the change was made so that it could be looked at. The owner allowed it
+the same day: "Yes, keep it".
+
+Run on macOS afterwards: `pnpm test:coverage`, 2963 passed with the 3 Windows-only ones skipped
+and the floors hold; `pnpm check`.
+
+### To try by hand on Windows
+
+1. The header: Archive, Trash, Settings, Refresh, and Close workspace at the right of the name, on
+   the Board tab, on the Archive tab, and on the tab of an issue. Make the window narrow: the three
+   names give way to their pictures, and nothing runs into the name of the workspace.
+2. The lists (Sort on the board; Status and Priority in an issue; the lists in Settings): the arrow
+   is inside the box, there is one arrow and not two, and a click on the arrow opens the list. In
+   the dark theme the opened list is dark.
+3. Tabs: open two issues in tabs. The pointer over the tab that is not selected colors the whole
+   tab, the X included, and the X shows; away from it the X is gone and the tab keeps its width.
+   Tab with the keyboard to a tab that is not selected: its X shows.
+4. The title of an issue with a long title, in the side panel: it reads as text on several lines.
+   The pointer over it marks it; a click edits it; Enter saves; Escape puts the saved one back.
+   Paste two lines into it: one line.
+5. Tags: the tags of the issue are inside the box where one is typed; the suggestions of the system
+   still open under it.
+6. Updates: with two or more, the button beside "Updates" turns the order around, and the way to
+   add one moves to the top. Close the issue and open it: the preferred order again. Settings,
+   Order of updates, Newest first: an issue opens that way, also after napkid was closed and
+   started again.
+7. The context menu of a card: Archive and Move to trash, with no panel opening. With unsaved text
+   in the issue, the question comes first.
+8. The Archive tab with several issues: the find box narrows the list by a word of a title and by
+   `#` and a number, says how many of how many, and is empty again after the tab was closed.
+9. Help, Open Log Folder: after a page failure, which no known step causes, `napkid.log` would hold
+   "The page failed while it was drawn". Without one, only check that the log opens as before.
+
 ## Outside the phases
 
 | Change | State |
@@ -1700,10 +1975,10 @@ nobody else.
 | Try again for a change that waits for a file (spec 10.4) | Built on 2026-11-21 on the owner's word, after Phase 6 and before Phase 7 ([note](notes/2026-11-21-try-again-for-a-waiting-change.md)). Verified on macOS, and merged with Phase 6; every job was green. |
 | A shortcut pressed on the button of a card was lost ([note](notes/2026-11-21-shortcut-lost-on-the-button-of-a-card.md)) | Fixed on 2026-11-21, on the branch of Phase 6, after its commit. Found through the `e2e` job on macOS, which failed twice on pushes to `main`, one of them the push of Phase 4, at the same step of `issue.spec.ts`, while the pull requests were green. The fault is shown and fixed; that it is what failed in CI was not reproduced locally. Merged with Phase 6, and every job was green; a failure that came now and then is not proven gone by one run, so if it comes back at that step the note says what to read. |
 | The end-to-end fixtures removed the workspace under the running app ([note](notes/2026-11-21-workspace-removed-under-the-running-app.md)) | Fixed on 2026-11-21, in the fixtures and two tests; the app is unchanged. Found through the `e2e` job on Windows on the pull request of Phase 6: the steps of one test passed, and the cleanup after it ran until the test was out of time. The cause was replayed on macOS; Merged with Phase 6, and `e2e` on Windows was green after it. |
-| A card dragged from column to column without being let go blanked the window ([note](notes/2026-12-01-a-dragged-card-blanked-the-window.md)) | Fixed on 2026-12-01, on the branch of M2, after its commits. Found by the owner in the packaged build, on the first workspace the migrator wrote; it happens on a board of six cards as well and has been there since Phase 2. A card now enters one column per drawn frame. A new end-to-end test fails without the change and passes with it. Verified on macOS, and tried by the owner in the rebuilt packaged build on a board of 100 issues, where dragging felt right. Merged with M2; the owner reported CI green. Two things were left to the owner: a page that fails while it draws still shows a blank window, and a drag on a very large board has hitches. Both were taken up on 2026-12-03. The page that fails has the last row of this table. The hitches were reduced in a change of its own on the owner's word ([note](notes/2026-12-03-smoother-dragging-on-a-large-board.md)): a column and a card are drawn again only when they changed. On a board of 664 cards the frames of 50 ms or more went from 23 to 25 down to 4 to 6, and the longest frame from 100 ms down to 50 ms; a small board is as it was. Verified on macOS, not tried on Windows, and not merged. One thing of it can be seen: a card that makes room for the dragged one is at its new place at once, where it jumped aside and slid back before. The owner said on 2026-12-03 to keep it so ([ADR 0012](adr/0012-drag-and-drop.md), point 5). |
+| A card dragged from column to column without being let go blanked the window ([note](notes/2026-12-01-a-dragged-card-blanked-the-window.md)) | Fixed on 2026-12-01, on the branch of M2, after its commits. Found by the owner in the packaged build, on the first workspace the migrator wrote; it happens on a board of six cards as well and has been there since Phase 2. A card now enters one column per drawn frame. A new end-to-end test fails without the change and passes with it. Verified on macOS, and tried by the owner in the rebuilt packaged build on a board of 100 issues, where dragging felt right. Merged with M2; the owner reported CI green. Two things were left to the owner: a page that fails while it draws still shows a blank window, and a drag on a very large board has hitches. Both were taken up on 2026-12-03. The page that fails has the last row of this table. The hitches were reduced in a change of its own on the owner's word ([note](notes/2026-12-03-smoother-dragging-on-a-large-board.md)): a column and a card are drawn again only when they changed. On a board of 664 cards the frames of 50 ms or more went from 23 to 25 down to 4 to 6, and the longest frame from 100 ms down to 50 ms; a small board is as it was. Verified on macOS and merged on 2026-12-03; not tried by hand on Windows. One thing of it can be seen: a card that makes room for the dragged one is at its new place at once, where it jumped aside and slid back before. The owner said on 2026-12-03 to keep it so ([ADR 0012](adr/0012-drag-and-drop.md), point 5). |
 | The migrator says how many completed issues have their time of completion from GitHub ([M4](#against-github-on-2026-12-01-a-dry-run-of-the-roadmap)) | Built on 2026-12-01, after the owner's dry run of M4 showed that the number was nowhere on the screen. One line under "Reading the history...", left out when no issue is completed. Verified on macOS with everything a phase is verified with, and with five deliberate defects, all caught. M4 was merged before it. On the owner's word of 2026-12-02 it got no pull request of its own and was merged with M5. |
 | Two requests for a workspace at once met each other's lock ([note](notes/2026-12-03-two-openings-at-once.md)) | Fixed on 2026-12-03, on the branch of M5, after its commit. Found through the job `e2e` on Windows, which failed once on that pull request in a test of the recovery screen. A window that asked to open a workspace twice in quick succession, as by Try again and then "set the change aside", had the second request refused with "open in another napkid window" by its own first one; no file was at risk. The main process now takes creating, opening, and closing one at a time. A unit test and a new end-to-end test fail without the change, the second with the message of the failed job, and pass with it. Verified on macOS. That this is what failed on the runner is the reading that fits and is not shown by the run. Merged with M5; after it the owner reported CI green, the job that had failed included. One thing is left to the owner: the recovery screen does not show that a try is under way. |
-| A page that fails while it is drawn says so, and the recovery screen shows a try that is under way ([note](notes/2026-12-03-a-failing-page-and-a-try-under-way.md)) | Built on 2026-12-03, on the owner's answers to the two questions that were open about them. A page that fails while it is drawn shows a screen with what failed and two ways on, to load the window again and to close the workspace; the recovery screen says that a try or a setting aside is under way, takes nothing else meanwhile, and says when a try changed nothing. Verified on macOS: `pnpm check` (2911 tests passed, the 3 Windows-only ones skipped), the coverage floors, `pnpm test:e2e` twice (62 tests passed each time, one of them new, and the new one with the test of the recovery screen five times in a row), `pnpm package` with both smoke tests, gitleaks over the history and the files, and 24 deliberate defects, all caught, one of them the page with nothing around it, which the end-to-end test finds blank. Not committed, and not run in CI or on Windows. The second way on, closing the workspace, was added while building and waits for the owner's word. |
+| A page that fails while it is drawn says so, and the recovery screen shows a try that is under way ([note](notes/2026-12-03-a-failing-page-and-a-try-under-way.md)) | Built on 2026-12-03, on the owner's answers to the two questions that were open about them. A page that fails while it is drawn shows a screen with what failed and two ways on, to load the window again and to close the workspace; the recovery screen says that a try or a setting aside is under way, takes nothing else meanwhile, and says when a try changed nothing. Verified on macOS: `pnpm check` (2911 tests passed, the 3 Windows-only ones skipped), the coverage floors, `pnpm test:e2e` twice (62 tests passed each time, one of them new, and the new one with the test of the recovery screen five times in a row), `pnpm package` with both smoke tests, gitleaks over the history and the files, and 24 deliberate defects, all caught, one of them the page with nothing around it, which the end-to-end test finds blank. Merged on 2026-12-03; not tried by hand on Windows. The second way on, closing the workspace, was added while building and waits for the owner's word. Since the owner's list of 2026-12-03 the failure also leaves an entry in the log ([Before 1.0.0](#before-100---the-owners-list), B3). |
 
 What was run for the Try again, on macOS, on 2026-11-21: `pnpm check` (2474 tests, the 3 Windows-only
 ones skipped), `pnpm test:coverage` (floors passed, 92.6% of lines), `pnpm test:e2e` (48 tests, one
@@ -1738,11 +2013,13 @@ What was run for the smoother dragging, on macOS, on 2026-12-03, is in
 before and after. To try by hand on Windows: the five points
 [at the end of the note](notes/2026-12-03-smoother-dragging-on-a-large-board.md#for-the-owner-to-try-on-windows).
 
-Still to do on GitHub, unless it is done: in the branch rule for `main`, require the status check
-`required` and take the single jobs off the list.
+On GitHub the branch rule for `main` requires the status check `required`, as the owner said on
+2026-12-03. So every pull request that was merged under the rule passed every job that `required`
+needs, also where no single run was read from here; since when the rule is in place was not said.
 
-Still open from Phase 0: the `package` workflow, started by hand. It runs the packaged smoke test on
-all three systems and has never been run.
+The `package` workflow, which was open from Phase 0 as a workflow to start by hand, runs as a job
+of `ci` since Phase 7 and has been green on the three systems since 2026-11-26. Never run: `release`,
+which needs a tag, and `perf`, which is started by hand.
 
 ## Not built yet
 
@@ -1750,11 +2027,11 @@ Nothing is stubbed: what exists is complete for what it claims to do.
 
 Board and workspaces:
 
-- A card has no Archive or Move to trash in its context menu. Both are in the menu of the issue view.
 - The history of an archived or trashed issue cannot be looked at, and Reveal in file manager and
   Copy file path are not offered for one. The read-only view says how many revisions there are.
-- The Archive and Trash lists are read in full each time their tab is shown. They have no search,
-  no filter, and no paging. With 10,000 archived issues the Archive tab takes about four seconds to
+- The Archive and Trash lists are read in full each time their tab is shown. They have a find box
+  for titles and numbers since 2026-12-03, and no filter, no search through the text of an issue,
+  and no paging. With 10,000 archived issues the Archive tab takes about four seconds to
   show ([findings](notes/2026-11-24-phase-7-findings.md#performance-measured-for-the-first-time)).
 - A relative link that is not an attachment of the issue, such as a link to another issue file, is
   not opened (spec 8.6).
@@ -1773,13 +2050,18 @@ Board and workspaces:
   2026-12-03 a frame of 50 ms about once in five such moments, and frames of 25 to 42 ms with
   the others, where every such moment had a frame of 50 to 100 ms before. What is left is the
   drag library's work for every card the page holds; only holding fewer cards in the page would
-  take it away, and that is not built
+  take it away, and that is not built: the owner keeps it for after 1.0.0 (2026-12-05)
   ([note](notes/2026-12-03-smoother-dragging-on-a-large-board.md#what-is-left)). It was first
   measured on 2026-12-01
   ([note](notes/2026-12-01-a-dragged-card-blanked-the-window.md#how-a-drag-feels-on-a-large-board)).
 - The screen for a page that fails while it is drawn covers that and no more: a failure in the
-  answer to a click, or in something the page waits for, is not caught by it, and nothing of it
-  is written to the log.
+  answer to a click, or in something the page waits for, is not caught by it. Since 2026-12-03 the
+  log says where such a draw failed and of what kind, and never the message of the error; in a
+  packaged build the names in that entry are the short ones the build gives the code.
+- The order of updates is chosen for the application or for an open issue. It is not kept per
+  issue or per workspace.
+- A tag is added by typing it, with the suggestions of the system. There is no list to choose
+  several tags from.
 - An issue file that is deleted outside the app is not offered back from its history (the owner's
   decision, not in V1). [The user documentation](user/other-programs.md#an-issue-file-that-was-deleted)
   says how to copy it back.
@@ -1821,23 +2103,63 @@ App shell and release:
 
 ## Open questions
 
-For the owner, from the smoother dragging
-([note](notes/2026-12-03-smoother-dragging-on-a-large-board.md#what-is-left)): is a drag on a
-very large board smooth enough now? What is left of the hitches goes only with a third step,
-which holds only the visible cards of a long column in the page; it is not built, and the note
-says what it risks.
+For the owner, from the screen of a page that failed
+([note](notes/2026-12-03-a-failing-page-and-a-try-under-way.md)): the way to close the workspace
+from it was added while building. The owner asked on 2026-12-03 whether it is merged and tested,
+which it is, and has not said whether it stays. The owner's yes of 2026-12-05 was to the choices
+of [ADR 0034](adr/0034-interface-before-the-first-release.md), and this is none of them.
+
+For the owner, on how a drag feels: on 2026-12-03 the owner found a board of about two hundred
+issues smooth enough, and the large one faster but "snappy, not the good kind", in contrast to a
+smaller board. Nothing was changed for that. The likely cause is the slide that was switched off
+for every board ([ADR 0012](adr/0012-drag-and-drop.md), point 5): a card that makes room is at its
+new place at once. Whether a small board gets the slide back, and only a large one goes without,
+is open.
+
+For the owner: a sample workspace. On 2026-12-03 the owner proposed that the app can make one in
+a temporary folder from a sample corpus, with a number of issues that the user chooses and that
+defaults to 100. On 2026-12-05 the owner said it is built in a pull request of its own, after the
+one of the owner's list; whether that is before 1.0.0 was not said. It is not built and not
+planned yet. It is new behavior that neither specification has, so its shape is the owner's to
+decide before it is built: where the folder is (the system cleans a temporary folder, and
+somebody may keep real work in it; the other way is a folder the user picks), where in the app it
+is asked for, the largest number, and what the corpus is.
 
 For the owner, from the building of Phase 7 and of M5: the notes of the first release,
 [releases/1.0.0.md](releases/1.0.0.md), which now speak of the migrator too, and the user pages on
-installation are written before any build was published. Both are to be read again with the
-first draft release in hand. The part on macOS has been tried with a build that was downloaded;
-the parts on Windows and Linux have not.
+installation are written before any build was published. The owner read the notes on 2026-12-05,
+after the list of 2026-12-03 was built, and found them ok. The pages on installation are still to
+be read with the first draft release in hand. The part on macOS has been tried with a build that
+was downloaded; the parts on Windows and Linux have not.
 
 The questions named Q10, Q15, and Q16 below are those of the
 [reference project review](notes/2026-11-12-reference-project-review.md#not-covered-by-the-spec-questions-for-the-owner).
 
 Settled:
 
+- Confirmed by the owner on 2026-12-05, as built, in the words "they're fine for now"
+  ([ADR 0034](adr/0034-interface-before-the-first-release.md)):
+  - The toolbar of the board shows with the Board tab alone, and Archive, Trash, Settings,
+    Problems, Refresh, and Close workspace are in the header on every tab (spec 12.1, 12.2). It
+    takes the place of the toolbar that stays on the Archive and Trash tabs, which the owner had
+    confirmed after Phase 5.
+  - The fields of an issue are one column of names beside their controls, with the status first
+    (spec 12.5).
+  - The title is a field that looks like text and takes as many lines as it needs (spec 12.5).
+  - The tags of an issue are in the box in which one is added; there is no list to choose several
+    from (spec 12.5).
+  - The order of updates is a preference of the application, on this computer, and not of the
+    workspace; the other order for one issue lasts while that issue is open (spec 8.5, 12.13).
+  - The log entry of a page that failed has the kind of the error and where it was, never its
+    message (spec 12.15).
+  - The close button of a tab keeps its place while it does not show, which leaves a space at
+    the end of a tab that is not selected (spec 12.4).
+- A drag on a board of about two hundred issues is smooth enough: the owner, on 2026-12-03. The
+  third step, which would hold only the visible cards of a long column in the page, is not built
+  ([note](notes/2026-12-03-smoother-dragging-on-a-large-board.md#what-is-left)). On 2026-12-05
+  the owner said to keep it for after 1.0.0, in the shape that was put to them: for long columns
+  only, so that a small board stays as it is. A library for it would be a new production
+  dependency and needs the owner's word.
 - A card that makes room for a dragged one is at its new place at once, without the drag
   library's slide: the owner, on 2026-12-03, with the measurements of both at hand
   ([ADR 0012](adr/0012-drag-and-drop.md), point 5).
@@ -1881,7 +2203,10 @@ Settled:
   - A file in the trash that cannot be read can be deleted permanently when its name is the
     canonical one, and cannot be restored (spec 8.10).
   - The board's toolbar stays on screen on the Archive and Trash tabs, as on the Problems tab,
-    and its Refresh reads their lists again (spec 12.8).
+    and its Refresh reads their lists again (spec 12.8). Changed on 2026-12-03, and confirmed so
+    by the owner on 2026-12-05: Refresh is in the header on every tab, and the toolbar shows with
+    the board alone
+    ([ADR 0034](adr/0034-interface-before-the-first-release.md)).
   - Move to trash asks nothing. Delete permanently and Empty Trash ask, and name what will be
     lost (spec 12.5, 8.11).
 - Confirmed by the owner after Phase 6, as built

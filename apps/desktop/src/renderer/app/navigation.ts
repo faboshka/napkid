@@ -50,7 +50,8 @@ export interface Navigation {
   recover(draft: EmergencyDraft): Promise<boolean>
   /**
    * Takes an issue off the board, into the archive or the trash (spec 8.7), after asking what to do
-   * with text of it that is not saved. A failure is shown in the view of the issue.
+   * with text of it that is not saved. A failure is shown in the view of the issue, which is opened
+   * in the side panel if the issue has no view.
    */
   sendAway(id: number, to: "archive" | "trash"): Promise<void>
 }
@@ -293,6 +294,11 @@ export function createNavigation({
       if (!result.ok) {
         // The reason belongs where the user asked for it; the lifecycle views have their own place for it.
         lifecycle.getState().dismissError()
+        // Asked from a card, no view of the issue may be open. The reason needs one to be read in (INV-13).
+        if (!isShown(id)) {
+          this.openInPanel(id)
+        }
+        await issues.getState().open(id)
         issues.getState().fail(id, result.error.message)
       }
     },

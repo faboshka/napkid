@@ -9,7 +9,7 @@ import { isDirty } from "@/stores/issue-store"
 import { Attachments, referencesTo } from "./Attachments"
 import { Description } from "./Description"
 import { History } from "./History"
-import { Metadata, StatusField, TitleField } from "./Metadata"
+import { Metadata, TitleField } from "./Metadata"
 import { Updates } from "./Updates"
 
 function Notice(props: { children: React.ReactNode; onDismiss?: () => void }) {
@@ -195,28 +195,32 @@ export function IssueView({ id, variant }: { id: number; variant: "panel" | "tab
         <div className="flex justify-end">{controls}</div>
       ) : (
         <>
-          <header className="flex flex-col gap-2">
-            <div className="flex items-center gap-2">
-              <span className="shrink-0 text-sm text-muted-foreground">#{id}</span>
-              <TitleField id={id} detail={detail} disabled={unavailable !== null} />
-              {controls}
-            </div>
-            <div>
-              <StatusField id={id} detail={detail} config={config} disabled={unavailable !== null} />
-            </div>
+          <header className="flex items-start gap-2">
+            <span className="shrink-0 pt-2 text-sm text-muted-foreground">#{id}</span>
+            <TitleField id={id} detail={detail} disabled={unavailable !== null} />
+            {controls}
           </header>
-          <div className={cn("flex flex-col gap-6", variant === "tab" && "lg:grid lg:grid-cols-[minmax(0,1fr)_18rem]")}>
-            {/* On a wide tab the fields form a sidebar beside the description (spec 12.4). */}
-            <div className={cn(variant === "tab" && "lg:col-start-2 lg:row-start-1")}>
+          <div className={cn("flex flex-col", variant === "tab" && "lg:grid lg:grid-cols-[minmax(0,1fr)_19rem]")}>
+            {/* On a wide tab the fields form a sidebar beside the description (spec 12.4). A line parts
+                the two: beside the text there, under the fields everywhere else. */}
+            <div
+              className={cn(
+                "border-b pb-6",
+                variant === "tab" && "lg:col-start-2 lg:row-start-1 lg:border-b-0 lg:border-l lg:pb-0 lg:pl-6",
+              )}
+            >
               <Metadata id={id} detail={detail} config={config} disabled={unavailable !== null} />
             </div>
-            <div className={cn("min-w-0", variant === "tab" && "lg:col-start-1 lg:row-start-1")}>
-              <div className="flex flex-col gap-6">
-                <Description id={id} entry={entry} {...texts} />
-                <Updates id={id} entry={entry} {...texts} />
-                <Attachments id={id} entry={entry} />
-                <History id={id} entry={entry} {...texts} />
-              </div>
+            <div
+              className={cn(
+                "flex min-w-0 flex-col divide-y *:py-6 *:last:pb-0",
+                variant === "tab" && "lg:col-start-1 lg:row-start-1 lg:pr-6 lg:*:first:pt-0",
+              )}
+            >
+              <Description id={id} entry={entry} {...texts} />
+              <Updates id={id} entry={entry} {...texts} />
+              <Attachments id={id} entry={entry} />
+              <History id={id} entry={entry} {...texts} />
             </div>
           </div>
         </>

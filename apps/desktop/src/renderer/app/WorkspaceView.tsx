@@ -26,13 +26,22 @@ interface TabProps {
 
 function Tab({ label, selected, unsaved = false, onSelect, onClose }: TabProps) {
   return (
-    <div className={cn("flex min-w-0 items-center rounded-md", selected && "bg-accent text-accent-foreground")}>
+    // One box for a tab and its close button: the selection and the pointer color both of them
+    // together. The two buttons inside have no color of their own under the pointer.
+    <div
+      className={cn(
+        "group flex min-w-0 items-center rounded-md transition-colors",
+        selected
+          ? "bg-accent text-accent-foreground"
+          : "text-muted-foreground hover:bg-muted hover:text-foreground focus-within:text-foreground",
+      )}
+    >
       <Button
         role="tab"
         aria-selected={selected}
         variant="ghost"
         size="sm"
-        className="max-w-56 min-w-0"
+        className={cn("max-w-56 min-w-0 hover:bg-transparent hover:text-inherit", onClose !== undefined && "pr-1.5")}
         onClick={onSelect}
         // The middle button closes a tab, as it does in browsers and editors.
         onAuxClick={(event) => {
@@ -50,8 +59,19 @@ function Tab({ label, selected, unsaved = false, onSelect, onClose }: TabProps) 
         )}
       </Button>
       {onClose !== undefined && (
-        <Button variant="ghost" size="icon" aria-label={`Close ${label}`} onClick={onClose}>
-          <X aria-hidden="true" />
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={`Close ${label}`}
+          // It keeps its place while it is not shown, so a tab is as wide with it as without. It shows
+          // for the pointer and for the focus alike: the keyboard must not land on a button nobody sees.
+          className={cn(
+            "mr-1 size-6 rounded-sm hover:bg-foreground/10 hover:text-inherit",
+            !selected && "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
+          )}
+          onClick={onClose}
+        >
+          <X aria-hidden="true" className="size-3.5" />
         </Button>
       )}
     </div>
@@ -97,7 +117,7 @@ function isTextField(element: Element | null): element is HTMLElement {
  * An open workspace (spec 12.1, 12.2): the tab bar, and under it the board with its side panel, one of
  * the Problems, Archive, and Trash tabs, or the tab of an issue.
  */
-export function WorkspaceView({ onCloseWorkspace }: { onCloseWorkspace: () => void }) {
+export function WorkspaceView() {
   const activeTab = useUi((state) => state.activeTab)
   const viewTabs = useUi((state) => state.viewTabs)
   const issueTabs = useUi((state) => state.issueTabs)
@@ -169,9 +189,10 @@ export function WorkspaceView({ onCloseWorkspace }: { onCloseWorkspace: () => vo
         ))}
       </div>
       <PendingChange />
+      {/* The toolbar acts on the board, so it shows with the board (spec 12.2). */}
+      {activeTab === "board" && <Toolbar />}
       {activeIssue === null && (
         <>
-          <Toolbar onCloseWorkspace={onCloseWorkspace} />
           <ProblemsBanner />
           <ArchiveNotice />
           <RecoveredDrafts />

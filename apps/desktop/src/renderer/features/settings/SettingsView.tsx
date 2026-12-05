@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog } from "@/components/ui/dialog"
 import { Input, Select } from "@/components/ui/input"
 import { ThemeSwitcher } from "@/features/theme/ThemeSwitcher"
+import { UpdatesOrderSwitcher } from "./UpdatesOrderSwitcher"
 import { ConfigHistory } from "./ConfigHistory"
 import { configIssues, issueText } from "./model"
 import { PriorityList, StatusList } from "./Options"
@@ -360,6 +361,12 @@ export function SettingsView() {
       </h3>
       <Section title="Theme" about="For this computer, not for the workspace. The View menu changes it too.">
         <ThemeSwitcher />
+      </Section>
+      <Section
+        title="Order of updates"
+        about="The order an issue shows its updates in when it is opened, for this computer. An open issue can show the other order until it is closed. In the file they stay oldest first."
+      >
+        <UpdatesOrderSwitcher />
       </Section>
 
       {busy && progress !== null && (

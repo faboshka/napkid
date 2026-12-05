@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 import { App } from "@/app/App"
 import { editorText, editorView, pressInEditor, replaceEditorText, typeInEditor } from "@/test/editor"
-import { createFakeApi, type FakeWorkspace, fakeHash, issue, update } from "@/test/fake-api"
+import { createFakeApi, type FakeApiOptions, type FakeWorkspace, fakeHash, issue, update } from "@/test/fake-api"
 
 const FIRST = update("u-a", "The **first** update.")
 const SECOND = update("u-b", "The second update.", { at: "2026-11-03T10:00:00Z", editedAt: "2026-11-04T10:00:00Z" })
@@ -15,8 +15,8 @@ const WORKSPACE: FakeWorkspace = {
   updates: { 1: [FIRST, SECOND] },
 }
 
-function renderApp(workspace: FakeWorkspace = WORKSPACE) {
-  const fake = createFakeApi({ workspace })
+function renderApp(workspace: FakeWorkspace = WORKSPACE, options: Pick<FakeApiOptions, "updatesOrder"> = {}) {
+  const fake = createFakeApi({ workspace, ...options })
   render(<App api={fake.api} />)
   return { fake, user: userEvent.setup() }
 }
@@ -319,5 +319,122 @@ describe("recovered drafts of updates (spec 10.7, scenario G)", () => {
     )
     expect(within(region).getByLabelText("Recovered text of issue 1")).toHaveValue("Typed before the crash.")
     expect(within(region).getByRole("button", { name: "Discard" })).toBeVisible()
+  })
+})
+
+describe("the order of the updates (spec 12.5)", () => {
+  const THIRD = update("u-c", "The third update.", { at: "2026-11-05T10:00:00Z" })
+  const THREE: FakeWorkspace = { ...WORKSPACE, updates: { 1: [FIRST, SECOND, THIRD], 2: [FIRST] } }
+  const list = (view: HTMLElement = section()) => within(view).getByRole("list", { name: /^Updates, / })
+  const texts = (view?: HTMLElement) =>
+    within(list(view))
+      .getAllByRole("listitem")
+      .map((found) => found.querySelector("time")?.getAttribute("datetime"))
+  const OLDEST_FIRST = [FIRST.at, SECOND.at, THIRD.at]
+  const NEWEST_FIRST = [THIRD.at, SECOND.at, FIRST.at]
+  const orderButton = (view: HTMLElement = section()) =>
+    within(view).getByRole("button", { name: /^Order of updates:/ })
+  /** Whether the first comes before the second in the document. */
+  const comesBefore = (first: Element, second: Element) =>
+    (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+
+  it("is oldest first until something else is preferred, with the way to add one after the list", async () => {
+    const { user } = renderApp(THREE)
+    await openPanel(user)
+
+    expect(list()).toHaveAccessibleName("Updates, oldest first")
+    expect(texts()).toEqual(OLDEST_FIRST)
+    expect(orderButton()).toHaveAccessibleName("Order of updates: Oldest first")
+    expect(comesBefore(list(), within(section()).getByRole("button", { name: "Add an update" }))).toBe(true)
+  })
+
+  it("turns around for the issue at a click, with the way to add one before the list, and stores nothing", async () => {
+    const { fake, user } = renderApp(THREE)
+    await openPanel(user)
+
+    await user.click(orderButton())
+
+    expect(list()).toHaveAccessibleName("Updates, newest first")
+    expect(texts()).toEqual(NEWEST_FIRST)
+    expect(orderButton()).toHaveAccessibleName("Order of updates: Newest first")
+    expect(comesBefore(within(section()).getByRole("button", { name: "Add an update" }), list())).toBe(true)
+    // It is how this issue is looked at: neither a preference nor a change to the issue.
+    expect(fake.setPreferenceRequests).toEqual([])
+    expect(fake.applyRequests).toEqual([])
+
+    await user.click(orderButton())
+    expect(texts()).toEqual(OLDEST_FIRST)
+  })
+
+  it("acts on the update that was clicked, whatever the order", async () => {
+    const { fake, user } = renderApp(THREE)
+    await openPanel(user)
+    await user.click(orderButton())
+
+    const newest = within(list()).getAllByRole("listitem")[0] as HTMLElement
+    await user.click(within(newest).getByRole("button", { name: "Edit" }))
+    replaceEditorText("Changed.", newest)
+    await user.click(within(newest).getByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(fake.updates(1).map((entry) => entry.text)).toContain("Changed."))
+    // In the file the updates stay oldest first (spec 8.5).
+    expect(fake.updates(1).map((entry) => entry.id)).toEqual(["u-a", "u-b", "u-c"])
+    expect(fake.updates(1)[2]?.text).toBe("Changed.")
+  })
+
+  it("keeps the order while the issue is open, across tabs, and opens as preferred once it was closed", async () => {
+    const { user } = renderApp(THREE)
+    await openPanel(user)
+    await user.click(orderButton())
+    await user.click(within(panel()).getByRole("button", { name: "Open in a tab" }))
+    const tab = () => screen.getByRole("main")
+    await waitFor(() => expect(texts(within(tab()).getByRole("region", { name: "Updates" }))).toEqual(NEWEST_FIRST))
+
+    // Another tab and back: the issue was open all along.
+    await user.click(screen.getByRole("tab", { name: "Board" }))
+    await user.click(screen.getByRole("tab", { name: /^#1 / }))
+    expect(texts(within(tab()).getByRole("region", { name: "Updates" }))).toEqual(NEWEST_FIRST)
+
+    // The side panel still shows the issue, so closing the tab does not close the issue.
+    await user.click(screen.getByRole("button", { name: /^Close #1 / }))
+    expect(texts()).toEqual(NEWEST_FIRST)
+
+    await user.click(within(panel()).getByRole("button", { name: "Close the side panel" }))
+    await openPanel(user)
+    expect(texts()).toEqual(OLDEST_FIRST)
+  })
+
+  it("offers no order for fewer than two updates", async () => {
+    const { user } = renderApp(THREE)
+    await openPanel(user, 2)
+
+    expect(within(section()).getAllByRole("listitem")).toHaveLength(1)
+    expect(within(section()).queryByRole("button", { name: /^Order of updates:/ })).not.toBeInTheDocument()
+  })
+
+  it("opens newest first when that is preferred, and can be turned around for the issue", async () => {
+    const { fake, user } = renderApp(THREE, { updatesOrder: "newest-first" })
+    await openPanel(user)
+
+    await waitFor(() => expect(texts()).toEqual(NEWEST_FIRST))
+    expect(comesBefore(within(section()).getByRole("button", { name: "Add an update" }), list())).toBe(true)
+
+    await user.click(orderButton())
+    expect(texts()).toEqual(OLDEST_FIRST)
+    expect(fake.setPreferenceRequests).toEqual([])
+  })
+
+  it("puts a new update where it was written: first in the list when it is newest first", async () => {
+    const { fake, user } = renderApp(THREE, { updatesOrder: "newest-first" })
+    await openPanel(user)
+    await waitFor(() => expect(texts()).toEqual(NEWEST_FIRST))
+
+    await user.click(within(section()).getByRole("button", { name: "Add an update" }))
+    typeInEditor("The fourth.", section())
+    await user.click(within(section()).getByRole("button", { name: "Add update" }))
+
+    await waitFor(() => expect(within(list()).getAllByRole("listitem")).toHaveLength(4))
+    expect(within(list()).getAllByRole("listitem")[0]).toHaveTextContent("The fourth.")
+    expect(fake.updates(1).at(-1)?.text).toBe("The fourth.")
   })
 })

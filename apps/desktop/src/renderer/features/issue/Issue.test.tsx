@@ -92,7 +92,7 @@ describe("side panel and issue tabs (spec 12.3, 12.4)", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["Open in side panel", "Open in tab"])
+    ).toEqual(["Open in side panel", "Open in tab", "Archive", "Move to trash"])
 
     await user.click(within(menu).getByRole("menuitem", { name: "Open in tab" }))
 
@@ -242,6 +242,23 @@ describe("fields of an issue (spec 8.3, 12.5)", () => {
     expect(fake.applyRequests).toEqual([])
   })
 
+  it("keeps the title one line: a line break that is pasted or dropped in becomes a space, and Enter saves", async () => {
+    const { fake, user } = renderApp()
+    const view = await openPanel(user)
+    const title = view.getByLabelText("Title")
+    // It takes the lines it needs to show a long title whole, and holds one line of text all the same.
+    expect(title.tagName).toBe("TEXTAREA")
+
+    await user.clear(title)
+    await user.click(title)
+    await user.paste("Two\r\n  lines\n\nand a third")
+    expect(title).toHaveValue("Two lines and a third")
+
+    await user.keyboard("{Enter}")
+    await waitFor(() => expect(fake.issues()[0]?.title).toBe("Two lines and a third"))
+    expect(title).toHaveValue("Two lines and a third")
+  })
+
   it("INV-4: keeps a title that could not be saved in the field, next to the reason", async () => {
     const { fake, user } = renderApp()
     const view = await openPanel(user)
@@ -255,6 +272,26 @@ describe("fields of an issue (spec 8.3, 12.5)", () => {
 
     await user.click(view.getByRole("button", { name: "Dismiss message" }))
     expect(view.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
+  it("names the fields in one column with the status first, and shows the tags in the box they are added in", async () => {
+    const { user } = renderApp()
+    const view = await openPanel(user)
+
+    const fields = ["Status", "Priority", "Due date", "Add a tag"].map((name) => view.getByLabelText(name))
+    for (const [position, field] of fields.slice(1).entries()) {
+      const earlier = fields[position] as HTMLElement
+      expect(earlier.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    }
+    // The status is among the fields, and not under the title any more.
+    expect(view.getByLabelText("Title").compareDocumentPosition(fields[0] as HTMLElement)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+
+    await user.type(view.getByLabelText("Add a tag"), "export{Enter}")
+    const tags = await view.findByRole("list", { name: "Tags of this issue" })
+    expect(within(tags).getByText("export")).toBeVisible()
+    expect(tags.parentElement).toBe(view.getByLabelText("Add a tag").parentElement)
   })
 
   it("saves status, priority, due date, and tags at once", async () => {

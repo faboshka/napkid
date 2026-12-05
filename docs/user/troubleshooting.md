@@ -26,7 +26,7 @@ saving.
 
 A Problem is a file that napkid cannot use as an issue. The file is not on the board, is not
 changed, and stays listed until it is put right: a banner on the board says how many files need
-attention, and **Problems** in the toolbar shows the number.
+attention, and **Problems**, at the top of the window, shows the number.
 
 | What is wrong | What to do |
 |---|---|
@@ -99,7 +99,9 @@ nothing.
 - **Close the workspace**, if the window fails again right away. The workspace is closed and can be
   opened again from the list of recent workspaces.
 
-"What failed" on that screen shows the error. If you report the problem, copy that text.
+"What failed" on that screen shows the error. If you report the problem, copy that text. Where in
+napkid it failed is written to [the log](#the-log) as well: the kind of error and the place in the
+program, and not the text of the error, which could quote one of your issues.
 
 ## The log
 

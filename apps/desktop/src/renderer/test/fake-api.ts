@@ -36,6 +36,7 @@ import {
   type RecentWorkspace,
   type RestoreRevisionRequest,
   type ReturnIssueRequest,
+  type PageFailureReport,
   type Revision,
   type RevisionEvent,
   type SaveDraftRequest,
@@ -47,6 +48,7 @@ import {
   type ThemeChangedEvent,
   type ThemePreference,
   type UpdateConfigRequest,
+  type UpdatesOrder,
   type WorkspaceConfig,
   type WorkspaceProblem,
   type WorkspaceState,
@@ -125,6 +127,8 @@ export interface FakeApiOptions {
   readonly theme?: ThemePreference
   /** The width of the side panel as the last run left it. */
   readonly panelWidth?: number
+  /** The order of updates that was chosen in Settings. */
+  readonly updatesOrder?: UpdatesOrder
   /** The workspace that is open when the window starts. */
   readonly workspace?: FakeWorkspace
   readonly recent?: readonly RecentWorkspace[]
@@ -159,6 +163,8 @@ export interface FakeApi {
   readonly copyPathRequests: number[]
   /** The answers the window gave to close requests. */
   readonly closeAnswers: boolean[]
+  /** What the page had written to the log of a failure while it was drawn, in order. */
+  readonly pageFailures: PageFailureReport[]
   readonly calls: string[]
   /** Makes the next `setPreference` fail the way a failed write in the main process does. */
   failNextSetPreference(): void
@@ -234,7 +240,11 @@ const FIELD_OF = {
 /** An in-memory stand-in for the preload API, behaving like the main process behind it. */
 export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   const info = options.info ?? ok({ name: "napkid", version: "9.8.7", platform: "linux" as const })
-  let preferences: Preferences = { theme: options.theme ?? "system", panelWidth: options.panelWidth ?? null }
+  let preferences: Preferences = {
+    theme: options.theme ?? "system",
+    panelWidth: options.panelWidth ?? null,
+    updatesOrder: options.updatesOrder ?? "oldest-first",
+  }
   let failNext = false
   const themeListeners = new Set<(event: ThemeChangedEvent) => void>()
   const commandListeners = new Set<(command: AppCommand) => void>()
@@ -259,6 +269,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
   let openRefusal: string | null = null
   const copyPathRequests: number[] = []
   const closeAnswers: boolean[] = []
+  const pageFailures: PageFailureReport[] = []
   const importRequests: Array<{ id: number; names: string[] }> = []
   const deleteAttachmentRequests: AttachmentRequest[] = []
   const revealAttachmentRequests: AttachmentRequest[] = []
@@ -1013,6 +1024,7 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
     },
     copyPathRequests,
     closeAnswers,
+    pageFailures,
     calls,
     failNextSetPreference: () => {
       failNext = true
@@ -1186,8 +1198,10 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
           }
           if (request.key === "theme") {
             emitThemeChanged(request.value)
-          } else {
+          } else if (request.key === "panelWidth") {
             preferences = { ...preferences, panelWidth: request.value }
+          } else {
+            preferences = { ...preferences, updatesOrder: request.value }
           }
           return Promise.resolve(ok(preferences))
         },
@@ -1207,6 +1221,11 @@ export function createFakeApi(options: FakeApiOptions = {}): FakeApi {
         answerCloseRequest: (request) =>
           answer("answerCloseRequest", () => {
             closeAnswers.push(request.proceed)
+            return ok(null)
+          }),
+        reportPageFailure: (request) =>
+          answer("reportPageFailure", () => {
+            pageFailures.push(request)
             return ok(null)
           }),
         onCloseRequested: subscribe(closeListeners),
