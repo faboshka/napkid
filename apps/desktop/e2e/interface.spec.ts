@@ -21,6 +21,10 @@ const boxOf = (locator: Locator): Promise<Box> =>
   })
 const styleOf = (locator: Locator, property: string): Promise<string> =>
   locator.evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property)
+const heightOf = async (locator: Locator): Promise<number> => {
+  const box = await boxOf(locator)
+  return box.bottom - box.top
+}
 const TRANSPARENT = "rgba(0, 0, 0, 0)"
 
 /** Takes the pointer to a corner of the window, where it is on nothing that changes under it. */
@@ -164,10 +168,10 @@ test("the title of an issue reads as text until the pointer is on it or it is be
   await expect(title).toHaveValue(long)
   await expect(title).toHaveCSS("border-top-color", TRANSPARENT)
   await expect(title).toHaveCSS("background-color", TRANSPARENT)
-  expect(await title.evaluate((element) => element.scrollHeight <= element.clientHeight + 1)).toBe(true)
+  // The field takes its height after its text is in it, so the height is waited for.
+  await expect.poll(() => title.evaluate((element) => element.scrollHeight <= element.clientHeight + 1)).toBe(true)
   const lineHeight = Number.parseFloat(await styleOf(title, "line-height"))
-  const height = await boxOf(title)
-  expect(height.bottom - height.top).toBeGreaterThan(1.5 * lineHeight)
+  await expect.poll(() => heightOf(title)).toBeGreaterThan(1.5 * lineHeight)
 
   await title.hover()
   await expect(title).not.toHaveCSS("border-top-color", TRANSPARENT)
@@ -180,8 +184,7 @@ test("the title of an issue reads as text until the pointer is on it or it is be
   await page.keyboard.press("Enter")
   await expect.poll(() => issueText(folder)).toContain('title: "Short"\n')
   await expect(title).toHaveValue("Short")
-  const short = await boxOf(title)
-  expect(short.bottom - short.top).toBeLessThan(1.5 * lineHeight + 12)
+  await expect.poll(() => heightOf(title)).toBeLessThan(1.5 * lineHeight + 12)
 
   // Text that is pasted with line breaks becomes one line.
   await title.click()

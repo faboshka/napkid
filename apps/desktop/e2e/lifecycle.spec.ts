@@ -307,7 +307,8 @@ test("archives and trashes from the menu of a card, with no view open, and finds
   const titlesShown = async (): Promise<string[]> =>
     (await shown()).filter((text) => text !== "Unarchive" && text !== "Move to trash").sort()
   const find = list.getByRole("searchbox", { name: "Find in the archive" })
-  expect(await titlesShown()).toEqual(["Ship the installer", "Shipped last week", "Write the notes"])
+  // The list is read from the folder once its tab shows, so it is waited for.
+  await expect.poll(titlesShown).toEqual(["Ship the installer", "Shipped last week", "Write the notes"])
 
   await find.fill("ship")
   await expect.poll(titlesShown).toEqual(["Ship the installer", "Shipped last week"])
@@ -333,6 +334,6 @@ test("archives and trashes from the menu of a card, with no view open, and finds
   await expect(trash.getByRole("button", { name: "Thrown away" })).toBeVisible()
 
   await page.getByRole("tab", { name: "Board" }).click()
-  expect(await titles(page, "Backlog")).toEqual(["Write the notes"])
+  await expect.poll(() => titles(page, "Backlog")).toEqual(["Write the notes"])
   expect(errors).toEqual([])
 })

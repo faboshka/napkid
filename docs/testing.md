@@ -258,6 +258,12 @@ Things to know when writing one:
   that had failed keeps its own reason; one that had passed fails with this one. So a test ends
   with everything saved or discarded, and one that saves text as its last step waits for the window
   to show it, not only for the file.
+- An app whose main process gives no answer when a test ends is ended after 30 seconds, and the
+  test fails with that unless it had failed already. A main process that waits for a box of the
+  system to be closed is such an app.
+- With a test that failed, the fixture keeps the log of the app and what its processes wrote to
+  their output, in the output folder of the test under `attachments`. Nothing is kept of a test
+  that passed ([note](notes/2026-12-05-an-app-that-showed-nothing-and-did-not-answer.md)).
 - A crash is `endAbruptly(app)`, followed by `launch({ afterAnotherInstance: true })` on the same
   user-data directory. On Windows, ending one process leaves the processes it started, which keep
   files of the profile open, so `endAbruptly` ends the whole tree there. And the app allows one
@@ -304,7 +310,8 @@ What [spec 18.6](spec.md#186-security-tests) asks for, and where it is tested:
 The last point is checked for every test and not by one. The fixture of `e2e/app.ts` records, in the
 main process, each request that the app's own filter let through, from the moment the app is up
 until the test ends. A test that passed fails afterwards when one of them went anywhere but to the
-app itself, with a message that starts with `INV-11` and lists the addresses. The recording sits
+app itself, with a message that starts with `INV-11` and lists the addresses. It fails as well when
+the app is there and does not say what it sent. The recording sits
 behind the filter on purpose: a request that the filter stopped never left, and the tests of the
 filter say what it stops. One test of `e2e/smoke.spec.ts` tries the usual ways out by hand and
 looks at the same record.

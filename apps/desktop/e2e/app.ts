@@ -1,8 +1,15 @@
 import { type ChildProcess, spawnSync } from "node:child_process"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { test as base, _electron as electron, type ElectronApplication, expect, type Page } from "@playwright/test"
+import {
+  test as base,
+  _electron as electron,
+  type ElectronApplication,
+  expect,
+  type Page,
+  type TestInfo,
+} from "@playwright/test"
 
 const appDirectory = join(import.meta.dirname, "..")
 
@@ -33,6 +40,23 @@ interface Fixtures {
 const STARTUP_TIMEOUT_MS = 30_000
 const CLOSE_TIMEOUT_MS = 10_000
 const RESTART_TIMEOUT_MS = 30_000
+// An app that runs answers a question in a moment. One that has not after this long is not going to.
+const ANSWER_TIMEOUT_MS = 30_000
+
+const NO_ANSWER = Symbol("no answer")
+
+/** What the promise resolves to, or `NO_ANSWER` when it has not settled in the time given. */
+async function within<T>(milliseconds: number, promise: Promise<T>): Promise<T | typeof NO_ANSWER> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<typeof NO_ANSWER>((resolve) => {
+    timer = setTimeout(() => resolve(NO_ANSWER), milliseconds)
+  })
+  try {
+    return await Promise.race([promise, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 /** Resolves when the main process of an app has ended, at once if it already has. */
 function ended(main: ChildProcess): Promise<void> {
@@ -83,15 +107,45 @@ async function recordRequests(app: ElectronApplication): Promise<void> {
   })
 }
 
-/** The requests that left for somewhere else, or `null` when the app is not there to be asked any more. */
-async function outboundRequests(app: ElectronApplication): Promise<string[] | null> {
-  try {
-    const sent = await app.evaluate(
-      () => (globalThis as unknown as { napkidSentRequests?: string[] }).napkidSentRequests ?? [],
+/**
+ * The requests that left for somewhere else; `null` when the app is not there to be asked any more,
+ * and `NO_ANSWER` when it is there and says nothing. A main process that waits inside a call of the
+ * system, as for a box that nobody closes, answers no question, and the test would wait with it
+ * until its own time is up (docs/notes/2026-12-05-an-app-that-showed-nothing-and-did-not-answer.md).
+ */
+function outboundRequests(app: ElectronApplication): Promise<string[] | null | typeof NO_ANSWER> {
+  const asked = app
+    .evaluate(() => (globalThis as unknown as { napkidSentRequests?: string[] }).napkidSentRequests ?? [])
+    .then(
+      (sent) => sent.filter((url) => !LOCAL_ADDRESS.test(url)),
+      () => null,
     )
-    return sent.filter((url) => !LOCAL_ADDRESS.test(url))
-  } catch {
-    return null
+  return within(ANSWER_TIMEOUT_MS, asked)
+}
+
+const SILENT_APP =
+  `The main process of the app gave no answer for ${ANSWER_TIMEOUT_MS / 1000} seconds when the test ended, ` +
+  "and was ended. Its log and what it wrote to its output are kept with the test."
+
+/**
+ * Keeps with a test that failed what the app itself said: its log, which would go with the profile
+ * folder, and what its processes wrote to their output while the test had them. The app writes its
+ * own errors to both (spec 12.13).
+ */
+async function keepWhatTheAppSaid(testInfo: TestInfo, userDataDirectory: string, output: string): Promise<void> {
+  const log = join(userDataDirectory, "logs", "napkid.log")
+  const isThere = await stat(log).then(
+    () => true,
+    () => false,
+  )
+  if (isThere) {
+    await testInfo.attach("napkid.log", { path: log, contentType: "text/plain" })
+  }
+  if (output !== "") {
+    // Written to a file first: only an attachment that is a file is kept in the output folder.
+    const file = join(userDataDirectory, "app-output.txt")
+    await writeFile(file, output, "utf8")
+    await testInfo.attach("app-output.txt", { path: file, contentType: "text/plain" })
   }
 }
 
@@ -118,13 +172,18 @@ export const test = base.extend<Fixtures>({
   launch: async ({ userDataDirectory }, use, testInfo) => {
     // The process is kept from the start: an app that has closed cannot be asked for it any more.
     const started: Array<{ app: ElectronApplication; main: ChildProcess }> = []
+    const output: string[] = []
     const start = async (options: LaunchOptions): Promise<RunningApp> => {
       const app = await electron.launch({
         args: [appDirectory, `--user-data-dir=${userDataDirectory}`],
         // Playwright emulates a light scheme unless told not to; the app has to decide the scheme itself.
         colorScheme: null,
       })
-      started.push({ app, main: app.process() })
+      const main = app.process()
+      started.push({ app, main })
+      for (const stream of [main.stdout, main.stderr]) {
+        stream?.on("data", (chunk: Buffer | string) => output.push(chunk.toString()))
+      }
       await recordRequests(app)
       const page = await app.firstWindow()
       if (options.waitForContent !== false) {
@@ -146,33 +205,46 @@ export const test = base.extend<Fixtures>({
       return running
     })
     let leftOpen = false
+    let silent = false
     const outbound: string[] = []
     for (const { app, main } of started) {
       // INV-11, for every test and not for one: whatever the test did, nothing went anywhere else.
-      outbound.push(...((await outboundRequests(app)) ?? []))
+      const sent = await outboundRequests(app)
+      if (sent === NO_ANSWER) {
+        // It is not asked to close: that request would wait as the question did.
+        await endTree(main)
+        silent = true
+        continue
+      }
+      outbound.push(...(sent ?? []))
       // An app with unsaved text asks before it closes, and a test may end right there. It gets a
       // moment to close on request, and is ended if it does not. Only the end of the process counts:
       // a close that fails says nothing about it.
       app.close().catch(() => undefined)
-      let timer: NodeJS.Timeout | undefined
-      const waited = new Promise<boolean>((resolve) => {
-        timer = setTimeout(() => resolve(false), CLOSE_TIMEOUT_MS)
-      })
-      const closed = await Promise.race([ended(main).then(() => true), waited])
-      clearTimeout(timer)
-      if (!closed) {
+      if ((await within(CLOSE_TIMEOUT_MS, ended(main))) === NO_ANSWER) {
         // The whole tree, as after a crash. On Windows what the app started would keep the profile
         // open, and removing the profile would then wait until the test has run out of time.
         await endTree(main)
         leftOpen = true
       }
     }
-    if (outbound.length > 0 && testInfo.status === testInfo.expectedStatus) {
+    const passed = testInfo.status === testInfo.expectedStatus
+    if (!passed || silent || leftOpen || outbound.length > 0) {
+      await keepWhatTheAppSaid(testInfo, userDataDirectory, output.join(""))
+    }
+    if (outbound.length > 0 && passed) {
       throw new Error(`INV-11: the app sent requests to somewhere else during this test: ${outbound.join(", ")}`)
+    }
+    if (silent) {
+      // A test that failed keeps its own reason, and this one is put beside it.
+      if (passed) {
+        throw new Error(SILENT_APP)
+      }
+      await testInfo.attach("main process", { body: SILENT_APP, contentType: "text/plain" })
     }
     // A test that failed keeps its own reason. One that passed has left the app in a state it did not
     // mean to, and waiting ten seconds in silence would hide that.
-    if (leftOpen && testInfo.status === testInfo.expectedStatus) {
+    if (leftOpen && passed) {
       throw new Error(
         `The app was still open ${CLOSE_TIMEOUT_MS / 1000} seconds after the test asked it to close, and was ended. ` +
           "It asks before it closes over text that is not saved: end the test with everything saved or " +

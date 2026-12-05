@@ -35,7 +35,9 @@ Every job calls the same `pnpm` scripts that run locally ([development.md](devel
   installed; it is not part of `pnpm check`, which needs nothing beyond the package manager.
 - Test data must not look like a secret: the scan takes a long, varied value behind a word such as
   `key`, `token`, or `password` for one. Use short, plainly made-up values.
-- When an end-to-end job fails, its Playwright output is kept with the run for seven days.
+- When an end-to-end job fails, its Playwright output is kept with the run for seven days. For
+  each test that failed it holds the log of the app and what the app wrote to its output
+  ([testing.md](testing.md#end-to-end-tests)).
 
 ### The required check
 

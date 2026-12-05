@@ -237,16 +237,17 @@ test("shows the updates in the other order for an issue, and in the preferred or
   for (const text of ["First.", "Second.", "Third."]) {
     await addUpdate(first.page, panel, text)
   }
-  expect(await texts(panel)).toEqual(["First.", "Second.", "Third."])
+  await expect.poll(() => texts(panel)).toEqual(["First.", "Second.", "Third."])
   const written = await issueText(folder)
 
   // For this issue, while it is open: nothing is stored, and the file is not touched.
   await order(panel).click()
   await expect(listOf(panel)).toHaveAccessibleName("Updates, newest first")
-  expect(await texts(panel)).toEqual(["Third.", "Second.", "First."])
+  await expect.poll(() => texts(panel)).toEqual(["Third.", "Second.", "First."])
   await panel.getByRole("button", { name: "Close the side panel" }).click()
   await openPanel(first.page)
-  expect(await texts(panel)).toEqual(["First.", "Second.", "Third."])
+  // The updates of an issue are read after its panel shows, so they are waited for.
+  await expect.poll(() => texts(panel)).toEqual(["First.", "Second.", "Third."])
   expect(await stored()).not.toContain("updatesOrder")
   expect(await issueText(folder)).toBe(written)
 
@@ -259,10 +260,12 @@ test("shows the updates in the other order for an issue, and in the preferred or
   await expect.poll(stored).toContain('"updatesOrder": "newest-first"')
   await first.page.getByRole("tab", { name: "Board" }).click()
   await expect(listOf(panel)).toHaveAccessibleName("Updates, newest first")
-  expect(await texts(panel)).toEqual(["Third.", "Second.", "First."])
+  await expect.poll(() => texts(panel)).toEqual(["Third.", "Second.", "First."])
   await addUpdate(first.page, panel, "Fourth.")
   await expect(listOf(panel).getByRole("listitem").first()).toContainText("Fourth.")
-  expect((await blocksIn(folder)).map((block) => block.text)).toEqual(["First.", "Second.", "Third.", "Fourth."])
+  await expect
+    .poll(async () => (await blocksIn(folder)).map((block) => block.text))
+    .toEqual(["First.", "Second.", "Third.", "Fourth."])
   await first.electron.close()
 
   const second = await launch()

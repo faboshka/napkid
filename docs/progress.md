@@ -1652,9 +1652,10 @@ the development machine.
 
 Phases 0 to 7 of napkid and M0 to M5 of the migrator are merged. The owner's list of 2026-12-03
 ([Before 1.0.0](#before-100---the-owners-list)) is built and verified on macOS. The owner
-committed it on 2026-12-05 on the branch `prerelease-fixes` and pushed it. It is not merged, and
-what CI showed for it is not known here, but for one thing the owner passed on that day: a run
-could not keep its files, "Artifact storage quota has been hit". Every run of `package` keeps the
+committed it on 2026-12-05 on the branch `prerelease-fixes` and pushed it. It is not merged:
+its first run on GitHub that was read failed in three jobs
+([below](#the-first-run-on-github-on-2026-12-05)). Before that run the owner passed on one
+thing: a run could not keep its files, "Artifact storage quota has been hit". Every run of `package` keeps the
 builds of the three systems and, a second time, the set of a release, each for 14 days. A run of
 `release` uploads the same way and would fail the same way, so this is to be cleared before the
 tag is pushed. The owner removed every artifact of the repository that day. The usage report of
@@ -1669,8 +1670,8 @@ The repository is public since 2026-12-05. The owner had meant to make it public
 did it that day, with a couple of pull requests still to come before the release. GitHub
 describes the storage allowance as one for private repositories, so that very likely ends the
 refusal; no page of GitHub's says so in as many words, and none says what becomes of what a
-repository accrued while it was private. Whether a run keeps its files again is to be seen at
-the next run of `package`. The settings the owner made with it, as shown that day: a pull
+repository accrued while it was private. A run keeps its files again: every job of `package`
+passed in the run of that day. The settings the owner made with it, as shown that day: a pull
 request from a fork runs no workflow until the owner approves it, private reporting of
 vulnerabilities is on, and so are GitHub's scanning for secrets and its refusal of a push that
 holds one; for the actions a workflow may use, see [ci.md](ci.md#rules). The dependency graph,
@@ -1819,6 +1820,57 @@ All of it after the last change to the code:
   `pnpm perf`, since nothing a measurement covers was changed on purpose. The frames of a drag
   were not measured again: a card got two entries in its menu and reads nothing new, and the
   test of what the board draws again holds.
+
+### The first run on GitHub, on 2026-12-05
+
+Run 47448409440 of `ci`, for the pull request of `prerelease-fixes`. The owner ran the commands
+and handed over its jobs and the log of the steps that failed; nothing else of it was read.
+`static`, `test` on Windows and macOS, `e2e` on macOS, and every job of `package` passed, so a
+run keeps its files again now that the repository is public. Three jobs failed, and `required`
+with them:
+
+- `test` on Linux, in the run with the coverage thresholds: "INV-5 INV-6: deleting a status and
+  a priority in use is all or nothing, across the board and the archive" in
+  `packages/core/src/workspace/config-crash.test.ts` ran into the 5 seconds a test gets when it
+  names no limit. The other 2962 tests passed. The test tries a crash at every point of the
+  change, in memory. It takes about 1 second on the development machine and 1.5 with coverage;
+  on the runner its file took 17 seconds. Nothing of the core was changed on this branch, and
+  the same test passed in the runs before it. The sweeps over a real folder name a limit of
+  their own (`real-directory.test.ts`, 60 to 120 seconds); the ones of this file do not. To give
+  them one is proposed and not done: it changes a check, and that takes the owner's word.
+- `e2e` on Windows: the new test of B1 and B2 in `lifecycle.spec.ts` read the Archive list once,
+  as soon as its tab showed, and got no title: the list is read from the folder after the tab is
+  there. The fault was in the test, which is mine, and not in the app. The test now waits for
+  what it reads, and so do the other reads of that kind in the new tests of `updates.spec.ts`
+  and `interface.spec.ts`. The other 66 tests passed, with the one that Windows skips.
+- `e2e` on Linux: in "shows a deleted or broken file as such in the open view, and keeps unsaved
+  text as a draft" of `issue.spec.ts`, the window of the app showed nothing within 30 seconds of
+  its first start, and after that the main process gave the fixture no answer until the 120
+  seconds of the test were over. The other 67 tests passed, the new ones among them. Neither the
+  test nor what it starts was changed on this branch. The cause is not known. What Playwright
+  kept of the failure was read and holds no more than the log of the job; the log of the app was
+  not kept. One reading fits and is not shown: the main process opened an error box, which it
+  does when its page fails to load or when starting fails, and waited for somebody to close it.
+  The [note](notes/2026-12-05-an-app-that-showed-nothing-and-did-not-answer.md) has what is
+  known, what is not, and what to read if it happens again.
+
+What Playwright kept of the two end-to-end failures was read afterwards. For Windows it shows
+the Archive tab with "Loading..." where the list would be, which is the read that came too soon.
+
+For the Linux failure the fixture of the end-to-end tests was changed, and nothing of the app:
+an app whose main process gives no answer when a test ends is ended after 30 seconds, and the
+test fails with that; with a test that failed, the log of the app and what it wrote to its
+output are kept with what Playwright keeps. Before, such a test ran until its time was up and
+left nothing to read. Tried with an app that was made to hang, by tests that are not kept. This
+was not asked for by the owner and is theirs to confirm.
+
+Run on macOS after the changes: the three changed tests five times in a row, 15 passed;
+`pnpm check`, 2963 passed with the 3 Windows-only ones skipped; `pnpm test:e2e`, 68 passed, in
+each of two complete runs after the change to the fixture. That says nothing of Windows: the
+read that failed there never failed here.
+
+Open from this run: the limit for the sweeps, which is the owner's to allow, and the Linux
+failure, which was seen once and is not explained.
 
 ### To try by hand on Windows
 
