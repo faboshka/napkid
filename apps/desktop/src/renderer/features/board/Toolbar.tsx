@@ -1,6 +1,6 @@
-import { Archive, CircleAlert, Filter, Plus, RefreshCw, Settings, Trash2, X } from "lucide-react"
+import { Filter, Plus, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { useLifecycle, useUi, useWorkspace } from "@/app/stores"
+import { useUi, useWorkspace } from "@/app/stores"
 import { Button } from "@/components/ui/button"
 import { Input, Select } from "@/components/ui/input"
 import { isArranged, knownTags, NO_VALUE, type SortKey } from "./model"
@@ -21,13 +21,13 @@ function Choice(props: { label: string; checked: boolean; onChange: () => void }
   )
 }
 
-/** The toolbar of the board (spec 12.2): new issue, quick find, filters, sort, archive, trash, problems, refresh, workspace. */
-export function Toolbar({ onCloseWorkspace }: { onCloseWorkspace: () => void }) {
+/**
+ * The toolbar of the board (spec 12.2): new issue, quick find, filters, sort. What belongs to the
+ * workspace as a whole is in the header (`WorkspaceActions`).
+ */
+export function Toolbar() {
   const config = useWorkspace((state) => state.workspace?.config)
   const issues = useWorkspace((state) => state.issues)
-  const problemCount = useWorkspace((state) => state.problems.length)
-  const refresh = useWorkspace((state) => state.refresh)
-  const reloadStored = useLifecycle((state) => state.reload)
   const ui = useUi((state) => state)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const find = useRef<HTMLInputElement>(null)
@@ -102,40 +102,6 @@ export function Toolbar({ onCloseWorkspace }: { onCloseWorkspace: () => void }) 
             Clear
           </Button>
         )}
-        <span className="flex-1" />
-        <Button variant="ghost" size="sm" onClick={() => ui.showTab("archive")}>
-          <Archive aria-hidden="true" />
-          Archive
-        </Button>
-        <Button variant="ghost" size="sm" onClick={() => ui.showTab("trash")}>
-          <Trash2 aria-hidden="true" />
-          Trash
-        </Button>
-        <Button variant="ghost" size="sm" onClick={() => ui.showTab("settings")}>
-          <Settings aria-hidden="true" />
-          Settings
-        </Button>
-        {problemCount > 0 && (
-          <Button variant="outline" size="sm" onClick={() => ui.showTab("problems")}>
-            <CircleAlert aria-hidden="true" className="text-destructive" />
-            Problems ({problemCount})
-          </Button>
-        )}
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            // Refresh looks at the folder anew: the board, and the archive and the trash where they show.
-            void refresh()
-            reloadStored()
-          }}
-        >
-          <RefreshCw aria-hidden="true" />
-          Refresh
-        </Button>
-        <Button variant="ghost" size="sm" onClick={onCloseWorkspace}>
-          Close workspace
-        </Button>
       </div>
       {filtersOpen && (
         <div id="board-filters" className="flex flex-col gap-2 border-t px-3 py-2">

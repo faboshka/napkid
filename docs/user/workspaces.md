@@ -50,7 +50,7 @@ What can come in the way:
 ## Switching and closing
 
 One workspace is open at a time. Opening another one closes the current one first; no restart is
-needed. **Close workspace** in the toolbar, or **File > Close Workspace**, leads back to the welcome
+needed. **Close workspace** at the top of the window, or **File > Close Workspace**, leads back to the welcome
 screen. Closing the window quits napkid.
 
 When text is not saved yet, napkid asks before any of these: **Save**, **Discard**, or **Cancel**.

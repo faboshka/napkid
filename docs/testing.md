@@ -124,7 +124,13 @@ priority that issues on the board and in the archive carry, changing the categor
 change that writes no issue file but removes an old snapshot, restoring a version, renaming a tag,
 and the snapshot that an opening records for a file another program changed. The whole workspace
 is compared, the trash must be the same in both states, and the session that opens afterwards must
-know no status that its issues do not have.
+know no status that its issues do not have. These are the longest sweeps, because such a change
+rewrites every issue it concerns: three of them cut 49 calls short in three ways each, which is
+147 runs of the operation and as many openings. The two longest take a second and a half each on
+the development machine with coverage, and ran into the five seconds a test has by default on a
+runner of CI, in two runs of three. The tests of this file have 30 seconds each. How long a sweep
+takes is not what it checks. The sweeps of the two other files stay below a second there and keep
+the default.
 
 The complete sweep runs in memory. `integration/real-directory.test.ts` repeats it for creating an
 issue on a real directory, with one state per call, because every flush waits for the drive.
@@ -207,6 +213,12 @@ Things to know when writing one:
   loading passes `{ waitForContent: false }` and calls `contentShown(page)` when it wants to go on.
 - Playwright emulates a light color scheme unless told otherwise. The fixture passes
   `colorScheme: null`, because the app decides the scheme.
+- The fixture has the runtime load `e2e/before-the-app.cjs` before the app. Playwright drives the
+  main process over the debugger and reads `performance` there at the first call of a test. When
+  that read came while the app served its first page, the page failed to load, in one start of
+  some dozens on a runner and almost never on the development machine. The file reads the name
+  first, which settles it. Whoever starts the app through Playwright some other way needs the
+  file as well ([note](notes/2026-12-05-an-app-that-showed-nothing-and-did-not-answer.md)).
 - After the app cancels a navigation, Playwright keeps waiting for it. Assert a blocked navigation
   from the main process (`electron.evaluate`) and do it last in the test.
 - Closing the page through Playwright does not close the window. Close the window from the main
@@ -258,6 +270,12 @@ Things to know when writing one:
   that had failed keeps its own reason; one that had passed fails with this one. So a test ends
   with everything saved or discarded, and one that saves text as its last step waits for the window
   to show it, not only for the file.
+- An app whose main process gives no answer when a test ends is ended after 30 seconds, and the
+  test fails with that unless it had failed already. A main process that waits for a box of the
+  system to be closed is such an app.
+- With a test that failed, the fixture keeps the log of the app and what its processes wrote to
+  their output, in the output folder of the test under `attachments`. Nothing is kept of a test
+  that passed ([note](notes/2026-12-05-an-app-that-showed-nothing-and-did-not-answer.md)).
 - A crash is `endAbruptly(app)`, followed by `launch({ afterAnotherInstance: true })` on the same
   user-data directory. On Windows, ending one process leaves the processes it started, which keep
   files of the profile open, so `endAbruptly` ends the whole tree there. And the app allows one
@@ -271,6 +289,15 @@ Things to know when writing one:
 - A key name is not a key press. `Shift+z` holds Shift and sends the key of an unshifted `z`, which
   no keyboard does; the editor reads that as Ctrl+Z. Write the key that the keyboard would send:
   `Shift+Z`.
+- What depends on the styles is tested here and nowhere else: the component tests apply no styles,
+  so there a hidden button shows and every box is at 0, 0. `e2e/interface.spec.ts` reads sizes,
+  places, and colors of the built app: the arrow of a list inside its box, a tab and its close
+  button as one box, the title of an issue as text until it is pointed at.
+- The pointer stays where the last click left it, and what is under it looks the way it does under a
+  pointer. A test that reads a color, or whether something shows, takes the pointer to a corner of
+  the window first.
+- The page has no way to the clipboard. Text is pasted by the main process: `clipboard.writeText`
+  and then `webContents.paste()`, through `electron.evaluate`.
 - Each board test gets a temporary folder as its workspace and changes files in it the way another
   program would: with `writeFile` and `rm`, while the app is running. What the watcher makes of that
   is awaited with assertions that retry, never with a pause.
@@ -295,7 +322,8 @@ What [spec 18.6](spec.md#186-security-tests) asks for, and where it is tested:
 The last point is checked for every test and not by one. The fixture of `e2e/app.ts` records, in the
 main process, each request that the app's own filter let through, from the moment the app is up
 until the test ends. A test that passed fails afterwards when one of them went anywhere but to the
-app itself, with a message that starts with `INV-11` and lists the addresses. The recording sits
+app itself, with a message that starts with `INV-11` and lists the addresses. It fails as well when
+the app is there and does not say what it sent. The recording sits
 behind the filter on purpose: a request that the filter stopped never left, and the tests of the
 filter say what it stops. One test of `e2e/smoke.spec.ts` tries the usual ways out by hand and
 looks at the same record.

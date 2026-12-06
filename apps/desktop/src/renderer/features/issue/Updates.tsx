@@ -1,5 +1,7 @@
-import type { IssueUpdate } from "@napkid/contracts"
-import { useIssues, usePrompts } from "@/app/stores"
+import type { IssueUpdate, UpdatesOrder } from "@napkid/contracts"
+import { ArrowDownUp } from "lucide-react"
+import { useAppStore } from "@/app/AppStoreContext"
+import { useIssues, usePrompts, useUi } from "@/app/stores"
 import { Button } from "@/components/ui/button"
 import { type IssueEntry, NEW_UPDATE, updateKey } from "@/stores/issue-store"
 import { MarkdownRegion, type MarkdownRegionProps } from "./MarkdownRegion"
@@ -130,29 +132,88 @@ function RemovedUpdate({ id, updateId, text }: { id: number; updateId: string; t
   )
 }
 
+export const UPDATES_ORDER_NAMES: Readonly<Record<UpdatesOrder, string>> = {
+  "oldest-first": "Oldest first",
+  "newest-first": "Newest first",
+}
+
+/** The updates in the order they are shown. In the file they are oldest first (spec 8.5). */
+export function inUpdatesOrder(updates: readonly IssueUpdate[], order: UpdatesOrder): readonly IssueUpdate[] {
+  return order === "oldest-first" ? updates : updates.toReversed()
+}
+
 /**
- * The updates of an issue (spec 8.5, 12.5): oldest first, each with Edit and Delete, a deleted one as a
- * note with Restore, and the editor for a new one at the end.
+ * The updates of an issue (spec 8.5, 12.5): each with Edit and Delete, a deleted one as a note with
+ * Restore, and the editor for a new one where a new update lands, after the list when it is oldest
+ * first and before it when it is newest first.
+ *
+ * The order is the preferred one of the application until somebody changes it here. That choice is for
+ * this issue and lasts while it is open; nothing of it is stored.
  */
 export function Updates({ id, entry, ...shared }: { id: number; entry: IssueEntry } & Shared) {
   const startEditing = useIssues((state) => state.startEditing)
+  const preferred = useAppStore((state) => state.updatesOrder)
+  const chosen = useUi((state) => state.updatesOrders[id])
+  const setOrder = useUi((state) => state.setUpdatesOrder)
   if (entry.detail === null) {
     return null
   }
   const { updates } = entry.detail
+  const order = chosen ?? preferred
+  const other: UpdatesOrder = order === "oldest-first" ? "newest-first" : "oldest-first"
   const writing = entry.updateDrafts[updateKey(null)] !== undefined
   const removed = Object.entries(entry.updateDrafts).filter(
     ([key]) => key !== updateKey(null) && !updates.some((update) => update.id === key),
   )
+  const newUpdate = (
+    <MarkdownRegion
+      id={id}
+      region={NEW_UPDATE}
+      entry={entry}
+      saved=""
+      label="New update"
+      switcher="editing"
+      saveLabel="Add update"
+      title={writing ? <p className="text-xs font-medium text-muted-foreground">New update</p> : <span />}
+      actions={
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={entry.unavailable !== null}
+          onClick={() => startEditing(id, NEW_UPDATE)}
+        >
+          Add an update
+        </Button>
+      }
+      {...shared}
+    />
+  )
   return (
     <section aria-labelledby={`updates-title-${id}`} className="flex min-w-0 flex-col gap-3">
-      <h3 id={`updates-title-${id}`} className="text-sm font-semibold">
-        Updates
-      </h3>
+      <div className="flex min-h-8 items-center justify-between gap-2">
+        <h3 id={`updates-title-${id}`} className="text-sm font-semibold">
+          Updates
+        </h3>
+        {/* With fewer than two there is no order to change. */}
+        {updates.length > 1 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground"
+            aria-label={`Order of updates: ${UPDATES_ORDER_NAMES[order]}`}
+            title={`Show ${UPDATES_ORDER_NAMES[other].toLowerCase()}`}
+            onClick={() => setOrder(id, other)}
+          >
+            <ArrowDownUp aria-hidden="true" />
+            {UPDATES_ORDER_NAMES[order]}
+          </Button>
+        )}
+      </div>
+      {order === "newest-first" && newUpdate}
       {updates.length === 0 && !writing && <p className="text-sm text-muted-foreground">No updates yet.</p>}
       {updates.length > 0 && (
-        <ol aria-label="Updates, oldest first" className="flex flex-col gap-2">
-          {updates.map((update) => (
+        <ol aria-label={`Updates, ${UPDATES_ORDER_NAMES[order].toLowerCase()}`} className="flex flex-col gap-2">
+          {inUpdatesOrder(updates, order).map((update) => (
             <UpdateItem key={update.id} id={id} entry={entry} update={update} {...shared} />
           ))}
         </ol>
@@ -160,27 +221,7 @@ export function Updates({ id, entry, ...shared }: { id: number; entry: IssueEntr
       {removed.map(([key, draft]) => (
         <RemovedUpdate key={key} id={id} updateId={key} text={draft.text} />
       ))}
-      <MarkdownRegion
-        id={id}
-        region={NEW_UPDATE}
-        entry={entry}
-        saved=""
-        label="New update"
-        switcher="editing"
-        saveLabel="Add update"
-        title={writing ? <p className="text-xs font-medium text-muted-foreground">New update</p> : <span />}
-        actions={
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={entry.unavailable !== null}
-            onClick={() => startEditing(id, NEW_UPDATE)}
-          >
-            Add an update
-          </Button>
-        }
-        {...shared}
-      />
+      {order === "oldest-first" && newUpdate}
     </section>
   )
 }

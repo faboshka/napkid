@@ -62,6 +62,7 @@ test("INV-11: the page has no Node.js access and sees only the intended API", as
         "onCommand",
         "onThemeChanged",
         "openExternalLink",
+        "reportPageFailure",
         "setCloseGuard",
         "setPreference",
       ],

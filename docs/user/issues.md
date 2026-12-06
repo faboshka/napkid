@@ -12,9 +12,10 @@ the issue).
 | Create an issue | **New issue** in the toolbar (it gets the default status), or the plus of a column (it gets that status). A new issue goes to the top of its column. |
 | Open an issue beside the board | Click the card, or press Enter on it. |
 | Open an issue in a tab | Ctrl/Cmd+click or middle click the card, or use its **Open in a tab** button. The context menu of a card offers both ways. |
+| Archive an issue or move it to the trash without opening it | The context menu of the card: **Archive**, **Move to trash**. |
 | Move an issue or change the order | Drag the card. With the keyboard: Space picks the focused card up, the arrow keys move it, Space puts it down. |
 | Fold a column away | The button beside its name. |
-| See changes made by other programs | They appear by themselves. **Refresh** looks at the folder at once. |
+| See changes made by other programs | They appear by themselves. **Refresh**, at the top of the window, looks at the folder at once. |
 
 The order inside a column is yours and is stored in the issue files.
 
@@ -35,7 +36,7 @@ because the place of a drop would not be clear. The status can still be changed 
 | What | When it is saved |
 |---|---|
 | Status, priority, due date, tags | At once, with the choice. |
-| Title | With Enter, or when you leave the field. Escape puts the saved title back. |
+| Title | With Enter, or when you leave the field. Escape puts the saved title back. The title looks like text: click it to change it. |
 | Description | With **Save**. |
 | An update | With **Add update**, or **Save** for one that is edited. |
 
@@ -55,10 +56,14 @@ and **Reveal in file manager**.
 
 ## Updates
 
-Updates are dated notes under the description, oldest first. **Add an update** opens the editor for
-a new one. An update can be edited, which marks it as edited, and deleted, which leaves a note in
+Updates are dated notes under the description. **Add an update** opens the editor for a new one. An update can be edited, which marks it as edited, and deleted, which leaves a note in
 its place with **Restore**. What deleting does and does not remove is in
 [history](history.md#deleting-is-not-erasing).
+
+They are shown oldest first, or newest first when you prefer that: the button beside **Updates**
+turns the order around for the issue you are looking at, until you close it, and **Order of
+updates** in [Settings](settings.md#order-of-updates) says how every issue opens. In the file the
+updates stay oldest first.
 
 ## Attachments
 

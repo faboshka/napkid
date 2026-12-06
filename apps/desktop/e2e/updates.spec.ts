@@ -216,3 +216,64 @@ test("scenario G: an update that was being written when the app was killed is of
   expect((await blocksIn(folder)).map((block) => block.text)).toEqual(["Typed and never added."])
   expect(await draftFiles(folder)).toEqual([])
 })
+
+test("shows the updates in the other order for an issue, and in the preferred order after a restart; the file stays oldest first", async ({
+  launch,
+  folder,
+  userDataDirectory,
+}) => {
+  const stored = () => readFile(join(userDataDirectory, "preferences.json"), "utf8").catch(() => "")
+  const listOf = (view: Locator): Locator => updatesOf(view).getByRole("list", { name: /^Updates, / })
+  const texts = async (view: Locator): Promise<string[]> =>
+    (await listOf(view).getByRole("listitem").allTextContents()).map(
+      (text) => ["First.", "Second.", "Third."].find((known) => text.includes(known)) ?? text,
+    )
+  const order = (view: Locator): Locator => updatesOf(view).getByRole("button", { name: /^Order of updates:/ })
+
+  const first = await launch()
+  await createWorkspace(first, folder, "Order")
+  await createIssue(first.page, "With updates")
+  const panel = await openPanel(first.page)
+  for (const text of ["First.", "Second.", "Third."]) {
+    await addUpdate(first.page, panel, text)
+  }
+  await expect.poll(() => texts(panel)).toEqual(["First.", "Second.", "Third."])
+  const written = await issueText(folder)
+
+  // For this issue, while it is open: nothing is stored, and the file is not touched.
+  await order(panel).click()
+  await expect(listOf(panel)).toHaveAccessibleName("Updates, newest first")
+  await expect.poll(() => texts(panel)).toEqual(["Third.", "Second.", "First."])
+  await panel.getByRole("button", { name: "Close the side panel" }).click()
+  await openPanel(first.page)
+  // The updates of an issue are read after its panel shows, so they are waited for.
+  await expect.poll(() => texts(panel)).toEqual(["First.", "Second.", "Third."])
+  expect(await stored()).not.toContain("updatesOrder")
+  expect(await issueText(folder)).toBe(written)
+
+  // Preferred in Settings: an issue opens that way, and the next start does as well.
+  await first.page.getByRole("button", { name: "Settings", exact: true }).click()
+  await first.page
+    .getByRole("radiogroup", { name: "Order of updates" })
+    .getByRole("radio", { name: "Newest first" })
+    .click()
+  await expect.poll(stored).toContain('"updatesOrder": "newest-first"')
+  await first.page.getByRole("tab", { name: "Board" }).click()
+  await expect(listOf(panel)).toHaveAccessibleName("Updates, newest first")
+  await expect.poll(() => texts(panel)).toEqual(["Third.", "Second.", "First."])
+  await addUpdate(first.page, panel, "Fourth.")
+  await expect(listOf(panel).getByRole("listitem").first()).toContainText("Fourth.")
+  await expect
+    .poll(async () => (await blocksIn(folder)).map((block) => block.text))
+    .toEqual(["First.", "Second.", "Third.", "Fourth."])
+  await first.electron.close()
+
+  const second = await launch()
+  await second.page
+    .getByRole("navigation", { name: "Recent workspaces" })
+    .getByRole("button", { name: /^Order/ })
+    .click()
+  const again = await openPanel(second.page)
+  await expect(listOf(again)).toHaveAccessibleName("Updates, newest first")
+  await expect(listOf(again).getByRole("listitem").first()).toContainText("Fourth.")
+})

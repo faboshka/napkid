@@ -166,7 +166,11 @@ async function sweep(operation: Operation, options: SweepOptions): Promise<Sweep
   return { points: counting.mutations, outcomes, oldState, newState }
 }
 
-describe("crash-point enumeration for changes to the configuration (spec 18.3, 7.7)", () => {
+// A change to the configuration rewrites every issue it concerns, so one of these runs its operation
+// a hundred times and more, and opens the workspace again after each. That takes a second or two on
+// the development machine and more than the five seconds a test has by default on a busy runner.
+// How long a sweep takes is not what it checks, so it has room.
+describe("crash-point enumeration for changes to the configuration (spec 18.3, 7.7)", { timeout: 30_000 }, () => {
   it("INV-5 INV-6: deleting a status and a priority in use is all or nothing, across the board and the archive", async () => {
     const result = await sweep(
       (session) =>

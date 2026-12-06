@@ -260,6 +260,9 @@ not to be built here: it risks dragging by keyboard and scrolling during a drag,
 library or code of our own for cards of unequal height. It is the owner's call, and for after 1.0.0 if at
 all: a board of 664 cards with 400 in one column is unusual.
 
+On 2026-12-05 the owner said to keep it for after 1.0.0. The shape that was put to them, and that
+they found right: it is switched on for long columns only, so that a small board stays as it is.
+
 ## Tests
 
 - `Board.test.tsx`, three tests that count what is drawn again and which lists the library is

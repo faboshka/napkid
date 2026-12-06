@@ -13,7 +13,7 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 import { App } from "@/app/App"
 import { typeInEditor } from "@/test/editor"
-import { createFakeApi, type FakeApi, type FakeWorkspace, issue } from "@/test/fake-api"
+import { createFakeApi, type FakeApi, type FakeWorkspace, issue, update } from "@/test/fake-api"
 
 const WORKSPACE: FakeWorkspace = {
   name: "Board",
@@ -101,6 +101,7 @@ describe("the Settings tab (spec 12.8)", () => {
       "History of the configuration",
       "Tags",
       "Theme",
+      "Order of updates",
     ])
     expect(view.getByRole("textbox", { name: "Workspace name" })).toHaveValue("Board")
     expect(statusNames(view)).toEqual(["Backlog", "Todo", "In Progress", "In Review", "Done"])
@@ -125,6 +126,42 @@ describe("the Settings tab (spec 12.8)", () => {
     await user.click(screen.getByRole("button", { name: "Close workspace" }))
     const header = within(await screen.findByRole("banner"))
     expect(await header.findByRole("radio", { name: "Dark", checked: true })).toBeVisible()
+  })
+
+  it("holds the order an issue shows its updates in, for the computer and not for the workspace (spec 12.13)", async () => {
+    const { fake, user } = renderApp({
+      ...WORKSPACE,
+      updates: { 1: [update("u-a", "Older."), update("u-b", "Newer.", { at: "2026-11-03T10:00:00Z" })] },
+    })
+    const view = await openSettings(user)
+    const orders = within(view.getByRole("radiogroup", { name: "Order of updates" }))
+    expect(orders.getByRole("radio", { name: "Oldest first" })).toBeChecked()
+
+    await user.click(orders.getByRole("radio", { name: "Newest first" }))
+
+    await waitFor(() => expect(orders.getByRole("radio", { name: "Newest first" })).toBeChecked())
+    expect(fake.setPreferenceRequests).toEqual([{ key: "updatesOrder", value: "newest-first" }])
+    expect(screen.queryByRole("region", { name: "Unsaved settings" })).not.toBeInTheDocument()
+    expect(saves(fake)).toEqual([])
+
+    // An issue that is opened now starts with it.
+    await user.click(screen.getByRole("tab", { name: "Board" }))
+    await user.click(await screen.findByRole("button", { name: /^Issue 1:/ }))
+    const list = await screen.findByRole("list", { name: "Updates, newest first" })
+    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("Newer.")
+  })
+
+  it("INV-4: keeps the order that was preferred and says so when the choice cannot be stored", async () => {
+    const { fake, user } = renderApp()
+    const view = await openSettings(user)
+    const orders = within(view.getByRole("radiogroup", { name: "Order of updates" }))
+    fake.failNextSetPreference()
+
+    await user.click(orders.getByRole("radio", { name: "Newest first" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The preference could not be saved.")
+    expect(orders.getByRole("radio", { name: "Oldest first" })).toBeChecked()
+    expect(orders.getByRole("radio", { name: "Newest first" })).not.toBeChecked()
   })
 
   it("renames the workspace with one save, and marks the tab while the change is not saved", async () => {

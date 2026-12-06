@@ -13,6 +13,10 @@ export {
   type ExternalLinkResult,
   ExternalLinkResultSchema,
   type Preferences,
+  PAGE_FAILURE_MAX_LINE_LENGTH,
+  PAGE_FAILURE_MAX_LINES,
+  type PageFailureReport,
+  PageFailureReportSchema,
   PANEL_WIDTH_MAX,
   PANEL_WIDTH_MIN,
   PanelWidthSchema,
@@ -23,6 +27,8 @@ export {
   ThemeChangedEventSchema,
   type ThemePreference,
   ThemePreferenceSchema,
+  type UpdatesOrder,
+  UpdatesOrderSchema,
 } from "./app"
 export {
   APP_COMMANDS,

@@ -247,6 +247,7 @@ download was taken off with the command. That is what the user page describes.
   fuses of those builds, the icon in the taskbar and the dock, the log folder, the window that
   opens where it was closed on a second screen.
 - The `package`, `perf`, and `release` workflows have never run. `release` cannot be tried without
-  a tag.
+  a tag. Since this note was written, `package` runs as a job of `ci` for every pull request and
+  has been green on the three systems since 2026-11-26; `perf` and `release` have still not run.
 - The steps of the user documentation for unsigned builds are the ones the systems are known for.
   The one build that was downloaded so far, for macOS, was a broken one (above).

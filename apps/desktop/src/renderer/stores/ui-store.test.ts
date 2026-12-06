@@ -103,6 +103,71 @@ describe("side panel (spec 12.4)", () => {
   })
 })
 
+describe("the order of updates chosen for an issue (spec 12.5)", () => {
+  it("lasts while the issue has a view, in the side panel or in a tab, and goes with the last one", () => {
+    const ui = createUiStore()
+    ui.getState().openPanel(4)
+    ui.getState().setUpdatesOrder(4, "newest-first")
+    ui.getState().openIssueTab(4)
+    ui.getState().closePanel()
+    ui.getState().showTab("board")
+    expect(ui.getState().updatesOrders).toEqual({ 4: "newest-first" })
+
+    ui.getState().closeIssueTab(4)
+    expect(ui.getState().updatesOrders).toEqual({})
+  })
+
+  it("goes when another issue takes the side panel, and stays for an issue that keeps its tab", () => {
+    const ui = createUiStore()
+    ui.getState().openIssueTab(7)
+    ui.getState().setUpdatesOrder(7, "newest-first")
+    ui.getState().openPanel(4)
+    ui.getState().setUpdatesOrder(4, "newest-first")
+
+    ui.getState().openPanel(5)
+    expect(ui.getState().updatesOrders).toEqual({ 7: "newest-first" })
+    ui.getState().closePanel()
+    expect(ui.getState().updatesOrders).toEqual({ 7: "newest-first" })
+  })
+
+  it("is the same object while nothing was dropped, so that nothing is drawn again for it", () => {
+    const ui = createUiStore()
+    ui.getState().openIssueTab(7)
+    ui.getState().setUpdatesOrder(7, "newest-first")
+    const before = ui.getState().updatesOrders
+    ui.getState().openPanel(4)
+    ui.getState().closePanel()
+    expect(ui.getState().updatesOrders).toBe(before)
+  })
+
+  it("is forgotten with the workspace", () => {
+    const ui = createUiStore()
+    ui.getState().openIssueTab(7)
+    ui.getState().setUpdatesOrder(7, "newest-first")
+    ui.getState().reset()
+    expect(ui.getState().updatesOrders).toEqual({})
+  })
+})
+
+describe("what is looked for in the Archive and in the Trash (spec 12.8)", () => {
+  it("is kept for each list while its tab is open, and goes with the tab or with the workspace", () => {
+    const ui = createUiStore()
+    ui.getState().showTab("archive")
+    ui.getState().setStoredFind("archive", "ship")
+    ui.getState().showTab("trash")
+    ui.getState().setStoredFind("trash", "gone")
+    ui.getState().showTab("board")
+    expect(ui.getState().storedFind).toEqual({ archive: "ship", trash: "gone" })
+
+    ui.getState().closeViewTab("archive")
+    expect(ui.getState().storedFind).toEqual({ archive: "", trash: "gone" })
+    ui.getState().closeViewTab("settings")
+    expect(ui.getState().storedFind).toEqual({ archive: "", trash: "gone" })
+    ui.getState().reset()
+    expect(ui.getState().storedFind).toEqual({ archive: "", trash: "" })
+  })
+})
+
 describe("filters and what they name (spec 12.7)", () => {
   it("drops a filter for a priority or a tag that is not offered any more, and keeps the others", () => {
     const ui = createUiStore()

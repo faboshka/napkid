@@ -1,4 +1,4 @@
-import { readdir } from "node:fs/promises"
+import { readdir, readFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { Page } from "@playwright/test"
 import { expect } from "./app"
@@ -34,9 +34,11 @@ async function failWhileDrawing(page: Page): Promise<void> {
 test("INV-13: a page that fails while it draws says so, changes no file, and comes back when the window is loaded again or the workspace is closed", async ({
   launch,
   folder,
+  userDataDirectory,
 }) => {
   const app = await launch()
   const { page } = app
+  const log = () => readFile(join(userDataDirectory, "logs", "napkid.log"), "utf8")
   await createWorkspace(app, folder, "Fails while drawing")
   await createIssue(page, "Kept on disk")
   await createIssue(page, "Kept as well")
@@ -52,6 +54,22 @@ test("INV-13: a page that fails while it draws says so, changes no file, and com
   await expect(failure.locator("pre")).not.toBeEmpty()
   expect(await contents(folder)).toEqual(before)
 
+  // The log says where it failed (spec 12.15), and the screen says that it does.
+  await expect(failure).toContainText("Where in the app it failed is written to the log.")
+  const entries = async () => (await log()).split("The page failed while it was drawn: ").slice(1)
+  // Two cards failed in the one draw. That is one failed draw, and one entry.
+  await expect.poll(entries).toHaveLength(1)
+  expect(await log()).toContain("ERROR The page failed while it was drawn: ")
+  const entry = (await entries())[0] ?? ""
+  expect(entry).toMatch(/^[A-Za-z]+\n {4}thrown:/)
+  expect(entry).toMatch(/\n {4}components:\n {6}at \S/)
+  // Nothing of an issue, and nothing of what the screen shows as the message of the error.
+  const message = ((await failure.locator("pre").textContent()) ?? "").split(": ").slice(1).join(": ").trim()
+  expect(message).not.toBe("")
+  for (const text of ["Kept on disk", "Kept as well", "no issue has this title", message]) {
+    expect(await log()).not.toContain(text)
+  }
+
   // Loaded again, the window shows the workspace, which was open all the while.
   await failure.getByRole("button", { name: "Load the window again" }).click()
   await expect(page.getByRole("tab", { name: "Board" })).toBeVisible()
@@ -62,6 +80,7 @@ test("INV-13: a page that fails while it draws says so, changes no file, and com
   // A window that fails again can let go of the workspace: it is then closed, and opens from the list.
   await failWhileDrawing(page)
   await expect(failure).toBeVisible()
+  await expect.poll(entries).toHaveLength(2)
   await failure.getByRole("button", { name: "Close the workspace" }).click()
   await expect(page.getByRole("button", { name: "Create workspace" })).toBeVisible()
   await expect(failure).toHaveCount(0)
