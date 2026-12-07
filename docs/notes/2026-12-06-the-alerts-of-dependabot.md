@@ -33,9 +33,19 @@ do not concern them.
 - Every package in the last column comes with `electron-builder`, a development dependency of
   `apps/desktop`. Asked for the four names among the production dependencies of all five
   packages of the workspace, `pnpm why -r --prod` finds nothing.
+- The same by the lockfile itself, for every alert and not by name alone: walked from the direct
+  dependencies of each of the five packages through all 675 packages of the lockfile, the one
+  direct dependency from which any version of the four is reached is `electron-builder`. From
+  the production dependencies, those of the workspace packages they link to included, none is
+  reached.
 - The packaged app holds `out/**` and `package.json` and no `node_modules`
   (`apps/desktop/electron-builder.yml`); `out` is built from the production dependencies. The
   migrator is one file built the same way.
+- Looked at in a build of 2026-12-06: the archive of the packaged app has 11 entries, which are
+  `out` and `package.json`, and there is no folder `node_modules` anywhere in the bundle. The
+  built code of the main process and of the preload script loads nothing from outside itself
+  but modules of Node.js and `electron`, and the migrator file nothing but modules of Node.js.
+  It starts `gh` with `node:child_process`, not with `cross-spawn`.
 - The audit of the project, `pnpm deps:audit`, looks at the production dependencies, as
   [spec section 17](../spec.md#17-dependency-policy) asks, and so does not report these. GitHub
   gives all 26 the scope `runtime`; for this repository that is not so.
@@ -56,6 +66,14 @@ So each of them needs input from somebody who means harm, and the input here is 
 own configuration and what the tool downloads from where it always does. What is at risk is the
 machine that packages, which is the development machine or a runner of CI, and not somebody who
 uses napkid.
+
+## What the alerts do not look at
+
+An alert is about a package of the lockfile. The runtime is not in it: Electron has Node.js
+inside, and Node.js 24.22.2 carries a copy of `minimatch` of its own, for `fs.glob` and
+`path.matchesGlob`. No alert is about that copy, and which version it is was not looked up.
+napkid calls neither of the two, in its own code or in what is built into it, so no pattern
+reaches that copy. It changes with the version of Electron and with nothing in this repository.
 
 ## What was changed
 
