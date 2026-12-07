@@ -1652,11 +1652,13 @@ the development machine.
 
 Phases 0 to 7 of napkid and M0 to M5 of the migrator are merged. The owner's list of 2026-12-03
 ([Before 1.0.0](#before-100---the-owners-list)) is built and verified on macOS. The owner
-committed it on 2026-12-05 on the branch `prerelease-fixes` and pushed it. It is not merged:
-its first run on GitHub that was read failed in three jobs
-([below](#the-first-run-on-github-on-2026-12-05)), and the second in one, for a reason that is
-found and removed ([below](#the-second-run-on-github-on-2026-12-05)). Before those runs the
-owner passed on one thing: a run could not keep its files, "Artifact storage quota has been hit". Every run of `package` keeps the
+committed it on 2026-12-05 on the branch `prerelease-fixes` and pushed it. Its first run on
+GitHub that was read failed in three jobs ([below](#the-first-run-on-github-on-2026-12-05)),
+the second in one, for a reason that is found and removed
+([below](#the-second-run-on-github-on-2026-12-05)), and the third in one other, where two
+tests ran out of time ([below](#the-third-run-on-github-on-2026-12-05)). The fourth was green,
+by the owner's word of that day, and the owner merged it on 2026-12-06 (#20). Before those runs
+the owner passed on one thing: a run could not keep its files, "Artifact storage quota has been hit". Every run of `package` keeps the
 builds of the three systems and, a second time, the set of a release, each for 14 days. A run of
 `release` uploads the same way and would fail the same way, so this is to be cleared before the
 tag is pushed. The owner removed every artifact of the repository that day. The usage report of
@@ -1676,8 +1678,9 @@ passed in the run of that day. The settings the owner made with it, as shown tha
 request from a fork runs no workflow until the owner approves it, private reporting of
 vulnerabilities is on, and so are GitHub's scanning for secrets and its refusal of a push that
 holds one; for the actions a workflow may use, see [ci.md](ci.md#rules). The dependency graph,
-the alerts of Dependabot, and CodeQL are off. Looked at on the development machine before it
-was made public, for what a public repository shows:
+the alerts of Dependabot, and CodeQL were off that day; the alerts were on by 2026-12-06
+([below](#the-alerts-of-dependabot-on-2026-12-06)). Looked at on the development machine before
+it was made public, for what a public repository shows:
 
 - gitleaks over the 52 commits of every branch finds nothing.
 - No file and no commit holds a path of this machine, a report of a spike, a preferences file, a
@@ -1698,16 +1701,29 @@ What is left after that is the owner's, and none of it can be done from the deve
 1. By hand on Windows, from the files of a `ci` run (`release-assets`) that has the owner's list
    in it: install the app and go through the lists of the phases, the one under Before 1.0.0
    first, since it moved things the older lists name, then the one of Phase 7; then the migrator,
-   by the list above. Nothing of napkid has been installed or started on Windows or Linux outside
-   CI.
+   by the list above. The owner said on 2026-12-06 that this is done: the app "looks good and
+   smooth for a small workspace". From which run the files were was not said; `main` had no
+   run with the list in it that day, and the pull request had. Nothing was said of the
+   migrator. Nothing of napkid has been installed or started on Linux outside CI.
 2. Read the pages on installation with the files in hand. The notes of the release,
    [releases/1.0.0.md](releases/1.0.0.md), were read by the owner on 2026-12-05 and "seem ok".
    The user page of the migrator has been read by nobody but its author.
 3. The [open questions](#open-questions). No decision record is marked Proposed any more.
-4. Start the `perf` workflow by hand on `main` and read its summary.
+4. Start the `perf` workflow by hand on `main` and read its summary. A run measures the branch
+   it is started on, so the one for the release comes after the last merge before the tag. Its
+   first run was on 2026-12-05 ([below](#the-first-run-of-perf-on-2026-12-05)), on `main`
+   before the owner's list was merged: the workflow works. It is started again once the list
+   is merged, and after any later pull request that changes the app.
 5. The release itself, as [ci.md](ci.md#release) says: push the tag `v1.0.0`, read the draft,
    install from its files once more, publish it, and change the status line of the README.
 6. Once for the release: open on one system a workspace that was made on another (scenario L).
+
+The owner added two things to this list on 2026-12-05, neither planned then: GitHub shows
+security issues for the repository, which get a pull request of their own after the one of the
+owner's list, and the README gets a change the owner will speak about later. The issues were
+read on 2026-12-06 and are the alerts of Dependabot
+([below](#the-alerts-of-dependabot-on-2026-12-06)). The change to the README has not been spoken
+about yet.
 
 Done, by the owner's word of 2026-12-03: the branch rule for `main` requires the check `required`.
 
@@ -1911,8 +1927,11 @@ no proof.
 ### The third run on GitHub, on 2026-12-05
 
 Run 47458415103 of `ci`, after the owner committed the file that is loaded before the app. The
-owner handed over the job that failed, `test` on Linux, and nothing of the other jobs: what
-`e2e` on Linux did in this run is not known here.
+owner handed over the job that failed, `test` on Linux, and the list of the checks. Every other
+job passed, and `required` failed with the one. `e2e` on Linux passed in 2 minutes and 26
+seconds, where the two runs before took more than 6 with their failed starts: none of its 68
+starts failed with the file in place. One run is no proof, as said above, and it is the first
+of the three runs read here in which that job passed.
 
 `test` on Linux, with the coverage thresholds: two tests of
 `packages/core/src/workspace/config-crash.test.ts` ran into the 5 seconds a test has by default,
@@ -1938,6 +1957,88 @@ the same day: "Yes, keep it".
 
 Run on macOS afterwards: `pnpm test:coverage`, 2963 passed with the 3 Windows-only ones skipped
 and the floors hold; `pnpm check`.
+
+The run after that was green, by the owner's word of 2026-12-05. Nothing of it was handed over,
+so nothing of it was read here.
+
+### The first run of `perf`, on 2026-12-05
+
+Run 47462872727, started by the owner on `main` after the green run of `ci`, and the first run
+the workflow ever had. It ended green: the app was built, started under the virtual display,
+and measured, in a minute and 40 seconds. Its checkout step names the commit, a5d2314: that is
+`main` before the owner's list, which was not merged yet. So the run shows that the workflow
+works, and its numbers are of the code before the list.
+
+Read wrongly at first: the log names another commit in its first lines, that of the runner's
+own agent, and it was taken for the one that was measured. The owner was told the run had the
+merge in it, and was told otherwise on 2026-12-06.
+
+The same day `pnpm perf` ran three times on the development machine, on the last commit of
+`prerelease-fixes`, which has the list. The runner is an AMD EPYC 7763 with 4 cores and 16 GB,
+on Linux; the development machine is the Apple M1 Max of
+[Phase 7](notes/2026-11-24-phase-7-findings.md#performance-measured-for-the-first-time), whose
+numbers are the last column.
+
+| Measure | Target | Runner, before the list | Development machine, with the list, three runs | Phase 7 |
+|---|---|---|---|---|
+| Open 200 active issues, first time | 500 ms | 266 ms | 155 to 164 ms | 135 ms |
+| The same, again | 500 ms | 213 ms | 127 to 140 ms | 121 ms |
+| Open the reference workspace, first time | 2,000 ms | 1,898 ms | 943 to 1,103 ms | 935 ms |
+| The same, again | 2,000 ms | 1,739 ms | 907 to 991 ms | 894 ms |
+| Field edit, on disk (median of 20) | 150 ms | 154 ms | 101 to 116 ms | 95 ms |
+| Field edit, the slowest of 20 | - | 276 ms | 141 to 177 ms | 153 ms |
+| Card move, on disk (median of 20) | 150 ms | 115 ms | 94 to 129 ms | 90 ms |
+| Card move, the slowest of 20 | - | 190 ms | 130 to 378 ms | 128 ms |
+| Typing, a key from press to paint (median) | none | 24 ms | 24 ms | 24 ms |
+| Typing, the slowest key | none | 32 ms | 32 ms | 72 ms |
+| Quick find over 2,000 cards | none | 597 ms | 297 to 371 ms | 523 ms |
+| Reading the list of the 10,000 archived issues | none | 6,287 ms | 3,350 to 3,619 ms | 3,387 ms |
+| Archive tab with 10,000 issues | none | 8,795 ms | 4,392 to 4,497 ms | 4,377 ms |
+| Settings, to the counts of what is in use | none | 13,059 ms | 7,288 to 7,291 ms | 7,308 ms |
+
+What the numbers say:
+
+- On the development machine nothing moved since Phase 7 by more than the three runs differ
+  among themselves, with two exceptions: the workspace of 200 issues takes 20 to 30 ms longer
+  to open the first time, and quick find is faster. The four targets hold there, with the room
+  they had. That is the code with the list: the list cost nothing that is measured.
+- The runner takes about twice as long for everything that reads files; its code is the one
+  before the list, which by the first point changes little in these numbers. Three targets hold
+  on it; the median of a field edit is 4 ms over. The targets are stated for a typical developer
+  laptop with an SSD (spec 15), which a shared runner with 4 cores is not, and numbers of
+  different machines are not compared ([testing.md](testing.md#performance-smoke-test)).
+- What the runner does show: on a machine half as fast as the development machine two of the
+  four targets have no room left. The reference workspace opens in 1.9 of its 2 seconds, and
+  a field edit is at its 150 ms.
+- Nothing was changed. The test informs and gates nothing, and a target is changed by an ADR
+  when measurements disagree with it (spec 15); one run on a shared runner is not that.
+- The workflow is started again on `main` once the list is merged, for the numbers of what is
+  released.
+
+### The alerts of Dependabot, on 2026-12-06
+
+The security issues the owner named on 2026-12-05, read from the three lists the owner handed
+over ([note](notes/2026-12-06-the-alerts-of-dependabot.md)): 26 alerts of Dependabot, no finding
+of code scanning, which is not set up, and no alert for a secret. All 26 are for four packages
+that come with `electron-builder`. None of the four is among the production dependencies or in
+a file of a release.
+
+- Changed: `cross-spawn` 7.0.6 to 7.1.2 and `tar` 7.5.22 to 7.5.24 in the lockfile, inside the
+  ranges that are asked for. That takes away four alerts, with the one marked critical.
+- Left: 22, which need `tar` 8, `minimatch` 11, and `glob` 14. electron-builder 26 asks for none
+  of them; 27, which does, is not released.
+- The owner's word of 2026-12-06: the 22 stay until electron-builder 27 is released. `tar` 8 and
+  `minimatch` 11 are not forced under electron-builder 26, which would have taken away 21 more
+  and had the tool package the first release with major versions it was not released with. To
+  dismiss an alert on GitHub meanwhile is the owner's to do.
+- To do when electron-builder 27 is released: take it, package on the three systems, and see
+  that GitHub closes the 22.
+
+Verified on macOS: `pnpm check` (2963 tests passed, the 3 Windows-only ones skipped),
+`pnpm package`, `pnpm smoke:packaged`, and `pnpm test:e2e` (68 passed). Not run: anything on
+Windows or Linux; the `package` job on Windows is what shows that the tool still packages there
+with the newer `cross-spawn`. Not committed: the changes are in the working tree of `main`, for
+a branch of the owner's.
 
 ### To try by hand on Windows
 
@@ -1978,7 +2079,7 @@ and the floors hold; `pnpm check`.
 | A card dragged from column to column without being let go blanked the window ([note](notes/2026-12-01-a-dragged-card-blanked-the-window.md)) | Fixed on 2026-12-01, on the branch of M2, after its commits. Found by the owner in the packaged build, on the first workspace the migrator wrote; it happens on a board of six cards as well and has been there since Phase 2. A card now enters one column per drawn frame. A new end-to-end test fails without the change and passes with it. Verified on macOS, and tried by the owner in the rebuilt packaged build on a board of 100 issues, where dragging felt right. Merged with M2; the owner reported CI green. Two things were left to the owner: a page that fails while it draws still shows a blank window, and a drag on a very large board has hitches. Both were taken up on 2026-12-03. The page that fails has the last row of this table. The hitches were reduced in a change of its own on the owner's word ([note](notes/2026-12-03-smoother-dragging-on-a-large-board.md)): a column and a card are drawn again only when they changed. On a board of 664 cards the frames of 50 ms or more went from 23 to 25 down to 4 to 6, and the longest frame from 100 ms down to 50 ms; a small board is as it was. Verified on macOS and merged on 2026-12-03; not tried by hand on Windows. One thing of it can be seen: a card that makes room for the dragged one is at its new place at once, where it jumped aside and slid back before. The owner said on 2026-12-03 to keep it so ([ADR 0012](adr/0012-drag-and-drop.md), point 5). |
 | The migrator says how many completed issues have their time of completion from GitHub ([M4](#against-github-on-2026-12-01-a-dry-run-of-the-roadmap)) | Built on 2026-12-01, after the owner's dry run of M4 showed that the number was nowhere on the screen. One line under "Reading the history...", left out when no issue is completed. Verified on macOS with everything a phase is verified with, and with five deliberate defects, all caught. M4 was merged before it. On the owner's word of 2026-12-02 it got no pull request of its own and was merged with M5. |
 | Two requests for a workspace at once met each other's lock ([note](notes/2026-12-03-two-openings-at-once.md)) | Fixed on 2026-12-03, on the branch of M5, after its commit. Found through the job `e2e` on Windows, which failed once on that pull request in a test of the recovery screen. A window that asked to open a workspace twice in quick succession, as by Try again and then "set the change aside", had the second request refused with "open in another napkid window" by its own first one; no file was at risk. The main process now takes creating, opening, and closing one at a time. A unit test and a new end-to-end test fail without the change, the second with the message of the failed job, and pass with it. Verified on macOS. That this is what failed on the runner is the reading that fits and is not shown by the run. Merged with M5; after it the owner reported CI green, the job that had failed included. One thing is left to the owner: the recovery screen does not show that a try is under way. |
-| A page that fails while it is drawn says so, and the recovery screen shows a try that is under way ([note](notes/2026-12-03-a-failing-page-and-a-try-under-way.md)) | Built on 2026-12-03, on the owner's answers to the two questions that were open about them. A page that fails while it is drawn shows a screen with what failed and two ways on, to load the window again and to close the workspace; the recovery screen says that a try or a setting aside is under way, takes nothing else meanwhile, and says when a try changed nothing. Verified on macOS: `pnpm check` (2911 tests passed, the 3 Windows-only ones skipped), the coverage floors, `pnpm test:e2e` twice (62 tests passed each time, one of them new, and the new one with the test of the recovery screen five times in a row), `pnpm package` with both smoke tests, gitleaks over the history and the files, and 24 deliberate defects, all caught, one of them the page with nothing around it, which the end-to-end test finds blank. Merged on 2026-12-03; not tried by hand on Windows. The second way on, closing the workspace, was added while building and waits for the owner's word. Since the owner's list of 2026-12-03 the failure also leaves an entry in the log ([Before 1.0.0](#before-100---the-owners-list), B3). |
+| A page that fails while it is drawn says so, and the recovery screen shows a try that is under way ([note](notes/2026-12-03-a-failing-page-and-a-try-under-way.md)) | Built on 2026-12-03, on the owner's answers to the two questions that were open about them. A page that fails while it is drawn shows a screen with what failed and two ways on, to load the window again and to close the workspace; the recovery screen says that a try or a setting aside is under way, takes nothing else meanwhile, and says when a try changed nothing. Verified on macOS: `pnpm check` (2911 tests passed, the 3 Windows-only ones skipped), the coverage floors, `pnpm test:e2e` twice (62 tests passed each time, one of them new, and the new one with the test of the recovery screen five times in a row), `pnpm package` with both smoke tests, gitleaks over the history and the files, and 24 deliberate defects, all caught, one of them the page with nothing around it, which the end-to-end test finds blank. Merged on 2026-12-03; not tried by hand on Windows. The second way on, closing the workspace, was added while building; the owner said on 2026-12-05 that it stays ("sounds ok"). Since the owner's list of 2026-12-03 the failure also leaves an entry in the log ([Before 1.0.0](#before-100---the-owners-list), B3). |
 
 What was run for the Try again, on macOS, on 2026-11-21: `pnpm check` (2474 tests, the 3 Windows-only
 ones skipped), `pnpm test:coverage` (floors passed, 92.6% of lines), `pnpm test:e2e` (48 tests, one
@@ -2099,31 +2200,24 @@ App shell and release:
 
 - The builds are not signed with a certificate and not notarized (spec Appendix B).
 - The icon has no drawing of its own for small sizes.
-- Nothing has been built, installed, or started on Windows or Linux outside the tests of CI.
+- Nothing has been built, installed, or started on Linux outside the tests of CI. On Windows the
+  owner installed the app and tried it by hand on 2026-12-06, with a small workspace.
+- GitHub opens no pull requests for newer versions of the dependencies or of the pinned actions:
+  Dependabot's updates are kept for the first pull request after 1.0.0
+  ([Open questions](#open-questions), settled on 2026-12-06). Its alerts are on, and 22 of them
+  stay open until electron-builder 27 ([above](#the-alerts-of-dependabot-on-2026-12-06)).
 
 ## Open questions
-
-For the owner, from the screen of a page that failed
-([note](notes/2026-12-03-a-failing-page-and-a-try-under-way.md)): the way to close the workspace
-from it was added while building. The owner asked on 2026-12-03 whether it is merged and tested,
-which it is, and has not said whether it stays. The owner's yes of 2026-12-05 was to the choices
-of [ADR 0034](adr/0034-interface-before-the-first-release.md), and this is none of them.
-
-For the owner, on how a drag feels: on 2026-12-03 the owner found a board of about two hundred
-issues smooth enough, and the large one faster but "snappy, not the good kind", in contrast to a
-smaller board. Nothing was changed for that. The likely cause is the slide that was switched off
-for every board ([ADR 0012](adr/0012-drag-and-drop.md), point 5): a card that makes room is at its
-new place at once. Whether a small board gets the slide back, and only a large one goes without,
-is open.
 
 For the owner: a sample workspace. On 2026-12-03 the owner proposed that the app can make one in
 a temporary folder from a sample corpus, with a number of issues that the user chooses and that
 defaults to 100. On 2026-12-05 the owner said it is built in a pull request of its own, after the
-one of the owner's list; whether that is before 1.0.0 was not said. It is not built and not
-planned yet. It is new behavior that neither specification has, so its shape is the owner's to
-decide before it is built: where the folder is (the system cleans a temporary folder, and
-somebody may keep real work in it; the other way is a folder the user picks), where in the app it
-is asked for, the largest number, and what the corpus is.
+one of the owner's list; whether that is before 1.0.0 was not said. Asked on 2026-12-05, the
+owner went on to other things, so it is taken as after 1.0.0 until the owner says otherwise.
+It is not built and not planned yet. It is new behavior that neither specification has, so its
+shape is the owner's to decide before it is built: where the folder is (the system cleans a
+temporary folder, and somebody may keep real work in it; the other way is a folder the user
+picks), where in the app it is asked for, the largest number, and what the corpus is.
 
 For the owner, from the building of Phase 7 and of M5: the notes of the first release,
 [releases/1.0.0.md](releases/1.0.0.md), which now speak of the migrator too, and the user pages on
@@ -2154,6 +2248,16 @@ Settled:
     message (spec 12.15).
   - The close button of a tab keeps its place while it does not show, which leaves a space at
     the end of a tab that is not selected (spec 12.4).
+- The 22 alerts of Dependabot that no version inside the asked ranges takes away stay until
+  electron-builder 27 is released, and nothing is forced under electron-builder 26: the owner,
+  on 2026-12-06 ([above](#the-alerts-of-dependabot-on-2026-12-06)).
+- Dependabot's updates are added in the first pull request after 1.0.0 and not before, so that
+  the dependencies stand still until the release is built: the owner, on 2026-12-06, in the
+  words "Yes, after 1.0.0". It is a file, `.github/dependabot.yml`, by which GitHub opens pull
+  requests for newer versions. What was put to the owner: the actions the workflows pin by their
+  commits, monthly; the packages monthly, the development tools in one pull request and the
+  production dependencies one by one, with a waiting time for a version that was just
+  published. To look at first: whether Dependabot reads the lockfile of the pnpm in use.
 - A drag on a board of about two hundred issues is smooth enough: the owner, on 2026-12-03. The
   third step, which would hold only the visible cards of a long column in the page, is not built
   ([note](notes/2026-12-03-smoother-dragging-on-a-large-board.md#what-is-left)). On 2026-12-05
@@ -2162,7 +2266,13 @@ Settled:
   dependency and needs the owner's word.
 - A card that makes room for a dragged one is at its new place at once, without the drag
   library's slide: the owner, on 2026-12-03, with the measurements of both at hand
-  ([ADR 0012](adr/0012-drag-and-drop.md), point 5).
+  ([ADR 0012](adr/0012-drag-and-drop.md), point 5). That day the owner found the large board
+  faster but "snappy, not the good kind", in contrast to a smaller one, and whether a small
+  board gets the slide back stayed open. On 2026-12-05 the owner said the drag feels good on
+  the small board, so nothing is changed there.
+- The screen of a page that failed keeps its second way on, to close the workspace
+  ([note](notes/2026-12-03-a-failing-page-and-a-try-under-way.md), spec 12.15). It was added
+  while building; the owner said on 2026-12-05 that it "sounds ok".
 - The editor does not need the content policy relaxed ([ADR 0015](adr/0015-editor-in-a-shadow-tree.md)).
 - The recent list names a workspace by its name, its folder, and the folder above it. No full path.
 - The dialog for a new issue stays as it is: every field that is switched on, and the description
