@@ -65,6 +65,11 @@ Not part of the packaged app. Tailwind CSS is the exception in spirit: its gener
 | `@playwright/test` | End-to-end tests | Apache-2.0 |
 | `@types/*` | Type declarations | MIT |
 
+`pnpm deps:audit` looks at the production dependencies and not at these tools. GitHub lists a
+known vulnerability in any package of the lockfile: on 2026-12-06 it had 26 alerts, all of them
+for four packages that come with `electron-builder`, none of which is in a release
+([note](notes/2026-12-06-the-alerts-of-dependabot.md)).
+
 ## The GitHub migrator
 
 `apps/migrator` is a program of its own and no part of the packaged app
