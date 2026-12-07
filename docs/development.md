@@ -42,6 +42,7 @@ is more than one command is a small Node.js program in `scripts/`, so that no sh
 | `pnpm notices` | Write `apps/desktop/build/THIRD-PARTY-NOTICES.txt` from the installed production dependencies ([dependencies.md](dependencies.md#third-party-notices)). Part of `pnpm package`. |
 | `pnpm icons` | Render the icon pictures from `apps/desktop/build/icon.svg`. Run it after the drawing changed, and commit the pictures. |
 | `pnpm perf` | Build, then run the [performance smoke test](testing.md#performance-smoke-test). It reports and gates nothing. |
+| `pnpm pictures` | Build, then take [the two pictures of the README](#the-pictures-of-the-readme) anew. On a Mac only; it gates nothing. |
 | `pnpm deps:audit` / `pnpm deps:licenses` | Vulnerability audit / license list of production dependencies. |
 
 More on the tests in [testing.md](testing.md), on packaging in
@@ -67,6 +68,34 @@ name. The packaged app is its own bundle, named by `productName` in `apps/deskto
 and the packaging step is what gives it the icon of napkid. Windows and Linux show the icon of
 Electron during development and in the tests for the same reason. To see the app with its own icon,
 run `pnpm package` and start the build in `apps/desktop/release`.
+
+### The pictures of the README
+
+The README shows one picture of the app, in a light and in a dark version
+([spec 20.1](spec.md#201-readme), [ADR 0035](adr/0035-a-readme-that-shows-the-app.md)). The two files
+are `.github/images/board-light.png` and `.github/images/board-dark.png`, and `pnpm pictures` writes
+both: it builds the app, starts it as the end-to-end tests do, opens a made-up workspace with eleven
+issues, opens one of them beside the board, and takes the picture in each theme
+(`apps/desktop/pictures/readme.pictures.ts`).
+
+- Run it when the board or the view of an issue looks different, at the latest before a release, look
+  at both pictures, and commit them.
+- Run it on a Mac with a display of two pixels for each point, as the pictures in the repository
+  were taken. It stops on any other display, so that a picture never comes out at half the
+  sharpness. Text is drawn a little differently on Windows and on Linux, so a picture from there
+  would differ in every letter.
+- It is not part of `pnpm check` or of any workflow, and it tests nothing.
+- The texts and the times of the issues are fixed, and the times are shown in UTC, so a picture
+  changes only when the app does. Two things are left to the machine. The form of the due date
+  follows the region that is set on the Mac. And the dark picture comes out in one of two versions
+  from run to run, which differ in two pixels of one icon by a step that no eye sees: a file that
+  git shows as changed after a run is not yet a picture that looks different. The light picture is
+  the one to go by: it comes out the same, byte for byte, as long as the app looks the same.
+
+For Claude Code the repository holds a skill, `.claude/skills/update-readme/SKILL.md`: the shape of
+the README, what may change in it without a change to the specification, and the steps for a change,
+the pictures included. Where it differs from the specification or from this page, they win and the
+skill is corrected.
 
 ## TypeScript
 
