@@ -31,10 +31,13 @@ does not hold up the other part.
 
 These parts, in this order, and no others:
 
-1. **The icon**, as the first line: an `<img>` of `apps/desktop/build/icon.svg` with
-   `align="right"`, so that it sits beside the name. It is the icon of the app; no second file is
-   made for it.
-2. **The name and one line of description.**
+1. **The name, with the icon in its line**: `# napkid`, and after the name, in the same line, an
+   `<img>` of `apps/desktop/build/icon.svg` with `align="right"` and an empty `alt`. The icon is
+   written inside the title and not before it: GitHub draws the line under a title over whatever
+   stands beside the title from outside it, and an icon inside the title over that line. The `alt`
+   is empty because the icon stands in the heading, whose text is the name. It is the icon of the
+   app; no second file is made for it.
+2. **One line of description.**
 3. **The name-origin line in the README.** See the rule below before you touch anything near it.
 4. **The status line**: one line that begins with `Status:`.
 5. **The picture**: one `<picture>` element. Its `<source>` is the dark file for readers with a dark
