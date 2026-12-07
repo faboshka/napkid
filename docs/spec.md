@@ -2172,18 +2172,29 @@ owner's choice of 2026-11-24 against that cost; the second lever is to take it o
 
 ### 20.1 README
 
-The README stays short and stable so it does not need editing with every change. It contains only:
+The README stays short, and is written so that it does not need editing with every change. It
+contains only:
 
-- the name and a one-line description;
+- the icon, the name, and a one-line description;
 - one line about the origin of the name. Its wording is supplied by the owner outside this document. It
   appears exactly once, in the README, and nowhere else in the repository: not in docs, code, comments,
   package metadata, tests, or CI;
 - a status line;
+- one picture of the app, in a light and a dark version, of which GitHub shows the one that fits the
+  theme of the reader;
+- a few lines on what napkid is, each of which stays true from release to release, and one on the
+  migrator;
+- where the builds are, with a link to the page on installing;
+- links into `docs/`;
 - the few commands to install, run, and check;
-- a link to `docs/`;
 - the license.
 
-No feature list, roadmap, architecture description, version numbers, or screenshots.
+No roadmap, architecture description, or version numbers, and no list of features that follows the
+app change by change. The two pictures are in `.github/images/` and not under `docs/`, where every
+file is checked as text (20.3). They are taken anew, by `pnpm pictures`, when the board or the view
+of an issue looks different ([development.md](development.md#the-pictures-of-the-readme)). Until
+2026-12-07 the README had neither a picture nor such lines
+([ADR 0035](adr/0035-a-readme-that-shows-the-app.md)).
 
 ### 20.2 docs/
 
@@ -2210,7 +2221,8 @@ Files are created when they have content. Each fact lives in one place; other do
 ### 20.3 Rules
 
 - ASCII characters only, unless a character is unavoidable. A CI check enforces this for `README.md` and
-  `docs/`.
+  `docs/`. An emoji in the README is written by its name between colons, which GitHub shows as the
+  picture, so the file stays ASCII.
 - Diagrams are mermaid. No images of diagrams, no drawings made of characters beyond simple directory
   listings.
 - Documentation describes the current state. History belongs to ADRs and notes.

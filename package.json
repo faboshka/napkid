@@ -40,6 +40,8 @@
     "smoke:migrator": "node scripts/smoke-migrator.ts",
     "perf": "node scripts/run-steps.ts electron:install build perf:run",
     "perf:run": "pnpm --filter @napkid/desktop exec playwright test --config playwright.perf.config.ts",
+    "pictures": "node scripts/run-steps.ts electron:install build pictures:run",
+    "pictures:run": "pnpm --filter @napkid/desktop exec playwright test --config playwright.pictures.config.ts",
     "deps:audit": "pnpm audit --prod",
     "deps:licenses": "pnpm --recursive licenses list --prod"
   },

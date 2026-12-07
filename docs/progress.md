@@ -1702,9 +1702,11 @@ What is left after that is the owner's, and none of it can be done from the deve
    in it: install the app and go through the lists of the phases, the one under Before 1.0.0
    first, since it moved things the older lists name, then the one of Phase 7; then the migrator,
    by the list above. The owner said on 2026-12-06 that this is done: the app "looks good and
-   smooth for a small workspace". From which run the files were was not said; `main` had no
-   run with the list in it that day, and the pull request had. Nothing was said of the
-   migrator. Nothing of napkid has been installed or started on Linux outside CI.
+   smooth for a small workspace". The files were those of a run of the pull request of the list
+   (#20), as the owner said on 2026-12-07. The commits of that pull request after its first
+   changed tests and documents only, so the app of any of its runs is the app that was merged.
+   Nothing was said of the migrator. Nothing of napkid has been installed or started on Linux
+   outside CI.
 2. Read the pages on installation with the files in hand. The notes of the release,
    [releases/1.0.0.md](releases/1.0.0.md), were read by the owner on 2026-12-05 and "seem ok".
    The user page of the migrator has been read by nobody but its author.
@@ -1722,8 +1724,11 @@ The owner added two things to this list on 2026-12-05, neither planned then: Git
 security issues for the repository, which get a pull request of their own after the one of the
 owner's list, and the README gets a change the owner will speak about later. The issues were
 read on 2026-12-06 and are the alerts of Dependabot
-([below](#the-alerts-of-dependabot-on-2026-12-06)). The change to the README has not been spoken
-about yet.
+([below](#the-alerts-of-dependabot-on-2026-12-06)); what was to be done about them before the
+release is merged (#21). The owner spoke about the README on 2026-12-07; the change is made
+([below](#the-readme-on-2026-12-07)), and the owner committed it that day on the branch `readme`
+and pushed it, and after it the icon inside the line of the title. What came after those two
+commits, the icon under the line of the title, is not committed yet.
 
 Done, by the owner's word of 2026-12-03: the branch rule for `main` requires the check `required`.
 
@@ -2037,8 +2042,133 @@ a file of a release.
 Verified on macOS: `pnpm check` (2963 tests passed, the 3 Windows-only ones skipped),
 `pnpm package`, `pnpm smoke:packaged`, and `pnpm test:e2e` (68 passed). Not run: anything on
 Windows or Linux; the `package` job on Windows is what shows that the tool still packages there
-with the newer `cross-spawn`. Not committed: the changes are in the working tree of `main`, for
-a branch of the owner's.
+with the newer `cross-spawn`. The owner committed it on the branch `update-deps` and merged it on
+2026-12-07 (#21). The branch rule allows that only with `required` green; nothing of the run was
+read here.
+
+### The README, on 2026-12-07
+
+The owner's words of that day: no site for the documentation for now; the README is to be more
+inviting and to show a little of napkid, perhaps with a picture or a small animation, the logo,
+and a couple of emojis, with links to the documents where they help, and it stays short and in
+the lean form of the other documents.
+
+Spec 20.1 ruled out a screenshot and a list of features in the README. The request is the
+owner's, so 20.1 and 20.3 are changed and the decision is recorded
+([ADR 0035](adr/0035-a-readme-that-shows-the-app.md)). The owner was told of both the same day:
+"thanks! sounds good".
+
+- The README, 51 lines: the name, the icon of the app at the right under it, the description, the
+  line on the origin of the name, the status line, one picture, four lines on what napkid is and
+  one on the migrator, where the builds are, three links into `docs/`, the commands, the license.
+- The picture: the board of a made-up workspace with one issue open beside it, 1240 by 690 points
+  at two pixels for each, in a light and a dark version of about 225 KB each. GitHub shows the one
+  that fits the theme of the reader. A picture and not an animation, for the reasons in the
+  record.
+- The two files are in `.github/images/`. Under `docs/` the check for ASCII would read them as
+  text; the check is unchanged.
+- An emoji is written by its name between colons, so the README stays ASCII. Outside GitHub the
+  four show as their names.
+- `pnpm pictures` takes both pictures anew
+  ([development.md](development.md#the-pictures-of-the-readme)). The script is
+  `apps/desktop/pictures/readme.pictures.ts`, with a Playwright configuration of its own; it is
+  type-checked and linted with the other tools and is on no gate.
+
+Decided here and put to the owner the same day, who agreed to each: a picture and not an
+animation, the emojis by their names, the pictures in `.github/images/`, and the script kept in
+the repository. Of the README as a whole: "I do like the new one!". The four lines and their
+wording, the made-up workspace, and the issue that is open in the picture were not spoken of one
+by one.
+
+One thing the README says is not true yet: the builds are on the releases page. That page is
+empty until 1.0.0 is published, and the status line above it says pre-release until then. The
+owner, the same day: "it's ok for now". The release follows in the next pull request or in a
+couple, and the status line is changed then.
+
+The owner asked whether the pictures should go into Git LFS. They are not, and the answer given
+was no. Together they are about 450 KB, and a new pair adds as much to the history; the icon
+pictures of the app are plain files in the repository already. LFS would bring an allowance of
+its own for storage and bandwidth on the account, and a clone or a checkout without it gets a
+pointer in place of each picture. It is worth that for files of tens of megabytes, or for ones
+that change often. The owner's to overrule.
+
+The owner asked for a skill with which the README can be updated and its form kept. It is
+`.claude/skills/update-readme/SKILL.md`, the first file of the repository under `.claude/`: the
+parts of the README in their order, the rules that keep it as it is, the steps for the common
+changes (the status line, a line that is no longer true, new pictures, a link), and what is done
+when something new is asked for: the owner is asked first, and spec 20.1 and a new decision
+record come before the README.
+
+It was tried once, as a dry run that changed nothing: a second agent, which had seen none of this
+work, followed its first version for two made-up requests. For "1.0.0 is published" it changed
+the status line and nothing else, and put the wording to the owner. For a Features section, a
+badge, and a picture that is out of date it left the README as it was, would have taken the
+pictures anew, and put the two additions to the owner with what the specification says. In both
+the line on the origin of the name was untouched. Its seventeen remarks are worked in. The worst
+was a command of the skill that would have emptied a picture that is not committed yet; the skill
+now keeps a copy of the pictures before a run and uses no git for it. The version with the
+corrections has not been tried again.
+
+The owner looked at the README on GitHub the same day, on the branch: the line under the title
+ran across the icon. GitHub puts a title into an element of its own, which it draws over whatever
+stands beside the title from outside it, and the icon was written before the title. It is now
+written inside the line of the title, after the name, where GitHub draws it over the line. The
+icon is where it was and as large as it was; the name stands 24 points higher, at the top of the
+page. The `alt` text of the icon was empty in that form, since it stood in the heading, whose
+text is the name. The owner committed and pushed it that day.
+
+Tried with GitHub's own styles, in the browser of the development machine: on the page of a
+public repository of GitHub's, the README shown there was replaced, in the page only, by the
+first parts of this one with other words and a stand-in for the icon, in four forms. The form
+that was pushed showed the line over the icon, at the height the owner's picture shows it; the
+icon inside the title showed the icon over the line. Nothing of napkid was sent anywhere for
+it. The two other forms, a smaller icon that ends above the line and the icon under the title,
+were measured and not taken then.
+
+The owner looked again: the icon lay over the line, and "bleeds a little below". It is 96 points
+tall and the row of a title about 50, so half of it hung under the line. Three forms were drawn
+for the owner in a local page with the measures that GitHub's page had given, of which the first
+matched what the owner saw: the icon as it was; the icon at 44 points in the row of the title,
+which is about the largest that ends above the line; and the icon at 96 points under the line.
+The owner's word: "C, under the line". The icon is now written in a line of its own between the
+title and the description. On GitHub it stands at the right under the line of the title, beside
+the description, the line on the origin of the name, and the status line, which together are 104
+points tall, so it ends above the picture. Its `alt` text is the one it had at first. The README
+is 51 lines again, and the skill describes this form and says why the other two were given up.
+
+[ADR 0035](adr/0035-a-readme-that-shows-the-app.md) says that the README shows the icon beside
+the name. It now stands under the line of the name, at the same side. The record is left as it
+is: what it decided, that the README shows the icon of the app and no second file, holds.
+GitHub itself has not shown this form of the README.
+
+Verified on macOS:
+
+- `pnpm check`: 2963 tests passed, the 3 Windows-only ones skipped.
+- `pnpm test:e2e`: 68 passed. The script is not among them: it has a configuration of its own.
+- `pnpm pictures`, then the script alone fourteen more times with the time zone fixed: the light
+  picture came out the same byte for byte every time, the dark one in one of two versions that
+  differ in two pixels of one icon by 2 steps of 255. Six of those runs waited two frames before
+  each picture; that did not end the difference and was taken out again. The pictures in the
+  repository are those of the last run.
+- The line on the origin of the name is the one of the last commit, byte for byte, once in the
+  README and in no other file of the repository.
+- Every link and every picture of the README leads to a file that exists, and so does every new
+  link of the documents that changed.
+- The README laid out in a local page with styles close to GitHub's, light and dark, and looked
+  at: the icon beside the name, the picture, the lines. That page did not show the line of the
+  title over the icon, which GitHub then did (above).
+- gitleaks over the changed paths finds nothing.
+- After the skill was written and the documents were changed for it: `pnpm check` once more, with
+  the same result, and the line on the origin of the name looked for once more, the skill
+  included.
+
+Not run: `pnpm package` and the packaged smoke test, since nothing that is built or packaged
+changed; anything on Windows or Linux, where the script is not meant to run.
+
+For the owner after the push: read the README on GitHub in the light and in the dark theme (the
+picture follows the theme, the four emojis are pictures, the icon is at the right under the line
+of the title and ends above the picture), and once on a phone, where the picture is small and
+the three lines beside the icon are narrower.
 
 ### To try by hand on Windows
 
@@ -2120,7 +2250,8 @@ needs, also where no single run was read from here; since when the rule is in pl
 
 The `package` workflow, which was open from Phase 0 as a workflow to start by hand, runs as a job
 of `ci` since Phase 7 and has been green on the three systems since 2026-11-26. Never run: `release`,
-which needs a tag, and `perf`, which is started by hand.
+which needs a tag. `perf`, which is started by hand, ran once, on 2026-12-05
+([above](#the-first-run-of-perf-on-2026-12-05)).
 
 ## Not built yet
 
