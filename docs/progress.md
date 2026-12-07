@@ -1727,8 +1727,8 @@ read on 2026-12-06 and are the alerts of Dependabot
 ([below](#the-alerts-of-dependabot-on-2026-12-06)); what was to be done about them before the
 release is merged (#21). The owner spoke about the README on 2026-12-07; the change is made
 ([below](#the-readme-on-2026-12-07)), and the owner committed it that day on the branch `readme`
-and pushed it. What came after that commit, the icon inside the line of the title, is not
-committed yet.
+and pushed it, and after it the icon inside the line of the title. What came after those two
+commits, the icon under the line of the title, is not committed yet.
 
 Done, by the owner's word of 2026-12-03: the branch rule for `main` requires the check `required`.
 
@@ -2058,9 +2058,9 @@ owner's, so 20.1 and 20.3 are changed and the decision is recorded
 ([ADR 0035](adr/0035-a-readme-that-shows-the-app.md)). The owner was told of both the same day:
 "thanks! sounds good".
 
-- The README, 49 lines: the icon of the app at the right of the name, the description, the line
-  on the origin of the name, the status line, one picture, four lines on what napkid is and one
-  on the migrator, where the builds are, three links into `docs/`, the commands, the license.
+- The README, 51 lines: the name, the icon of the app at the right under it, the description, the
+  line on the origin of the name, the status line, one picture, four lines on what napkid is and
+  one on the migrator, where the builds are, three links into `docs/`, the commands, the license.
 - The picture: the board of a made-up workspace with one issue open beside it, 1240 by 690 points
   at two pixels for each, in a light and a dark version of about 225 KB each. GitHub shows the one
   that fits the theme of the reader. A picture and not an animation, for the reasons in the
@@ -2114,8 +2114,8 @@ ran across the icon. GitHub puts a title into an element of its own, which it dr
 stands beside the title from outside it, and the icon was written before the title. It is now
 written inside the line of the title, after the name, where GitHub draws it over the line. The
 icon is where it was and as large as it was; the name stands 24 points higher, at the top of the
-page. The `alt` text of the icon is empty now, since it stands in the heading, whose text is the
-name. The README is 49 lines for it, and the skill describes the title that way.
+page. The `alt` text of the icon was empty in that form, since it stood in the heading, whose
+text is the name. The owner committed and pushed it that day.
 
 Tried with GitHub's own styles, in the browser of the development machine: on the page of a
 public repository of GitHub's, the README shown there was replaced, in the page only, by the
@@ -2123,7 +2123,23 @@ first parts of this one with other words and a stand-in for the icon, in four fo
 that was pushed showed the line over the icon, at the height the owner's picture shows it; the
 icon inside the title showed the icon over the line. Nothing of napkid was sent anywhere for
 it. The two other forms, a smaller icon that ends above the line and the icon under the title,
-were measured and not taken. GitHub itself has not shown the new form of this README.
+were measured and not taken then.
+
+The owner looked again: the icon lay over the line, and "bleeds a little below". It is 96 points
+tall and the row of a title about 50, so half of it hung under the line. Three forms were drawn
+for the owner in a local page with the measures that GitHub's page had given, of which the first
+matched what the owner saw: the icon as it was; the icon at 44 points in the row of the title,
+which is about the largest that ends above the line; and the icon at 96 points under the line.
+The owner's word: "C, under the line". The icon is now written in a line of its own between the
+title and the description. On GitHub it stands at the right under the line of the title, beside
+the description, the line on the origin of the name, and the status line, which together are 104
+points tall, so it ends above the picture. Its `alt` text is the one it had at first. The README
+is 51 lines again, and the skill describes this form and says why the other two were given up.
+
+[ADR 0035](adr/0035-a-readme-that-shows-the-app.md) says that the README shows the icon beside
+the name. It now stands under the line of the name, at the same side. The record is left as it
+is: what it decided, that the README shows the icon of the app and no second file, holds.
+GitHub itself has not shown this form of the README.
 
 Verified on macOS:
 
@@ -2150,8 +2166,9 @@ Not run: `pnpm package` and the packaged smoke test, since nothing that is built
 changed; anything on Windows or Linux, where the script is not meant to run.
 
 For the owner after the push: read the README on GitHub in the light and in the dark theme (the
-picture follows the theme, the four emojis are pictures, the icon is at the right of the name
-and lies over the line under it), and once on a phone, where the picture is small.
+picture follows the theme, the four emojis are pictures, the icon is at the right under the line
+of the title and ends above the picture), and once on a phone, where the picture is small and
+the three lines beside the icon are narrower.
 
 ### To try by hand on Windows
 

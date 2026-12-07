@@ -1,4 +1,6 @@
-# napkid <img src="apps/desktop/build/icon.svg" width="96" height="96" align="right" alt="">
+# napkid
+
+<img src="apps/desktop/build/icon.svg" width="96" height="96" align="right" alt="The napkid icon">
 
 Offline Markdown Kanban. Your issues. Your files. Your board.
 

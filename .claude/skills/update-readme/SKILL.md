@@ -31,26 +31,42 @@ does not hold up the other part.
 
 These parts, in this order, and no others:
 
-1. **The name, with the icon in its line**: `# napkid`, and after the name, in the same line, an
-   `<img>` of `apps/desktop/build/icon.svg` with `align="right"` and an empty `alt`. The icon is
-   written inside the title and not before it: GitHub draws the line under a title over whatever
-   stands beside the title from outside it, and an icon inside the title over that line. The `alt`
-   is empty because the icon stands in the heading, whose text is the name. It is the icon of the
-   app; no second file is made for it.
-2. **One line of description.**
-3. **The name-origin line in the README.** See the rule below before you touch anything near it.
-4. **The status line**: one line that begins with `Status:`.
-5. **The picture**: one `<picture>` element. Its `<source>` is the dark file for readers with a dark
+1. **The name**: `# napkid`, alone in its line.
+2. **The icon**, in a line of its own under the name, with an empty line before it and after it: an
+   `<img>` of `apps/desktop/build/icon.svg`, 96 by 96, with `align="right"`. It is the icon of the
+   app; no second file is made for it. Why it stands there is told
+   [below](#where-the-icon-stands).
+3. **One line of description.**
+4. **The name-origin line in the README.** See the rule below before you touch anything near it.
+5. **The status line**: one line that begins with `Status:`.
+6. **The picture**: one `<picture>` element. Its `<source>` is the dark file for readers with a dark
    theme, its `<img>` the light one, and the `alt` text says what the picture shows.
-6. **Four lines on what napkid is**, as a list, and under the list a line on the migrator. Each of
+7. **Four lines on what napkid is**, as a list, and under the list a line on the migrator. Each of
    the four is an emoji, a lead of a few words in bold that ends with a period, and one or two plain
    sentences.
-7. **Install**: where the builds are, and a link to the page on installing. No steps.
-8. **Documentation**: three links, to the user documentation, to the format of a workspace, and to
+8. **Install**: where the builds are, and a link to the page on installing. No steps.
+9. **Documentation**: three links, to the user documentation, to the format of a workspace, and to
    the index of `docs/`.
-9. **Development**: the commands to install, run, and check, and a pointer to
-   `docs/development.md`.
-10. **License.**
+10. **Development**: the commands to install, run, and check, and a pointer to
+    `docs/development.md`.
+11. **License.**
+
+### Where the icon stands
+
+On GitHub the icon is at the right, under the line of the title, beside the description, the
+name-origin line in the README, and the status line. The owner chose that place after seeing two
+others on GitHub, and both went wrong in a way that no local preview showed:
+
+- Written before the title, the icon lies under the line of the title: GitHub draws a title, with
+  its line, over whatever stands beside it from outside.
+- Written inside the title, the icon lies over the line and hangs half below it: it is 96 points
+  tall, and the row of a title about 50.
+
+Under the title, the icon is as tall as the three lines beside it, give or take a few points, so it
+ends above the picture. That holds as long as there are three lines: if one of them goes, the icon
+reaches into the row of the picture and pushes it aside, and the owner is told before the README
+changes. The empty line after the `<img>` matters too: without it the description becomes part of
+the HTML and is no paragraph any more.
 
 ## What keeps it that way
 
@@ -173,8 +189,8 @@ make it an easy one.
   nothing that is built changes.
 - `wc -l README.md`: still about fifty.
 - You cannot see how GitHub lays the page out. Say so, and name what the owner should look at
-  after the push: both themes, the emojis shown as pictures, the icon beside the name, and the page
-  on a phone.
+  after the push: both themes, the emojis shown as pictures, the icon under the line of the title
+  and above the picture, and the page on a phone.
 
 ## When you report
 
