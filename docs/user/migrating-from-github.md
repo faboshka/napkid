@@ -213,8 +213,10 @@ A migration makes local copies of what the project holds: titles, descriptions, 
 names of who wrote them, and the uploads. For a private project that is private content, in plain
 files, not encrypted. Keep and back up the workspace with the same care as the project.
 
-The migrator stores no credentials and sends nothing anywhere but its questions to GitHub, through
-the GitHub CLI. The reports hold no text of an issue.
+The migrator stores no credentials. It asks GitHub its questions through the GitHub CLI, and in the
+mode `download` it fetches each upload itself, without credentials, from the addresses GitHub keeps
+uploads at ([pictures and files](#pictures-and-files)). It sends nothing else anywhere. The reports
+hold no text of an issue.
 
 ## How it looks in napkid
 
@@ -235,7 +237,7 @@ the GitHub CLI. The reports hold no text of an issue.
 | `MAPPING_NEEDED` | The message names the fields or statuses it cannot decide between. Settle it in a mapping file. |
 | `MAPPING_INVALID` | The mapping file names something the project does not have, or is not valid YAML. The message says which key. |
 | `EXTRACTION_INCOMPLETE` | GitHub changed or failed while it was read. Run the migration again. |
-| "Waiting 60 seconds before asking GitHub again..." | GitHub asked for a pause. The migrator goes on by itself; Ctrl+C ends it. |
+| "Waiting 60 seconds before asking GitHub again..." | GitHub asked for a pause. The migrator goes on by itself, and waits longer each time it is asked again; Ctrl+C ends it. |
 | "needs Node.js 24 or newer" | Install a current Node.js. |
 
 A run cannot be continued. One that was ended or failed is started again from the beginning.

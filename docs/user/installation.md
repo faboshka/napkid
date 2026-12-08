@@ -6,14 +6,16 @@ Builds are on the releases page: <https://github.com/faboshka/napkid/releases>. 
 |---|---|---|
 | Windows | `.exe` | Installer for your user account. It asks for no administrator rights. |
 | Windows | `.zip` with `win` in its name | The app as a folder. Nothing is installed. |
-| macOS | `.dmg` or `.zip` with `arm64` in its name | For a Mac with Apple silicon. |
-| macOS | `.dmg` or `.zip` with `x64` in its name | For a Mac with an Intel processor. |
+| macOS | `.dmg` or `.zip` with `mac-arm64` in its name | For a Mac with Apple silicon. |
+| macOS | `.dmg` or `.zip` with `mac-x64` in its name | For a Mac with an Intel processor. |
 | Linux | `.deb` | Debian package. The recommended way on Debian, Ubuntu, and relatives. |
 | Linux | `.AppImage` | One file that runs without installation, where the system allows it (see below). |
 
 `SHA256SUMS.txt` lists the checksum of every file, for comparing after the download.
 `THIRD-PARTY-NOTICES.txt` holds the license notices of everything that is built into the app; the same
-file is inside every build.
+file is inside every build. The file whose name begins with `napkid-migrate` is no part of the app:
+it is the program that turns a GitHub Project into a workspace
+([migrating from GitHub](migrating-from-github.md)).
 
 ## Unsigned builds
 
@@ -23,6 +25,20 @@ below were tried on macOS 27 with Apple silicon. Those for Windows and Linux are
 wording of the warnings differs between versions of a system.
 
 Take builds from the releases page only, and compare the checksum when in doubt.
+
+### Comparing a checksum
+
+`SHA256SUMS.txt` has one line for each file of the release: the checksum, then the name. Work out
+the checksum of the file you downloaded, with its name in the place of `FILE`, and compare it
+with that line. Capital and small letters make no difference.
+
+| System | Command |
+|---|---|
+| Windows, in PowerShell | `Get-FileHash FILE -Algorithm SHA256` |
+| macOS | `shasum -a 256 FILE` |
+| Linux | `sha256sum FILE` |
+
+A file whose checksum differs is not the one of the release. Take it from the releases page again.
 
 ## Windows
 

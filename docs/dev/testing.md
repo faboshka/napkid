@@ -1,7 +1,7 @@
 # Testing
 
-The strategy is [spec section 18](spec.md#18-testing-strategy). This page describes the tests that
-exist and how they are written.
+The strategy is [spec section 18](../_internal/spec.md#18-testing-strategy). This page describes the
+tests that exist and how they are written.
 
 ## Levels
 
@@ -11,11 +11,12 @@ exist and how they are written.
 | Fault injection: core | `packages/core/src/**/*.test.ts`, against the in-memory and fault-plan filesystems | `pnpm test` |
 | Integration: core on real directories | `packages/core/src/integration/*.test.ts` | `pnpm test` |
 | Unit and integration: main process | `apps/desktop/src/main/**/*.test.ts` | `pnpm test` |
-| Component: renderer | `apps/desktop/src/renderer/**/*.test.tsx` | `pnpm test` |
+| Unit and component: renderer | `apps/desktop/src/renderer/**/*.test.{ts,tsx}` | `pnpm test` |
 | Unit: migrator | `apps/migrator/src/**/*.test.ts`, `apps/migrator/spike/*.test.ts`. Nothing reaches GitHub: the process is replaced by a function, except in the tests of the process runner, where the Node.js executable stands in for `gh`. The GitHub of the tests (`src/test-support/fake-github.ts`) behaves as GitHub was seen to: it leaves archived items out of a list and of its count unless the query asks for them. A whole migration is tested from the command line to the folder (`src/main.test.ts`): the folders are real temporary ones, written through the core, and opened again through the core as the app would | `pnpm test` |
 | Tooling and architecture | `scripts/*.test.ts` | `pnpm test`, `pnpm check:deps` |
 | End-to-end | `apps/desktop/e2e/*.spec.ts` | `pnpm test:e2e` |
 | Packaged smoke | `scripts/smoke-packaged.ts` | `pnpm package`, then `pnpm smoke:packaged` |
+| Smoke of the migrator | `scripts/smoke-migrator.ts` | `pnpm package:migrator`, then `pnpm smoke:migrator` |
 | Performance smoke | `apps/desktop/perf/*.perf.ts` | `pnpm perf` |
 
 One test or one file: `pnpm exec vitest run <path> -t "<part of the title>"`. For end-to-end tests,
@@ -26,21 +27,26 @@ build first, then `pnpm --filter @napkid/desktop exec playwright test -g "<part 
 - A test of an invariant carries its ID in the title (`INV-11: ...`), and a scenario of spec 18.5 its
   letter (`scenario S: ...`). Search for the ID to find the tests. A scenario of the migrator is
   `MIG-A` to `MIG-M`, and `MIG read-only` marks the tests that it never writes to GitHub
-  ([migrator spec 28.5, 33](github-migrator-spec.md#33-required-acceptance-scenarios)).
-- Tests are deterministic: no sleeps, no shared state, no dependence on the order of tests.
+  ([migrator spec 28.5, 33](../_internal/github-migrator-spec.md#33-required-acceptance-scenarios)).
+- Tests are deterministic: no shared state, no dependence on the order of tests, and no sleep to
+  let something finish. A test waits a fixed, short time in two cases only: to show that something
+  does not happen (a script that must not run, a window that must not open), and to see the real
+  timer of the core fire (`environment.test.ts`).
 - Tests that touch the filesystem use a real temporary directory of their own and remove it.
 - The main process is tested without Electron. Logic lives in modules that do not import Electron, and
   the Electron glue is thin enough to be covered by the end-to-end tests.
-- Component tests render the whole `<App>` against `createFakeApi()`
-  (`apps/desktop/src/renderer/test/fake-api.ts`), which behaves like the main process: it stores the
+- Component tests render the whole `<App>` against `createFakeApi()`, except those of a part with
+  behavior of its own, which render that part alone: the editor, the preview, the difference view,
+  the menu, and the screen of a page that failed. The fake API is
+  `apps/desktop/src/renderer/test/fake-api.ts`, which behaves like the main process: it stores the
   preference and sends the theme event, holds a workspace with issues, descriptions, updates,
-  attachments, revisions, drafts, and Problems, answers the calls, and can be told to fail or to hold
-  back the next call of a name. It applies a change the way the core does: against the value, the
-  description, or the update the caller saw, with `ISSUE_CONFLICT` and the current issue when that is
-  out of date. Every change it stores adds a revision, and a restore asks for a replacement of a
-  status or a priority that the workspace does not have. A test changes, deletes, breaks,
-  and repairs an issue "from outside" through it, and the window is told as the watcher would tell
-  it. They find elements by role and name, like a user would.
+  attachments, revisions, drafts, and Problems, answers the calls, and can be told to fail or to
+  hold back the next call of a name. It applies a change the way the core does: against the value,
+  the description, or the update the caller saw, with `ISSUE_CONFLICT` and the current issue when
+  that is out of date. Every change it stores adds a revision, and a restore asks for a replacement
+  of a status or a priority that the workspace does not have. A test changes, deletes, breaks, and
+  repairs an issue "from outside" through it, and the window is told as the watcher would tell it.
+  They find elements by role and name, like a user would.
 - The stores and the navigation layer are also tested without React, against the same fake API. The
   two-second delay of the emergency draft is tested there with a clock the test moves.
 - The Markdown editor lives in a shadow tree, where queries by role do not look.
@@ -168,8 +174,8 @@ NAPKID_PORTABLE_WRITE=1 pnpm exec vitest run packages/core/src/integration/porta
 ```
 
 On Windows set the variable first (`$env:NAPKID_PORTABLE_WRITE = "1"` in PowerShell). The manual
-half of the scenario, a folder that is really carried from one system to another, is the owner's,
-once for each release ([progress.md](progress.md)).
+half of the scenario, a folder that is really carried from one system to another, is done by hand,
+once for each release ([progress.md](../_internal/progress.md)).
 
 ### A workspace folder that goes away
 
@@ -178,10 +184,10 @@ one end to end, do not rename it. The workspace is opened through a link in the 
 junction on Windows, which needs no privilege), and the link is removed: the path then leads
 nowhere, as after a rename or with a drive that was pulled out, and what the link led to is still
 there to compare. Making the link anew brings the folder back with the lock that could not be
-removed from it, which is how the tests show that the app takes its own lock back (spec 10.8). Windows renames no folder while a program holds something inside it open, and
-the app watches `.napkid`, so a test that renamed the folder was expected to fail there. That
-expectation, and that a junction can be removed under an open workspace, are not confirmed: neither
-was run on Windows.
+removed from it, which is how the tests show that the app takes its own lock back (spec 10.8).
+Windows renames no folder while a program holds something inside it open, and the app watches
+`.napkid`, so a test that renamed the folder was expected to fail there. That expectation, and that
+a junction can be removed under an open workspace, are not confirmed: neither was run on Windows.
 
 ### What runs only on one system
 
@@ -218,7 +224,7 @@ Things to know when writing one:
   that read came while the app served its first page, the page failed to load, in one start of
   some dozens on a runner and almost never on the development machine. The file reads the name
   first, which settles it. Whoever starts the app through Playwright some other way needs the
-  file as well ([note](notes/2026-12-05-an-app-that-showed-nothing-and-did-not-answer.md)).
+  file as well ([note](../_internal/notes/2026-12-05-an-app-that-showed-nothing-and-did-not-answer.md)).
 - After the app cancels a navigation, Playwright keeps waiting for it. Assert a blocked navigation
   from the main process (`electron.evaluate`) and do it last in the test.
 - Closing the page through Playwright does not close the window. Close the window from the main
@@ -263,8 +269,9 @@ Things to know when writing one:
   reading a file that a save should have changed.
 - The app is closed before its workspace folder is removed: `launch` in `e2e/workspace.ts` names
   `folder`, so the folder is set up first and taken down last. A folder that goes while the app has
-  it open makes a change that is still being written fail, and the app then holds on to the text
-  and asks before it closes ([note](notes/2026-11-21-workspace-removed-under-the-running-app.md)).
+  it open makes a change that is still being written fail, and the app then holds on to the text and
+  asks before it closes
+  ([note](../_internal/notes/2026-11-21-workspace-removed-under-the-running-app.md)).
 - An app with unsaved text asks before it closes. The fixture gives an app ten seconds to close on
   request when a test ends and then ends it with everything it started, as after a crash. A test
   that had failed keeps its own reason; one that had passed fails with this one. So a test ends
@@ -275,7 +282,7 @@ Things to know when writing one:
   system to be closed is such an app.
 - With a test that failed, the fixture keeps the log of the app and what its processes wrote to
   their output, in the output folder of the test under `attachments`. Nothing is kept of a test
-  that passed ([note](notes/2026-12-05-an-app-that-showed-nothing-and-did-not-answer.md)).
+  that passed ([note](../_internal/notes/2026-12-05-an-app-that-showed-nothing-and-did-not-answer.md)).
 - A crash is `endAbruptly(app)`, followed by `launch({ afterAnotherInstance: true })` on the same
   user-data directory. On Windows, ending one process leaves the processes it started, which keep
   files of the profile open, so `endAbruptly` ends the whole tree there. And the app allows one
@@ -284,8 +291,9 @@ Things to know when writing one:
 - A key goes to the element that has the focus, and an element that a click has just hidden keeps
   the focus until the window has drawn again. A shortcut pressed right after such a click can arrive
   at the hidden element, so nothing on the way from there to the window may stop it
-  ([note](notes/2026-11-21-shortcut-lost-on-the-button-of-a-card.md)). In a component test the focus
-  leaves a hidden element at once; a test that needs the key there sends it there with `fireEvent`.
+  ([note](../_internal/notes/2026-11-21-shortcut-lost-on-the-button-of-a-card.md)). In a component
+  test the focus leaves a hidden element at once; a test that needs the key there sends it there
+  with `fireEvent`.
 - A key name is not a key press. `Shift+z` holds Shift and sends the key of an unshifted `z`, which
   no keyboard does; the editor reads that as Ctrl+Z. Write the key that the keyboard would send:
   `Shift+Z`.
@@ -307,14 +315,14 @@ Things to know when writing one:
 
 ## Security and offline tests
 
-What [spec 18.6](spec.md#186-security-tests) asks for, and where it is tested:
+What [spec 18.6](../_internal/spec.md#186-security-tests) asks for, and where it is tested:
 
 | Point | Tests |
 |---|---|
 | The renderer cannot reach Node.js or Electron internals | `e2e/smoke.spec.ts`: the page has no Node.js globals and sees exactly the groups and calls of the preload API. The packaged smoke test asks the same of the built app. |
 | IPC rejects invalid input and requests that do not come from the app frame | `main/ipc/ipc-handler.test.ts` (sender and frame, before the request is looked at; every call against its schema), `contracts/src/*.test.ts` (the schemas), `e2e/smoke.spec.ts` (through the real preload script). |
 | Traversal paths and symbolic links are rejected | `core/src/persistence/node-file-system.test.ts` and `integration/real-directory.test.ts` (paths that leave the root, links at managed paths, junctions on Windows), `core/src/workspace/session-attachments.test.ts` and `session-lifecycle.test.ts`, `main/attachment-protocol.test.ts`, `main/workspace-controller.test.ts` (a Problem that is a link is never handed to another program). |
-| Remote images, scripts, styles, and connections are blocked; raw HTML does not execute | `main/security/content-security-policy.test.ts`, `main/security/request-filter.test.ts`, `renderer/features/issue/MarkdownPreview.test.tsx` (raw HTML as text, no image element for a remote address), and in the built app `e2e/smoke.spec.ts`: a script, a style, a frame, a socket, a fetch, and text evaluated as code are each tried from the page and refused, as are every permission, embedded pages, and developer tools. `e2e/attachments.spec.ts` shows an SVG that carries script in every place it can ([ADR 0025](adr/0025-svg-attachments-are-shown-as-images.md)). |
+| Remote images, scripts, styles, and connections are blocked; raw HTML does not execute | `main/security/content-security-policy.test.ts`, `main/security/request-filter.test.ts`, `renderer/features/issue/MarkdownPreview.test.tsx` (raw HTML as text, no image element for a remote address), and in the built app `e2e/smoke.spec.ts`: a script, a style, a frame, a socket, a fetch, and text evaluated as code are each tried from the page and refused, as are every permission, embedded pages, and developer tools. `e2e/attachments.spec.ts` shows an SVG that carries script in every place it can ([ADR 0025](../_internal/adr/0025-svg-attachments-are-shown-as-images.md)). |
 | External links require confirmation and only `https` opens | `main/external-links.test.ts`, `e2e/issue.spec.ts`, and for the releases page `main/menu.test.ts` with `e2e/shell.spec.ts`. |
 | The request log of an end-to-end session holds no request to a non-local destination | Every end-to-end test: see below. |
 | No source file of the app, the core, or the contracts imports a module that starts a program or opens a connection | `scripts/dependency-rules.test.ts`: each such module against the core and the main process, then every source file of the repository. The same test reads from `biome.json` that the linter refuses the functions that open a connection there. |
@@ -332,11 +340,11 @@ looks at the same record.
 
 `pnpm perf` builds the app and runs `apps/desktop/perf/reference.perf.ts` with a Playwright
 configuration of its own (`playwright.perf.config.ts`). It writes the two workspaces of
-[spec section 15](spec.md#15-performance) the way another program would, 200 issues and 2,000 with
-10,000 archived at about 4 KB each, opens them in the built app, and reports: the time from opening
-to the board, the time until a field edit and a card move are on disk, the time from a key to its
-paint while typing, and, without a target, quick find over the whole board and how long the Archive
-tab and the Settings tab take with the large archive.
+[spec section 15](../_internal/spec.md#15-performance) the way another program would, 200 issues and
+2,000 with 10,000 archived at about 4 KB each, opens them in the built app, and reports: the time
+from opening to the board, the time until a field edit and a card move are on disk, the time from a
+key to its paint while typing, and, without a target, quick find over the whole board and how long
+the Archive tab and the Settings tab take with the large archive.
 
 - It measures and reports. It fails when the app does not work, never because a number is high.
 - The report goes to the output and, as Markdown, into `apps/desktop/test-results/perf-report.md`,
@@ -354,9 +362,9 @@ mode: started with `--smoke-test=<file>` it loads its window, asks the page what
 has the page do a piece of real work, writes the answer to the file, and quits.
 `scripts/smoke-packaged.ts` starts the unpacked build for the current machine this way and judges
 the answer (`scripts/smoke-result.ts`, which has its own tests). The reasons are in
-[ADR 0002](adr/0002-packaging-and-bundling.md).
+[ADR 0002](../_internal/adr/0002-packaging-and-bundling.md).
 
-What it covers ([spec 18.2](spec.md#182-levels)):
+What it covers ([spec 18.2](../_internal/spec.md#182-levels)):
 
 - The build starts from its archive, and the page has no Node.js globals and exactly the preload
   API.
@@ -376,17 +384,18 @@ What it covers ([spec 18.2](spec.md#182-levels)):
 - On macOS, the signature of every build that was made, for both processors, holds for the whole
   bundle (`codesign --verify --deep --strict`). The signature is ad hoc, and starting the app does
   not show whether it is whole. A bundle with one file added after signing starts and passes
-  everything above. And a build that was never signed after its fuses were set started in CI,
-  where it was made, and was ended at once on the Mac that downloaded it
-  ([findings](notes/2026-11-24-phase-7-findings.md#the-first-download-a-build-that-was-never-signed)).
+  everything above. And a build that was never signed after its fuses were set started in CI, where
+  it was made, and was ended at once on the Mac that downloaded it
+  ([findings](../_internal/notes/2026-11-24-phase-7-findings.md#the-first-download-a-build-that-was-never-signed)).
   Only the build for the processor of the runner is started at all.
 
 ## Smoke test of the migrator
 
-The migrator is released as one file that Node.js runs ([migrator spec 30.3](github-migrator-spec.md#303-what-is-distributed)).
-`scripts/smoke-migrator.ts` takes the file that `pnpm package:migrator` made, copies it into a
-new folder outside the repository, with a space and a letter beyond ASCII in its path, and starts
-it there with Node.js. What it reads off the file and off each run is judged by
+The migrator is released as one file that Node.js runs
+([migrator spec 30.3](../_internal/github-migrator-spec.md#303-what-is-distributed)).
+`scripts/smoke-migrator.ts` takes the file that `pnpm package:migrator` made, copies it into a new
+folder outside the repository, with a space and a letter beyond ASCII in its path, and starts it
+there with Node.js. What it reads off the file and off each run is judged by
 `scripts/migrator-bundle.ts`, which has its own tests.
 
 What it covers:
@@ -413,9 +422,10 @@ systems, in the `package` job ([ci.md](ci.md#package)).
 
 `pnpm test:coverage` measures all source files of the packages and the app and fails when
 `packages/core`, `packages/contracts`, or `apps/migrator` falls below 90% of lines or of branches,
-or the renderer below 70% of lines ([spec 18.4](spec.md#184-coverage),
-[migrator spec 31.1](github-migrator-spec.md#311-in-general)). The floors are in `vitest.config.ts`; CI
-checks them in the Linux `test` job. `pnpm check` runs the tests without measuring, to stay quick.
+or the renderer below 70% of lines ([spec 18.4](../_internal/spec.md#184-coverage),
+[migrator spec 31.1](../_internal/github-migrator-spec.md#311-in-general)). The floors are in
+`vitest.config.ts`; CI checks them in the Linux `test` job. `pnpm check` runs the tests without
+measuring, to stay quick.
 
 The Electron glue (`main/index.ts`, `window.ts`, `security/harden.ts`, `smoke-test.ts`, and the
 preload script) shows as uncovered there: it runs only inside Electron and is exercised by the

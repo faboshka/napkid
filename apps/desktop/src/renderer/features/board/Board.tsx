@@ -97,7 +97,7 @@ export function Board() {
             issues: (order[status.id] ?? []).flatMap((id) => byId.get(id) ?? []),
           }))
     // A move concerns the columns the card leaves and enters. The others keep their lists, and are
-    // not drawn again (docs/notes/2026-12-03-smoother-dragging-on-a-large-board.md).
+    // not drawn again (docs/_internal/notes/2026-12-03-smoother-dragging-on-a-large-board.md).
     return keepUnchangedLists(drawn.current, next)
   }, [issues, config, view, order, arranged, byId])
   useEffect(() => {
@@ -134,7 +134,7 @@ export function Board() {
     // in this one. Right after it was put into a column, what it is "over" can still be the column
     // it left; acting on that at once sends it back, then forth again, without the pointer moving
     // and within one drawing of the board, until React gives up and the board is gone
-    // (docs/notes/2026-12-01-a-dragged-card-blanked-the-window.md).
+    // (docs/_internal/notes/2026-12-01-a-dragged-card-blanked-the-window.md).
     if (from === undefined || to === undefined || from === to || enteredColumn.current) {
       return
     }

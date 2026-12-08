@@ -211,7 +211,7 @@ and passes.
 
 What was changed:
 
-- The workflow asks for signing in every build ([ci.md](../ci.md#package)).
+- The workflow asks for signing in every build ([ci.md](../../dev/ci.md#package)).
 - The packaged smoke test verifies the signature of every macOS build, for both processors. As a
   control, one file was added to a bundle after signing: the app still started and passed every
   other check.

@@ -601,7 +601,7 @@ Planned on 2026-11-24.
 | 7.10 | Third-party notices (spec 16.3, 17): generated from the dependency inventory and shipped in every artifact | Done: `pnpm notices` writes the license of each of the 215 bundled packages from the inventory, refuses a license without a note, and runs before every packaging; the notices and the app's own license are in every build |
 | 7.11 | Application icon: the owner supplies two candidates, a plain generated one is made, the three are compared, and the choice goes into the build | Done on macOS with the owner's choice of 2026-11-24, the sleeping figure, as drawn: `apps/desktop/build/icon.svg` is the source, `pnpm icons` renders the pictures, macOS gets the one with a margin. A variant for small sizes was shown to the owner and stays out of the build. The files are in plain Git, as the owner settled |
 | 7.12 | Release (spec 19.3, 16.3): a `release` workflow for a version tag that builds on three systems, runs the packaged smoke test, and makes a draft release with the artifacts, their checksums, and notes; `package` also runs for tags | Written. `release` itself has never run, because it needs a tag; the `package` workflow that it calls has been green on the three systems since 2026-11-26. `release` for a tag `v<version>` checks that the tag is the version of the app and that the version has its notes, calls `package` on three systems, checks that every file of spec 16.2 is there, and makes a draft release with the artifacts, the notices, and their checksums. Everything but the draft is the `package` workflow, which `ci` now runs for every pull request and every push to `main`, as a job that `required` needs. The check of the files was tried on made-up files; nothing else of the workflows can be tried here |
-| 7.13 | User documentation (spec 20.7): `docs/user/` | Done: ten short pages in [`docs/user/`](user/README.md), every topic of spec 20.7, with the names of the controls as the app has them. The way to bring back an issue file that was deleted outside the app, which the owner asked to have documented, has a test of the core behind it. The steps for unsigned builds are written from what the systems are known to do: no build has been downloaded and installed yet. The notes of the first release are in [`docs/releases/1.0.0.md`](releases/1.0.0.md), under the version that is proposed |
+| 7.13 | User documentation (spec 20.7): `docs/user/` | Done: ten short pages in [`docs/user/`](../user/README.md), every topic of spec 20.7, with the names of the controls as the app has them. The way to bring back an issue file that was deleted outside the app, which the owner asked to have documented, has a test of the core behind it. The steps for unsigned builds are written from what the systems are known to do: no build has been downloaded and installed yet. The notes of the first release are in [`docs/releases/1.0.0.md`](../releases/1.0.0.md), under the version that is proposed |
 | 7.14 | Section 24 gone through point by point; architecture, testing, CI, and development docs; ADRs; findings note | Done: [below](#definition-of-done-spec-section-24); [ADR 0026](adr/0026-hardening-and-release-open-points.md) for what the spec left open; [findings](notes/2026-11-24-phase-7-findings.md) |
 
 ### Acceptance criteria
@@ -610,7 +610,7 @@ Planned on 2026-11-24.
 |---|---|
 | All scenarios A to S pass | Yes. Each has a test that names it, at the level the spec asks for, and the jobs are green on Windows, macOS, and Linux, as the owner confirmed on 2026-11-26 |
 | Packaged builds pass smoke tests on three OS | Yes, in CI: the `package` job builds on each system, the build makes a workspace and an issue and quits, its fuses are read from the binary, and on macOS the signature of every build is verified. Green on all three, as the owner confirmed on 2026-11-26 |
-| No outbound requests | Yes. Each of the 59 end-to-end tests fails if its app sent a request to anywhere else, and none did, on any of the three systems; the points of spec 18.6 have their tests ([testing.md](testing.md#security-and-offline-tests)) |
+| No outbound requests | Yes. Each of the 59 end-to-end tests fails if its app sent a request to anywhere else, and none did, on any of the three systems; the points of spec 18.6 have their tests ([testing.md](../dev/testing.md#security-and-offline-tests)) |
 | Manual installation from published artifacts works | Open: nothing has been published. From a build of CI for `main`, downloaded with a browser, the installation on macOS 27 with Apple silicon works as the user page describes it, as the owner found on 2026-11-26. Windows and Linux: not tried |
 | Documentation complete | Written: user documentation, the notes of the release, and the developer documents. The pages on installation and the notes are to be read again with the first draft release in hand |
 | Section 24 holds | By the tests, yes ([below](#definition-of-done-spec-section-24)). What is left is by hand: installing on Windows and Linux, a folder carried between two systems, and the release itself |
@@ -631,7 +631,7 @@ Planned on 2026-11-24.
 | No. | Point | State |
 |---|---|---|
 | 1 | Portable local workspaces can be created, opened, switched, and copied between supported OS | Holds: created, opened, and switched end to end; copied in the test of scenario L, which makes the same bytes on Windows, macOS, and Linux and opens a copy as another machine. Still the owner's, once for each release: one folder carried by hand between two systems |
-| 2 | Issues are readable Markdown files with YAML metadata, in the format of section 6 | Holds: the fixture corpus, W1 to W4, and [workspace-format.md](workspace-format.md) |
+| 2 | Issues are readable Markdown files with YAML metadata, in the format of section 6 | Holds: the fixture corpus, W1 to W4, and [workspace-format.md](../workspace-format.md) |
 | 3 | The board supports configured statuses, manual order, quick find, filters, and temporary sorting | Holds: `board.spec.ts`, the tests of the board model |
 | 4 | Issues are edited in the side panel and in tabs, with one shared draft per region | Holds: `issue.spec.ts`, the component tests of the issue view |
 | 5 | Emergency draft recovery works | Holds: scenario G, in the core and end to end with an app that is ended abruptly |
@@ -643,12 +643,12 @@ Planned on 2026-11-24.
 | 11 | Trash is separate, restore is validated, permanent deletion needs explicit intent, and nothing is deleted automatically | Holds: scenarios D and K, INV-9 by name |
 | 12 | Invalid files are reported as Problems; external changes and conflicts are handled without silent loss | Holds: INV-1, INV-3, and INV-13 by name, scenarios A, B, N, and R |
 | 13 | Interrupted operations are recovered or explicitly block editing | Holds: the crash-point enumeration (scenarios F and M), INV-5 end to end with the recovery screen |
-| 14 | The app works offline, starts no outbound request, and confines links, paths, and Markdown as specified | Holds on all three systems: every end-to-end test fails if its app sent a request elsewhere; the six points of spec 18.6 are set against their tests in [testing.md](testing.md#security-and-offline-tests) |
+| 14 | The app works offline, starts no outbound request, and confines links, paths, and Markdown as specified | Holds on all three systems: every end-to-end test fails if its app sent a request elsewhere; the six points of spec 18.6 are set against their tests in [testing.md](../dev/testing.md#security-and-offline-tests) |
 | 15 | Light, Dark, and System themes work | Holds: scenario S |
 | 16 | Every invariant of section 3 has a named test; scenarios A to S pass; coverage gates hold | Holds on all three systems: INV-1 to INV-13 and scenarios A to S are each in the title of a test, the scenarios at the level spec 18.5 names; the coverage floors pass |
-| 17 | Builds for Windows, macOS, and Linux pass packaged smoke tests; manual installation is documented | Holds: the packaged smoke test passes on all three systems in CI. Installation is documented in [user/installation.md](user/installation.md); it was tried on macOS with a build that was downloaded, and not yet on Windows or Linux |
+| 17 | Builds for Windows, macOS, and Linux pass packaged smoke tests; manual installation is documented | Holds: the packaged smoke test passes on all three systems in CI. Installation is documented in [user/installation.md](../user/installation.md); it was tried on macOS with a build that was downloaded, and not yet on Windows or Linux |
 | 18 | README, docs, ADRs, and user documentation follow section 20 | Holds: the ASCII check passes over 62 files, the links of the user pages were checked, ADRs 0025 and 0026 record the decisions of the phase |
-| 19 | The codebase carries no unnecessary framework or dependency complexity | Holds: Phase 7 added no dependency; what is bundled is listed in [dependencies.md](dependencies.md) |
+| 19 | The codebase carries no unnecessary framework or dependency complexity | Holds: Phase 7 added no dependency; what is bundled is listed in [dependencies.md](../dev/dependencies.md) |
 
 So V1 is complete by its own definition, as far as tests and CI can say. What is left is the
 owner's, by hand: installing on Windows and Linux from a build, a folder carried between two
@@ -730,7 +730,7 @@ left to the release, which waits for the migrator (the owner's decision of 2026-
    The banner comes. In the Problems tab, Open in editor starts the program Windows has for `.md`
    files, or the entry says that the system could not open the file; Reveal in file manager opens
    Explorer with the file selected. Give the file a header in Notepad
-   ([how](user/other-programs.md#writing-an-issue-file-by-hand)): it leaves the list and is on the
+   ([how](../user/other-programs.md#writing-an-issue-file-by-hand)): it leaves the list and is on the
    board.
 4. Try to rename the folder of the open workspace in Explorer. Expected: Explorer refuses, because
    the folder is in use. If it lets you, napkid should close the workspace with the message that
@@ -794,7 +794,7 @@ Builds for `main` and for a tag are signed.
   through [the list above](#to-try-by-hand-on-windows-7). The pull request of M0 builds them.
 - For the release, after M2 and M5 of the migrator: push the tag `v1.0.0` that starts `release`,
   read the draft, install from its files on Windows by hand once more, and publish it
-  ([ci.md](ci.md#release)).
+  ([ci.md](../dev/ci.md#release)).
 - Open on one system a workspace that was made on another, once per release (scenario L).
 
 ## M0 - Rules and documents
@@ -894,7 +894,7 @@ The run of the spike: [how](#for-the-owner-running-the-spike).
 
 From sections 5, 6.4, 7, 8, 9, 28, 31.2, and 32 of
 [the migrator's specification](github-migrator-spec.md). Planned and built on 2026-11-30. The code
-is described in [architecture.md](architecture.md#the-migrator-appsmigrator).
+is described in [architecture.md](../dev/architecture.md#the-migrator-appsmigrator).
 
 ### Milestones
 
@@ -1097,7 +1097,7 @@ The spike stays in the repository for the day there is a private project to run 
 
 From sections 5.5, 6, 10 to 17, 19, 21 to 27, 31, and 33 of
 [the migrator's specification](github-migrator-spec.md). Planned and built on 2026-12-01. The code
-is described in [architecture.md](architecture.md#the-migrator-appsmigrator).
+is described in [architecture.md](../dev/architecture.md#the-migrator-appsmigrator).
 
 ### Milestones
 
@@ -1534,7 +1534,7 @@ What changed for somebody who works on the repository:
 | A failed migration overwrites nothing | Yes: the destination is claimed by creating it, every file is created and none replaced, and a failure removes what was written and nothing else (`MIG-C`, `MIG-J`). |
 | Credentials are not exposed | Yes: nothing of what `gh` says about the session is passed on, the reports hold no login, and what has the form of a token is taken out of what `gh` says of a failure. |
 | The app stays offline by itself | Yes: the dependency rules keep the migrator out of the app, the core, and the contracts, and the modules for a process and a connection out of those three. The packaged app is as it was. |
-| Installation and use are documented | Yes: [user/migrating-from-github.md](user/migrating-from-github.md) and the [README of the migrator](../apps/migrator/README.md). Read by nobody but its author so far. |
+| Installation and use are documented | Yes: [user/migrating-from-github.md](../user/migrating-from-github.md) and the [README of the migrator](../../apps/migrator/README.md). Read by nobody but its author so far. |
 
 ### Definition of done (migrator spec, section 36)
 
@@ -1667,7 +1667,7 @@ December, all of it napkid's: that is 2 GB for the whole month of 31 days, used 
 five days. GitHub's page on billing says that what has accrued in a billing cycle stays in its
 total when artifacts are removed, so uploads may stay refused until the next cycle or until the
 account allows paid storage; which of the two was not tried. Whether the files are kept for
-fewer days is the owner's to decide ([ci.md](ci.md#package)).
+fewer days is the owner's to decide ([ci.md](../dev/ci.md#package)).
 
 The repository is public since 2026-12-05. The owner had meant to make it public after 1.0.0 and
 did it that day, with a couple of pull requests still to come before the release. GitHub
@@ -1677,7 +1677,7 @@ repository accrued while it was private. A run keeps its files again: every job 
 passed in the run of that day. The settings the owner made with it, as shown that day: a pull
 request from a fork runs no workflow until the owner approves it, private reporting of
 vulnerabilities is on, and so are GitHub's scanning for secrets and its refusal of a push that
-holds one; for the actions a workflow may use, see [ci.md](ci.md#rules). The dependency graph,
+holds one; for the actions a workflow may use, see [ci.md](../dev/ci.md#rules). The dependency graph,
 the alerts of Dependabot, and CodeQL were off that day; the alerts were on by 2026-12-06
 ([below](#the-alerts-of-dependabot-on-2026-12-06)). Looked at on the development machine before
 it was made public, for what a public repository shows:
@@ -1691,7 +1691,7 @@ it was made public, for what a public repository shows:
 - Everything GitHub holds for the repository becomes readable with it: the pull requests with
   their descriptions and comments, and the logs of the runs.
 - There was no page that says how a security problem is to be reported. On the owner's word of
-  2026-12-05 there is one, [SECURITY.md](SECURITY.md), in `docs/` with the other documents, where
+  2026-12-05 there is one, [SECURITY.md](../../SECURITY.md), in `docs/` with the other documents, where
   GitHub reads it as the security policy of the repository. It names GitHub's private reporting,
   which the owner switched on that day. What it says of answers, of fixes, and of earlier
   releases is a first wording and the owner's to change.
@@ -1708,15 +1708,19 @@ What is left after that is the owner's, and none of it can be done from the deve
    Nothing was said of the migrator. Nothing of napkid has been installed or started on Linux
    outside CI.
 2. Read the pages on installation with the files in hand. The notes of the release,
-   [releases/1.0.0.md](releases/1.0.0.md), were read by the owner on 2026-12-05 and "seem ok".
+   [releases/1.0.0.md](../releases/1.0.0.md), were read by the owner on 2026-12-05 and "seem ok".
    The user page of the migrator has been read by nobody but its author.
 3. The [open questions](#open-questions). No decision record is marked Proposed any more.
 4. Start the `perf` workflow by hand on `main` and read its summary. A run measures the branch
    it is started on, so the one for the release comes after the last merge before the tag. Its
    first run was on 2026-12-05 ([below](#the-first-run-of-perf-on-2026-12-05)), on `main`
    before the owner's list was merged: the workflow works. It is started again once the list
-   is merged, and after any later pull request that changes the app.
-5. The release itself, as [ci.md](ci.md#release) says: push the tag `v1.0.0`, read the draft,
+   is merged, and after any later pull request that changes the app. Since 2026-12-07 `main`
+   holds the list (#20) and the two pull requests after it, neither of which changed the app
+   (#21 the lockfile of the build tools, #22 the README). The owner started the run for the
+   release that day ([below](#the-run-of-perf-for-the-release-on-2026-12-07)): done, unless
+   something that changes the app is merged before the tag.
+5. The release itself, as [ci.md](../dev/ci.md#release) says: push the tag `v1.0.0`, read the draft,
    install from its files once more, publish it, and change the status line of the README.
 6. Once for the release: open on one system a workspace that was made on another (scenario L).
 
@@ -1727,8 +1731,15 @@ read on 2026-12-06 and are the alerts of Dependabot
 ([below](#the-alerts-of-dependabot-on-2026-12-06)); what was to be done about them before the
 release is merged (#21). The owner spoke about the README on 2026-12-07; the change is made
 ([below](#the-readme-on-2026-12-07)), and the owner committed it that day on the branch `readme`
-and pushed it, and after it the icon inside the line of the title. What came after those two
-commits, the icon under the line of the title, is not committed yet.
+in three steps, the last of them the icon under the line of the title, and merged it the same
+day (#22). The branch rule allows that only with `required` green; nothing of the run was read
+here. With it both additions to the list are done.
+
+On 2026-12-07 and 2026-12-08, before the tag, the owner asked for one more change: the documents
+sorted by reader, and a check of their links
+([below](#the-documents-sorted-by-reader-and-their-links-checked-on-2026-12-08)). It is built and
+verified on macOS, and not committed yet. It changes no code of the app beyond comments, so the
+run of `perf` of 2026-12-07 stands.
 
 Done, by the owner's word of 2026-12-03: the branch rule for `main` requires the check `required`.
 
@@ -1747,7 +1758,7 @@ node napkid-migrate-1.0.0.js --version
 node napkid-migrate-1.0.0.js github --project https://github.com/orgs/github/projects/4247 --output ./roadmap --config <the mapping file> --dry-run
 ```
 
-The user page is [user/migrating-from-github.md](user/migrating-from-github.md): it is the first
+The user page is [user/migrating-from-github.md](../user/migrating-from-github.md): it is the first
 text about the migrator that is written for somebody who has not built it, and has been read by
 nobody else.
 
@@ -2011,7 +2022,7 @@ What the numbers say:
   before the list, which by the first point changes little in these numbers. Three targets hold
   on it; the median of a field edit is 4 ms over. The targets are stated for a typical developer
   laptop with an SSD (spec 15), which a shared runner with 4 cores is not, and numbers of
-  different machines are not compared ([testing.md](testing.md#performance-smoke-test)).
+  different machines are not compared ([testing.md](../dev/testing.md#performance-smoke-test)).
 - What the runner does show: on a machine half as fast as the development machine two of the
   four targets have no room left. The reference workspace opens in 1.9 of its 2 seconds, and
   a field edit is at its 150 ms.
@@ -2070,7 +2081,7 @@ owner's, so 20.1 and 20.3 are changed and the decision is recorded
 - An emoji is written by its name between colons, so the README stays ASCII. Outside GitHub the
   four show as their names.
 - `pnpm pictures` takes both pictures anew
-  ([development.md](development.md#the-pictures-of-the-readme)). The script is
+  ([development.md](../dev/development.md#the-pictures-of-the-readme)). The script is
   `apps/desktop/pictures/readme.pictures.ts`, with a Playwright configuration of its own; it is
   type-checked and linted with the other tools and is on no gate.
 
@@ -2139,7 +2150,8 @@ is 51 lines again, and the skill describes this form and says why the other two 
 [ADR 0035](adr/0035-a-readme-that-shows-the-app.md) says that the README shows the icon beside
 the name. It now stands under the line of the name, at the same side. The record is left as it
 is: what it decided, that the README shows the icon of the app and no second file, holds.
-GitHub itself has not shown this form of the README.
+GitHub itself had not shown this form of the README when it was written. The owner merged it
+on 2026-12-07 (#22); how it looks on GitHub was not said.
 
 Verified on macOS:
 
@@ -2170,6 +2182,374 @@ picture follows the theme, the four emojis are pictures, the icon is at the righ
 of the title and ends above the picture), and once on a phone, where the picture is small and
 the three lines beside the icon are narrower.
 
+### The run of `perf` for the release, on 2026-12-07
+
+Run 47922497572, started by the owner on `main` after the README was merged. It ended green in
+a minute and 57 seconds. Its checkout step names the commit, 7b590d2: `main` with #22, which is
+what the tag is put on if nothing else is merged. The runner is of the same kind as in the first
+run, an AMD EPYC 7763 with 4 cores and 16 GB, on Linux.
+
+The same day `pnpm perf` ran three times on the development machine, on the same commit.
+
+| Measure | Target | Runner, first run, before the list | Runner, this run | Development machine, this commit, three runs |
+|---|---|---|---|---|
+| Open 200 active issues, first time | 500 ms | 266 ms | 281 ms | 154 to 168 ms |
+| The same, again | 500 ms | 213 ms | 245 ms | 134 to 143 ms |
+| Open the reference workspace, first time | 2,000 ms | 1,898 ms | 1,939 ms | 1,005 to 1,041 ms |
+| The same, again | 2,000 ms | 1,739 ms | 1,745 ms | 958 to 1,017 ms |
+| Field edit, on disk (median of 20) | 150 ms | 154 ms | 208 ms | 97 to 102 ms |
+| Field edit, the slowest of 20 | - | 276 ms | 291 ms | 146 to 166 ms |
+| Card move, on disk (median of 20) | 150 ms | 115 ms | 80 ms | 99 to 119 ms |
+| Card move, the slowest of 20 | - | 190 ms | 315 ms | 143 to 677 ms |
+| Typing, a key from press to paint (median) | none | 24 ms | 24 ms | 24 ms |
+| Typing, the slowest key | none | 32 ms | 32 ms | 32 ms |
+| Quick find over 2,000 cards | none | 597 ms | 645 ms | 320 to 374 ms |
+| Reading the list of the 10,000 archived issues | none | 6,287 ms | 6,068 ms | 3,549 to 3,647 ms |
+| Archive tab with 10,000 issues | none | 8,795 ms | 8,806 ms | 4,402 to 4,501 ms |
+| Settings, to the counts of what is in use | none | 13,059 ms | 13,167 ms | 7,289 to 8,530 ms |
+
+What the numbers say:
+
+- On the development machine the commit that is released measures as the list did on
+  2026-12-05: every number is inside what three runs differ among themselves, and the four
+  targets hold with the room they had. Two single values stand out and move no median: one card
+  move of twenty took 677 ms in one run, and the counts of Settings took 8.5 seconds in one run
+  and 7.3 in the two others.
+- On the runner three targets hold, the reference workspace at 1.9 of its 2 seconds as before.
+  The median of a field edit is 208 ms, 58 ms over its target; in the first run it was 154 ms.
+  The median of a card move went the other way, from 115 ms to 80 ms. Both measure one change
+  from the call to the answer that it is on disk, and the code of both is the same as on the
+  development machine, where a field edit is at 97 to 102 ms. So what moved is the disk of the
+  runner from one run to the next, not the app.
+- What reads files takes the runner as long as in the first run, about twice the time of the
+  development machine.
+- Nothing was changed, for the reasons of the first run: the test informs and gates nothing,
+  the targets are stated for a typical developer laptop with an SSD (spec 15), and one run on a
+  shared runner is not a measurement that disagrees with them.
+
+### The documents sorted by reader, and their links checked, on 2026-12-08
+
+On 2026-12-07, before pushing the tag, the owner asked for a debrief of the documents: how each
+is written, and whether it is for users, for developers, or notes and record keeping. Counted
+that day: 82 files and about 16,000 lines under `docs/`, and five documents outside it. A tenth
+of the lines is for users, a tenth is the reference for developers, 28 percent is the two
+specifications, 36 percent is decision records and notes, and 18 percent is this file and the
+rules for the assistant. Asked on 2026-12-08 which of them name the owner: 43 documents, 403
+times; no page for users, and five pages for developers in seven sentences.
+
+The owner then asked for a clear separation and decided it point by point, on 2026-12-08:
+
+- A folder inside `docs/` for the specifications, the decision records, and this file, named
+  `_internal`. The owner had offered `.internal` as well; the check for ASCII does not go into a
+  folder whose name begins with a dot, which was tried. The notes go there too ("agreed").
+- The two specifications lie directly in it and not in a folder of their own: "no problem with
+  that as long as they're in internal". Asked whether they belong there or with the pages for
+  developers, the answer given was there, for the two reasons that ADR 0036 holds; the owner did
+  not speak against it.
+- The five pages for developers go to `docs/dev/` ("sounds good"), the README of the migrator
+  stays where it is ("yep"), and the links from those pages into the specifications stay ("no
+  problem with keeping the links").
+- The owner is named in the internal records only: "prefer not to have the owner mentioned
+  outside internal records (_internal/)". `CLAUDE.md` and the skill for the README "don't need
+  any change whatsoever".
+- A linter for the links, "lychee or something", fine if it runs on GitHub only. The first
+  answer here was a script of our own, for two reasons the owner took apart: a link to the
+  network can be left out by a setting, and lychee checks links inside the repository as well.
+  The owner installed lychee 0.24.2 on the development machine and asked for it to be tried and
+  for the decision to follow from that. It did: lychee for the links, and a small check of our
+  own for the paths that are no links, which lychee does not read
+  ([ADR 0037](adr/0037-links-and-named-paths-are-checked.md) has what was tried).
+- Both in one pull request ("how about both in the same pr?").
+
+What was built, the checks first, so that they could prove the move:
+
+- `pnpm check:links`: lychee over `README.md`, `CLAUDE.md`, the README of the migrator, the
+  skills under `.claude/`, and `docs/`, with its settings in `lychee.toml` (no network, headings
+  followed). The `static` job of `ci` downloads lychee at a pinned version, verifies it against a
+  pinned checksum, and runs the same script.
+- `pnpm check:docs` is two steps now: the check for ASCII as it was, and a check that every path
+  under `docs/` that a file names in plain text is there, letter for letter
+  (`scripts/doc-paths.ts`, `scripts/check-doc-paths.ts`, 17 tests). On the layout of the day
+  before it found nothing wrong in code; what it reported were made-up paths in the tests and
+  comments of the check for ASCII, which now name real files.
+- The move ([ADR 0036](adr/0036-documents-sorted-by-reader.md)): `spec.md`,
+  `github-migrator-spec.md`, this file, `adr/`, and `notes/` to `docs/_internal/`;
+  `architecture.md`, `development.md`, `testing.md`, `ci.md`, and `dependencies.md` to `docs/dev/`.
+  136 links were corrected in 18 documents, as lychee had counted on a copy beforehand, and 58
+  paths in plain text in 29 files: comments in code and in workflows, one message of
+  `scripts/notices.ts`, the specification, the README, `CLAUDE.md`, and the skill.
+- Seven sentences no longer name the owner: three in `ci.md`, one each in `development.md`,
+  `testing.md`, `dependencies.md`, and the README of the migrator. Where a role is needed it is
+  "the maintainer"; the cost of packaging for every pull request points to ADR 0026. One comment
+  in the code did the same (`apps/migrator/spike/spike.ts`).
+- The index is in three groups, and `docs/_internal/README.md` says what the folder holds, how its
+  documents differ from the others, and where they were before.
+- Spec 19.2, 19.3, 20.2, 20.3, and 20.4 say all of it. 20.3 has three new rules: links lead
+  somewhere, named paths are there, and the owner is named under `docs/_internal/` only. 20.4 says
+  that a link in an accepted record is corrected when a document moves, and that a path in its
+  text stays.
+- 28 paragraphs of the pages for developers and of `workspace-format.md` were wrapped again,
+  because the longer paths of their links had pushed lines past the width. Records were not
+  wrapped again.
+
+Three things went wrong on the way:
+
+- Two trial runs of lychee, made to find the names of its settings, ran without the setting that
+  keeps it off the network, and fetched the thirteen links that lead there: public pages of
+  GitHub, those of this repository among them. Ten answered, and the three that lead to the tag
+  `v1.0.0` did not, which is what they will do until the tag exists. The owner was told.
+- The owner was told that no code names the owner. One comment did. The search had used a word
+  boundary that `git grep -E` does not know on this machine, so it found nothing and said
+  nothing. Searched again without it; the comment is reworded, and the owner was told.
+- The first count of the mentions in this file, 196, was a count of lines; 238 is the number.
+
+Verified on macOS on 2026-12-08:
+
+- `pnpm check`: the format check, the linter, both docs checks, the type-check, and 2980 tests
+  passed, 3 skipped (the three that run on Windows only), 17 of them new.
+- `pnpm check:links`: 670 links sound, none broken, 14 to the network left alone.
+- The check of named paths: 88 paths in 382 files, all there.
+- `pnpm test:e2e`: 68 passed. Nothing that is built changed; it was run because four files of
+  the end-to-end tests changed in a comment.
+- gitleaks: nothing in the 65 commits of every branch, nothing in the files as they are.
+- The README: one line changed, the link to the page on development. The name-origin line in the
+  README is as it was, byte for byte, once, and in no other file.
+- In the code of the app and of the core only comments changed, so the app that is built is the
+  one that `perf` measured on 2026-12-07.
+
+Not verified, and for the owner:
+
+- The two new steps of `static` have not run. The address of the download and the checksum are
+  those of the release of lychee, read from its own checksum file; where the program lies inside
+  the archive was not looked at, so the step searches for it. The first run on GitHub shows
+  whether that holds.
+- A file name in the wrong case passes lychee on a Mac. The job on Linux is expected to fail it;
+  nobody tried.
+- `CLAUDE.md` and the skill: the owner said they need no change. Ten paths in `CLAUDE.md` and
+  seven in the skill were brought to the new places, and nothing else in either was touched. The
+  owner was told so twice beforehand and did not answer to it: to look at in the diff.
+- The wording of the new rules in spec 20.3 and 20.4 is not the owner's. What they say was asked
+  for; how they say it was not read.
+- The files were moved as files, so git shows the old paths as removed and the new ones as
+  untracked until they are staged together.
+
+Noticed on 2026-12-07 and left as they are, since the owner went on to other things when asked:
+the status of ADR 0002 still waits for a first run of `package` that has long been green, and
+Appendix B of the specification still lists the license and the visibility of the repository as
+open.
+
+### The security policy in the root, on 2026-12-08
+
+The owner committed the change above as `a8cb871` on the branch `docs-reorg`, with the 67 moves
+recorded as such, and opened the pull request. Its run of `ci` was green, as the owner reported:
+the two new steps of `static`, which had not run before, hold.
+
+On the front page of the repository the owner then saw the links of the security policy lead
+nowhere. GitHub shows the policy there too and reads its links from the root, and the file lay
+in `docs/`. Asked for: the file in the root, where its links work both ways. Done the same day:
+
+- `docs/SECURITY.md` is `SECURITY.md`, moved as a file. Its four links start at the root, the
+  index of `docs/` links to it there, and the one link to it in this file was corrected.
+- `pnpm check:links` and the check for ASCII name it in its new place; before, both reached it
+  through `docs/`. The check for ASCII reads 86 files as before.
+- Spec 20.2 and 20.3 and the page on development say where it lies and what reads it.
+- ADR 0036 and ADR 0037 were changed in place, and no third record follows them: both belong to
+  this pull request and reach `main` as they are when it is merged. ADR 0036 holds the policy
+  under `docs/` as an alternative that was built first. ADR 0037 holds what lychee cannot see: a
+  file that GitHub shows in another place than its own. "Two thirds of the documents" in ADR 0037
+  is "most" now; 67 of 82 files moved.
+- Verified on macOS: `pnpm check` (2980 tests passed, 3 skipped; 92 named paths in 382 files),
+  `pnpm check:links` (670 links sound). A throwaway script read the 670 links once more and found
+  each of them there letter for letter, with no capital letter in a heading's name, so the job on
+  Linux has no wrong case to fail on. Whether lychee fails one there is still not tried.
+- Not verified, and for the owner after the push: the front page of the repository, and the
+  policy under the Security tab, with the file in the root.
+
+The owner committed it as `62e008f`. Run 47959083273 of `ci` on that commit failed in one job,
+`test` on Windows: "MIG-D: an archived item keeps its attachments in the archive" in
+`apps/migrator/src/attachments/migration.test.ts` and "MIG-H: reads every page of items and of
+comments" in `apps/migrator/src/main.test.ts` ran into the 5 seconds a test has by default. Each
+writes a whole workspace into a real folder and takes 0.6 seconds on the development machine;
+the slowest of the two files takes 0.9. The branch changed comments only in the migrator and in
+the core, `62e008f` changed neither, and the same code passed on Windows in the run before. Read
+from the page of the run, which shows what failed without a sign-in, and not from its log. The
+owner was told to run the failed job again. These tests have no limit of their own, as the
+sweeps of `config-crash.test.ts` had none before 2026-12-05; a limit is a change of a check and
+was not made.
+
+### The documents checked against the code, on 2026-12-08
+
+While `ci` ran on the pull request the owner asked for a full check of the documents: whether
+they are right, whether anything outside `docs/_internal/` names the owner or a dated decision,
+and which pages outside it are written so that every small change needs an edit. The check
+changed nothing. What it found waits for the owner's word.
+
+How it was done: four reviews in parallel read the pages against the code, about 1,500
+statements by their own count (the pages for users with the README and the notes of the release;
+the format of a workspace, the guide to the migrator, its README, and the security policy; the
+four other pages for developers with the index; the page on architecture). Every finding below
+was then read again by hand, in the document and in the code. Searches and two throwaway scripts
+covered the owner, the dates, the links, and the names of files.
+
+Sound:
+
+- No page outside `docs/_internal/` names the owner, in any wording, a line break between the
+  words included. `owner/repository` in an example of `workspace-format.md` is GitHub's word for
+  an account.
+- All 670 relative links lead to a file that is there letter for letter.
+- Every source file that a page names exists: 109 names in `architecture.md`, 60 in
+  `testing.md`.
+- One number stands on two pages, 100 MB, and it is two limits: an attachment in the app and an
+  upload in the migrator.
+
+Dated, outside `docs/_internal/`. None is a decision of the owner; all are facts with a day:
+
+- `dev/dependencies.md`: the count of packages and licenses "as of 2026-11-20", the audit of
+  that day, the day `yaml` 2.9.1 was released (a version, on a page that says it repeats none),
+  and the 26 alerts of 2026-12-06.
+- `dev/ci.md`: public "since 2026-12-05", and a step of a release that is for the first one only.
+- `dev/architecture.md` and the README of the migrator call the script in `spike/` "the script
+  of M1" and "of the first phase".
+
+Wrong, on the pages for users:
+
+- `user/settings.md`, the table of sections: how many versions are kept is set under "Versions
+  of the configuration". "History of the configuration" is the list of the versions. The table
+  has six of the eight sections of the view.
+- `user/workspaces.md`, a configuration that is not valid: "The message lists what is wrong."
+  On opening, the message says only that it is not valid; the core hands the faults on and the
+  window does not show them. They are shown when the file breaks while the workspace is open.
+  The page or the app.
+- `user/issues.md`: "A mark on a card says that its due date has passed." Only where the due
+  date is shown on cards, which a new workspace does not do, and not in a completed status. The
+  page says what spec 12.3 says. The page, or the app and the specification.
+- `user/troubleshooting.md`, two files of one number: "Every file with that number is listed."
+  A twin in the archive or in the trash has no entry of its own; the entry of the other names it.
+- `user/workspaces.md`, moving a workspace: the old entry stays "until you remove it". The list
+  holds ten, so it also goes when ten others were opened.
+- `workspace-format.md`: the files shown as pictures leave out SVG, which `user/issues.md` has.
+  "Two things are worth knowing" stands before three. "Nothing in it names the computer", and
+  the lock holds the name of the host, as the page itself says further down.
+- `user/migrating-from-github.md`: the migrator "sends nothing anywhere but its questions to
+  GitHub, through the GitHub CLI". The uploads are fetched by the program itself, without
+  credentials, from four hosts, one of them at amazonaws.com.
+- `SECURITY.md`: the page on installing "says ... how to compare a download with its checksum".
+  It says to compare, in four places, and nowhere how.
+- `user/installation.md`: the table of what a release holds leaves out the file of the migrator.
+- Names that the screen does not show as the page writes them: the button "Open in a tab" of a
+  card is an icon without words, and the menu says "Open in tab"; "Quick find" is a box that
+  reads "Find by title or #ID"; "Recovered drafts" is a sentence on screen; with several issues
+  unsaved the answers are "Save all" and "Discard all"; a problem that is a symbolic link offers
+  no "Open in editor".
+- Lists that are short by an item: the folders not to change in `user/other-programs.md`
+  (`.napkid/config-history/`), the preferences in `user/backups.md` (the width of the panel, the
+  order of updates).
+
+Wrong, on the pages for developers:
+
+- `dev/architecture.md`: the calls of `workspace` are fourteen and the table has twelve
+  (`openProblem` and `revealProblem` came with 3b59739, which edited the page and not this row).
+  The diagram of the processes shows the foundation: one store where there are seven, one event
+  where there are eleven, and no workspace controller with the core in the main process. The
+  rows of the app store, of the settings, and of the contracts each leave out what came later
+  (the order of updates and the last failure; the control for the order of updates; the schemas
+  of every group, not of `app` alone). In some ten more places the wording is stronger than the
+  code: "the only", "the one", "everything".
+- `dev/testing.md`: "no sleeps", and the end-to-end tests wait a fixed time in six places
+  (`board.spec.ts`, `attachments.spec.ts`, `smoke.spec.ts`). Component tests "render the whole
+  App", and five of seventeen files render one component. The table of levels has no row for
+  the 13 `.test.ts` files of the renderer nor for the smoke test of the migrator.
+- `dev/development.md`: "A type assertion or a lint suppression carries its reason on the line
+  above." The suppressions do. Most assertions do not: three places were read
+  (`packages/core/src/issues/placement.ts`, `apps/migrator/src/main.ts`,
+  `apps/desktop/src/renderer/stores/ui-store.ts`), and the review counted about 155 by a
+  pattern, some 28 with a comment near; that count was not confirmed. `CLAUDE.md` has the same
+  rule, so this is the code against a rule and not only a page. `pnpm check:deps` is called the
+  architecture test and runs all seven test files of `scripts/`.
+- `docs/README.md`: "The release workflow publishes them." It makes a draft; a person publishes.
+- `dev/ci.md`: the setup action is "shared by all jobs", and six of ten use it; "Every job
+  calls the same pnpm scripts", and four call none.
+- `dev/dependencies.md`: `tslib` is reached through the dnd-kit packages too. The editor is
+  taken "not as the bundle that also brings search, completion, and linting": completion and
+  linting are installed through `@codemirror/lang-markdown`, and ADR 0015, which the row cites,
+  says nothing of it. `radix-ui` is behind the toggle as well as the toggle group.
+- The README of the migrator: `src/cli.ts` is "the one place that touches the process"
+  (`node-version.ts` and `github/gh.ts` do too); "one test" starts Node.js in the place of `gh`
+  (a block of eight); the list of what the smoke test starts leaves out a GitHub CLI that is
+  not there.
+- In the specification, noticed on the way: 4.7 says the install script of Electron must be
+  allowed in `pnpm-workspace.yaml`. The package has none, and the file says `electron: false`.
+
+Written so that a small change needs an edit, most exposed first:
+
+- `dev/architecture.md`: a row for every file of the main process (19) and of the stores (7),
+  half of the files of the features by name (18 of 36), 25 of 27 modules of the migrator, 18
+  files and 25 arrows of the core in a diagram, and every call by name. It was edited in 18 of
+  the 25 commits of the repository, and the five places above are where an edit missed a row.
+- `dev/dependencies.md`: a row for every dependency with its license, which the generated
+  notices hold as well, and the dated counts above.
+- `dev/development.md`: 23 scripts in a table beside `package.json`, 11 TypeScript projects in
+  a table, and the files that the two checks of the documents read, which the move of the
+  security policy had to change by hand on the same day.
+- `dev/ci.md`: every job with its steps beside the workflow files, and small counts (ten files,
+  two lines, days of retention, names of runner images).
+- `dev/testing.md`: the table of levels by pattern of file name, which test file replaces
+  which dialog, and measured numbers that nothing in the code holds (49 calls, 147 runs).
+- `user/migrating-from-github.md`: `napkid-migrate-1.0.0.js` by its full name in five places.
+- Lists on the pages for users that copy the app: the sections of the settings, the files of a
+  release, the names of buttons. A page for users has to name what is on screen; these are the
+  places that were already off.
+- `workspace-format.md` is a reference and has to be complete. No test reads it, and it was off
+  in the three places above.
+- Not exposed: `SECURITY.md`, the indexes, and the pages for users where they say what napkid
+  does and not what a control is called.
+
+Not checked, because it needs GitHub, another system, or a run: the settings of the repository
+that `dev/ci.md` describes, what each operating system says at a first start, the two statements
+on speed in the notes of the release, and the links to the network.
+
+The owner had the wrong statements corrected on this branch the same day ("Yes, correct them"),
+with each page changed to say what the app does. The lists that copy the code, and the type
+assertions without a reason, wait until after the release, as was proposed with the question.
+
+Corrected, in 15 documents and in no code: every statement listed above as wrong, on the pages
+for users and for developers, with these to know of:
+
+- Where the page and the app differed in what napkid does, the page follows the app now, and the
+  app was not touched. Two of these are the owner's to decide after the release: on opening a
+  workspace whose configuration is not valid, the window does not show the faults that the core
+  hands on; and the mark for a date that has passed shows only where the due date is on cards,
+  while spec 12.3 asks for it on every card whose issue is not completed. The second is the code
+  against the specification, and the specification was not changed.
+- Added, because a sentence promised it: how to compare a checksum, with one command for each
+  system, in `user/installation.md` under "Unsigned builds", which is where `SECURITY.md` sends a
+  reader. The command for macOS was run. Those for Windows and Linux were not.
+- Also added: the file of the migrator among what a release holds (`user/installation.md`), a
+  row for the smoke test of the migrator in the levels of `dev/testing.md`, and the workspace
+  controller with the core in the diagram of the processes.
+- `user/workspaces.md` says how napkid asks about unsaved text by a link to `user/issues.md` and
+  no longer by naming the answers a second time.
+
+Left as it is, on purpose:
+
+- The dated statements. None is wrong today.
+- `user/other-programs.md`, the folders that other programs are not to change: spec 11.1 names the
+  same four, and `.napkid/config-history/` is in neither.
+- The README of the migrator, "the only code in this repository that starts another program or
+  opens a connection": it is the rule of `CLAUDE.md` in the same words. The scripts of the
+  repository start programs, and the app hands a file or a link to the system.
+- `dev/architecture.md`, an attachment "written with one exclusive, durable write": the code
+  looks whether the name is taken and then moves a staged file onto it, so a file that another
+  program puts there between the two would be replaced. The page, the specification, and
+  ADR 0018 say "exclusive". Whether the code or the wording moves is the owner's, after the
+  release.
+- Spec 4.7 on the install script of Electron, and `dev/development.md` on type assertions.
+
+Verified on macOS: `pnpm check` (2980 tests passed, 3 skipped), `pnpm check:links` (677 links
+sound, none broken), the format check. Nothing that is built changed, so the end-to-end tests
+were not run. The README was not touched. Not verified: the diagram of the processes as GitHub
+draws it, and `Get-FileHash` on Windows.
+
 ### To try by hand on Windows
 
 1. The header: Archive, Trash, Settings, Refresh, and Close workspace at the right of the name, on
@@ -2196,12 +2576,15 @@ the three lines beside the icon are narrower.
    `#` and a number, says how many of how many, and is empty again after the tab was closed.
 9. Help, Open Log Folder: after a page failure, which no known step causes, `napkid.log` would hold
    "The page failed while it was drawn". Without one, only check that the log opens as before.
+10. In PowerShell, `Get-FileHash` with the name of a downloaded file of a release and
+    `-Algorithm SHA256`, as the page on installing gives it since 2026-12-08: the checksum is the
+    one in `SHA256SUMS.txt`, in capital letters.
 
 ## Outside the phases
 
 | Change | State |
 |---|---|
-| One required check for the `ci` workflow ([ci.md](ci.md#the-required-check)) | Merged. Its script was run locally against sample results: it passes only when every needed job passed. |
+| One required check for the `ci` workflow ([ci.md](../dev/ci.md#the-required-check)) | Merged. Its script was run locally against sample results: it passes only when every needed job passed. |
 | The packaged smoke test knows the groups of the preload API | Fixed in Phase 3. It still expected the single group of Phase 0 and had been failing since Phase 2 without being run. It passes on macOS, with the groups of Phases 4 to 6 added. |
 | Try again for a change that waits for a file (spec 10.4) | Built on 2026-11-21 on the owner's word, after Phase 6 and before Phase 7 ([note](notes/2026-11-21-try-again-for-a-waiting-change.md)). Verified on macOS, and merged with Phase 6; every job was green. |
 | A shortcut pressed on the button of a card was lost ([note](notes/2026-11-21-shortcut-lost-on-the-button-of-a-card.md)) | Fixed on 2026-11-21, on the branch of Phase 6, after its commit. Found through the `e2e` job on macOS, which failed twice on pushes to `main`, one of them the push of Phase 4, at the same step of `issue.spec.ts`, while the pull requests were green. The fault is shown and fixed; that it is what failed in CI was not reproduced locally. Merged with Phase 6, and every job was green; a failure that came now and then is not proven gone by one run, so if it comes back at that step the note says what to read. |
@@ -2250,8 +2633,9 @@ needs, also where no single run was read from here; since when the rule is in pl
 
 The `package` workflow, which was open from Phase 0 as a workflow to start by hand, runs as a job
 of `ci` since Phase 7 and has been green on the three systems since 2026-11-26. Never run: `release`,
-which needs a tag. `perf`, which is started by hand, ran once, on 2026-12-05
-([above](#the-first-run-of-perf-on-2026-12-05)).
+which needs a tag. `perf`, which is started by hand, ran twice: on 2026-12-05
+([above](#the-first-run-of-perf-on-2026-12-05)) and on 2026-12-07 for the release
+([above](#the-run-of-perf-for-the-release-on-2026-12-07)).
 
 ## Not built yet
 
@@ -2295,7 +2679,7 @@ Board and workspaces:
 - A tag is added by typing it, with the suggestions of the system. There is no list to choose
   several tags from.
 - An issue file that is deleted outside the app is not offered back from its history (the owner's
-  decision, not in V1). [The user documentation](user/other-programs.md#an-issue-file-that-was-deleted)
+  decision, not in V1). [The user documentation](../user/other-programs.md#an-issue-file-that-was-deleted)
   says how to copy it back.
 
 Storage core:
@@ -2351,7 +2735,7 @@ temporary folder, and somebody may keep real work in it; the other way is a fold
 picks), where in the app it is asked for, the largest number, and what the corpus is.
 
 For the owner, from the building of Phase 7 and of M5: the notes of the first release,
-[releases/1.0.0.md](releases/1.0.0.md), which now speak of the migrator too, and the user pages on
+[releases/1.0.0.md](../releases/1.0.0.md), which now speak of the migrator too, and the user pages on
 installation are written before any build was published. The owner read the notes on 2026-12-05,
 after the list of 2026-12-03 was built, and found them ok. The pages on installation are still to
 be read with the first draft release in hand. The part on macOS has been tried with a build that
@@ -2419,7 +2803,7 @@ Settled:
     refused (spec 14.6, [ADR 0016](adr/0016-external-links-are-confirmed-in-the-main-process.md)).
   - Enter on a focused card opens the side panel; Space alone starts a keyboard drag (spec 12.3).
 - The end-to-end tests wait up to 20 seconds for an assertion and two minutes for a test, so that a
-  slow disk on a CI machine does not fail them ([testing.md](testing.md#end-to-end-tests)).
+  slow disk on a CI machine does not fail them ([testing.md](../dev/testing.md#end-to-end-tests)).
   Confirmed by the owner after the first CI run of Phase 3.
 - Confirmed by the owner after Phase 4, as built
   ([ADR 0020](adr/0020-updates-and-restoring-a-revision.md)):
@@ -2502,7 +2886,7 @@ Settled:
 - Decided by the owner on 2026-11-26:
   - No signing certificate for macOS for now, perhaps later. Until then macOS refuses the first
     start of a downloaded build, and the user runs one command in Terminal for each version
-    ([user/installation.md](user/installation.md#macos)).
+    ([user/installation.md](../user/installation.md#macos)).
 
 - Decided by the owner on 2026-11-24, after the report on Phase 7:
   - The version of V1 is 1.0.0. `apps/desktop/package.json` says so since that day.
@@ -2516,7 +2900,7 @@ Settled:
     in V1; it is among the candidates for a later version (spec section 23).
   - Everything of a release but the draft runs for every pull request, as the `package` job of
     `ci`, and `required` needs it. If it proves too costly it is taken back
-    ([ci.md](ci.md#package)).
+    ([ci.md](../dev/ci.md#package)).
   - An app takes back the lock it left in a folder that went away while it was open, and asks
     nothing (spec 10.8). Built on that day.
   - Settings reads the whole archive twice when it opens, about 3.3 seconds for each pass over

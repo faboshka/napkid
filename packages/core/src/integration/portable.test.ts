@@ -18,7 +18,7 @@ import { createWorkspace, openWorkspace } from "../workspace/workspace"
 // of a change to what the app writes that nobody meant to make.
 
 const FINGERPRINT = fileURLToPath(new URL("../../fixtures/portable-workspace.json", import.meta.url))
-/** Set to write the list anew, after a change to the format that was meant (docs/testing.md). */
+/** Set to write the list anew, after a change to the format that was meant (docs/dev/testing.md). */
 const WRITE_ANEW = process.env.NAPKID_PORTABLE_WRITE === "1"
 
 // A name that a file system could spoil: a blank, and letters beyond ASCII, built from their numbers

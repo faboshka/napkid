@@ -26,7 +26,7 @@ const COMMENTS = `
   nodes { id body createdAt lastEditedAt url author { login } }`
 
 // Asked for by kind: a timeline as a whole is long, and most of it is of no use here
-// (docs/notes/2026-12-01-migrator-spike-first-run.md).
+// (docs/_internal/notes/2026-12-01-migrator-spike-first-run.md).
 const STATUS_CHANGES = "itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]"
 
 const TIMELINE = `
@@ -39,7 +39,7 @@ const TIMELINE = `
 const PROJECT = "projectV2(number: $number) { id number title url }"
 
 // Without this, GitHub leaves the archived items out of the list and out of its count
-// (docs/notes/2026-12-01-migrator-spike-second-runs.md).
+// (docs/_internal/notes/2026-12-01-migrator-spike-second-runs.md).
 const EVERY_ITEM = "archivedStates: [ARCHIVED, NOT_ARCHIVED]"
 
 export const QUERIES = {

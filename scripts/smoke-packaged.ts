@@ -8,7 +8,7 @@ import { findSmokeProblems, SMOKE_ISSUE_TITLE } from "./smoke-result.ts"
 // Starts the unpacked build that `pnpm package` produced for this machine in smoke-test mode, lets it
 // make a workspace and an issue and quit, and checks what it reports about itself, what it left on
 // disk, and what the build is made of (spec 18.2). The app is driven this way, not by a test runner,
-// because the fuses of a release build forbid the inspector a test runner needs (docs/adr/0002).
+// because the fuses of a release build forbid the inspector a test runner needs (docs/_internal/adr/0002).
 
 const TIMEOUT_MS = 180_000
 const desktop = join(import.meta.dirname, "..", "apps", "desktop")
@@ -118,7 +118,7 @@ try {
     }
   }
 
-  // The signature of a macOS build is ad hoc (docs/adr/0002), and it has to hold for the whole bundle:
+  // The signature of a macOS build is ad hoc (docs/_internal/adr/0002), and it has to hold for the whole bundle:
   // every file sealed, every helper signed, and the binary that holds the fuses signed after they were
   // set. Starting the app does not show that on every machine, and only the build for this processor
   // is started at all, so each build that was made is verified. A build without it is refused as

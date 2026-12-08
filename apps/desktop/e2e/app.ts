@@ -113,7 +113,7 @@ async function recordRequests(app: ElectronApplication): Promise<void> {
  * The requests that left for somewhere else; `null` when the app is not there to be asked any more,
  * and `NO_ANSWER` when it is there and says nothing. A main process that waits inside a call of the
  * system, as for a box that nobody closes, answers no question, and the test would wait with it
- * until its own time is up (docs/notes/2026-12-05-an-app-that-showed-nothing-and-did-not-answer.md).
+ * until its own time is up (docs/_internal/notes/2026-12-05-an-app-that-showed-nothing-and-did-not-answer.md).
  */
 function outboundRequests(app: ElectronApplication): Promise<string[] | null | typeof NO_ANSWER> {
   const asked = app

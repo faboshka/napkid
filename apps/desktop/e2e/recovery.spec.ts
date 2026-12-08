@@ -109,7 +109,7 @@ test("INV-14: told to try again and, before the answer is there, to set the chan
 
   // Both in one go, as by a hand that is quicker than the disk: the second is sent while the first
   // is still at work. Each used to meet the lock of the other, and the second was told that the
-  // workspace is open in another window (docs/notes/2026-12-03-two-openings-at-once.md).
+  // workspace is open in another window (docs/_internal/notes/2026-12-03-two-openings-at-once.md).
   await screen.evaluate((dialog) => {
     const press = (name: string) => {
       const button = [...dialog.querySelectorAll("button")].find((one) => one.textContent === name)

@@ -8,8 +8,10 @@ It is a program of its own. The app does not contain it, depend on it, or know o
 the only code in this repository that starts another program or opens a connection.
 
 - How to use it: [docs/user/migrating-from-github.md](../../docs/user/migrating-from-github.md).
-- What it must do: [docs/github-migrator-spec.md](../../docs/github-migrator-spec.md).
-- How it is put together: [docs/architecture.md](../../docs/architecture.md#the-migrator-appsmigrator).
+- What it must do:
+  [docs/_internal/github-migrator-spec.md](../../docs/_internal/github-migrator-spec.md).
+- How it is put together:
+  [docs/dev/architecture.md](../../docs/dev/architecture.md#the-migrator-appsmigrator).
 
 ## What it needs
 
@@ -41,7 +43,8 @@ pnpm smoke:migrator
 with its license and the notices of what is built into it at its end. `pnpm package` does the same
 after it has packaged the app. `pnpm smoke:migrator` copies that file to a folder outside the
 repository and starts it there: its version, its help, arguments it cannot use, an output that
-exists, a program started in the place of `gh`, and a Node.js that is too old.
+exists, a program started in the place of `gh`, a `gh` that is not there, and a Node.js that is
+too old.
 
 The version in `package.json` and in `src/version.ts` is that of the app. A release of napkid holds
 the file as one of its files; there is no release of the migrator alone.
@@ -58,8 +61,10 @@ the file as one of its files; there is no release of the migrator alone.
 | `src/test-support` | A GitHub that exists only in the tests. |
 | `spike` | The script of the first phase that reads a real project and reports its shapes. |
 
-`src/cli.ts` is the entry and the one place that touches the process. Everything else is given what
-it needs of the outside world, so the tests replace it.
+`src/cli.ts` is the entry. It gives the rest the program that is started as `gh`, the network, the
+clock, and the folders, so the tests replace them. Two things read the process themselves: the
+check of the Node.js version, which is loaded first, and the environment that `gh` is started
+with. Files are real in the tests too.
 
 ## Tests
 
@@ -68,13 +73,13 @@ pnpm exec vitest run --project migrator
 ```
 
 They are part of `pnpm check`. Nothing in them reaches GitHub: the process that would be `gh` is a
-function, except in one test that starts Node.js in its place. A scenario of the specification
-carries its name in the title of its test, as `MIG-A`.
+function, except in the tests of the process runner, which start Node.js in its place. A scenario
+of the specification carries its name in the title of its test, as `MIG-A`.
 
 ## Rules
 
 - Reading only. The adapter can start three things: the version of `gh`, the status of its
   session, and a GraphQL query that is a constant of the source. A test fails on anything else.
 - A run against a real project is made by a person, never by a test or a script of the repository.
-- No production dependency beyond the core, the contracts, `zod`, and `yaml` without the owner's
-  word.
+- No production dependency beyond the core, the contracts, `zod`, and `yaml` without the
+  maintainer's word.

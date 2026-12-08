@@ -44,7 +44,7 @@ What can come in the way:
 | The workspace is open in another napkid window, or on another computer | One napkid at a time works on a workspace. Close it there. |
 | "Is this workspace still open somewhere?" | The workspace was not closed properly, or napkid cannot tell. **Open it here** takes it over. Do that only when you are sure that nothing else has it open: another napkid that still has it stops saving. |
 | A newer napkid is needed | The workspace has a newer format. Nothing is written. Update napkid. |
-| The configuration is not valid | `.napkid/config.yaml` was changed by hand into something napkid cannot use. The message lists what is wrong. Correct the file and open again. |
+| The configuration is not valid | `.napkid/config.yaml` was changed by hand into something napkid cannot use. The message names the file and not the fault. Correct the file ([format](../workspace-format.md#configyaml)) and open again. |
 | "An interrupted change could not be completed" | See [troubleshooting](troubleshooting.md#an-interrupted-change). |
 
 ## Switching and closing
@@ -53,7 +53,8 @@ One workspace is open at a time. Opening another one closes the current one firs
 needed. **Close workspace** at the top of the window, or **File > Close Workspace**, leads back to the welcome
 screen. Closing the window quits napkid.
 
-When text is not saved yet, napkid asks before any of these: **Save**, **Discard**, or **Cancel**.
+When text is not saved yet, napkid asks before any of these whether to save or to discard it
+([unsaved text](issues.md#unsaved-text)).
 
 ## Moving, renaming, copying
 
@@ -62,7 +63,8 @@ When text is not saved yet, napkid asks before any of these: **Save**, **Discard
 3. Open the folder where it is now.
 
 The entry of the old place stays in the list of recent workspaces until you remove it with the
-button beside it.
+button beside it. The list holds the ten workspaces opened last, so an entry also leaves it when
+ten others were opened since.
 
 A workspace has nothing of one computer in it, so a copy opens the same way on Windows, macOS, and
 Linux. Two computers must not work on the same folder at the same time.

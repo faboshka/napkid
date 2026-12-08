@@ -25,7 +25,7 @@ export interface SpikeOptions {
 }
 
 // One type in a request: GitHub refuses a query that uses a field of its introspection more than
-// twice (docs/notes/2026-12-01-migrator-spike-first-run.md).
+// twice (docs/_internal/notes/2026-12-01-migrator-spike-first-run.md).
 const SCHEMA = defineQuery(`
   query Schema($name: String!) {
     __type(name: $name) {
@@ -55,7 +55,7 @@ const SCHEMA_TYPES = [
 ] as const
 
 // GitHub's own count of the items for each way of asking. Left to itself it lists those that are not
-// archived (docs/notes/2026-12-01-migrator-spike-second-runs.md); the report shows that beside what
+// archived (docs/_internal/notes/2026-12-01-migrator-spike-second-runs.md); the report shows that beside what
 // the migrator read.
 const ITEM_COUNTS = defineQuery(`
   query ItemCounts($project: ID!) {

@@ -127,7 +127,7 @@ const ARCHIVED_STATES: readonly string[] = ["ARCHIVED", "NOT_ARCHIVED"]
 
 /**
  * Which items of the project a query asks for. As GitHub does it: without the argument, the archived
- * ones are left out (docs/notes/2026-12-01-migrator-spike-second-runs.md).
+ * ones are left out (docs/_internal/notes/2026-12-01-migrator-spike-second-runs.md).
  */
 function archivedStatesAsked(query: string): readonly string[] {
   const asked = /\bitems\s*\([^)]*\barchivedStates:\s*\[([^\]]*)\]/.exec(query)?.[1]

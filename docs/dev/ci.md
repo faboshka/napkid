@@ -1,9 +1,10 @@
 # Continuous integration
 
 GitHub Actions. The plan for which check arrives in which phase is
-[spec 19.3](spec.md#193-workflows); this page describes the workflows that exist.
+[spec 19.3](../_internal/spec.md#193-workflows); this page describes the workflows that exist.
 
-Every job calls the same `pnpm` scripts that run locally ([development.md](development.md#scripts)).
+Every job that checks, tests, or builds calls the same `pnpm` scripts that run locally
+([development.md](development.md#scripts)).
 
 ## Workflows
 
@@ -19,7 +20,7 @@ Every job calls the same `pnpm` scripts that run locally ([development.md](devel
 
 | Job | Runs on | Steps |
 |---|---|---|
-| `static` | Linux | Secret scan, frozen install, format check, lint, type-check, dependency rules, docs ASCII check |
+| `static` | Linux | Secret scan, frozen install, format check, lint, type-check, dependency rules, docs checks, links between the documents |
 | `test` | Windows, macOS, Linux | Frozen install, `pnpm test`: unit, integration, fault-injection, component, and tooling tests. On Linux the same tests run as `pnpm test:coverage`, which also enforces the coverage floors of spec 18.4. |
 | `e2e` | Windows, macOS, Linux | Frozen install, `pnpm test:e2e` (under a virtual display on Linux) |
 | `package` | Windows, macOS, Linux | The [`package`](#package) workflow, called as it is: everything of a release but the release. |
@@ -33,6 +34,11 @@ Every job calls the same `pnpm` scripts that run locally ([development.md](devel
   goes away only when the commit that holds it is replaced, not when a later commit removes the line.
   The same scan runs locally with `gitleaks git --no-banner --redact --verbose .` where gitleaks is
   installed; it is not part of `pnpm check`, which needs nothing beyond the package manager.
+- The links between the documents are followed by lychee, which is downloaded and verified the
+  same way and then run through `pnpm check:links`
+  ([development.md](development.md#links-and-paths-of-the-documents)). It reads no page of the
+  network. To update it, replace the version and the checksum together; each release of lychee
+  comes with a file that holds the checksum of the archive.
 - Test data must not look like a secret: the scan takes a long, varied value behind a word such as
   `key`, `token`, or `password` for one. Use short, plainly made-up values.
 - When an end-to-end job fails, its Playwright output is kept with the run for seven days. For
@@ -69,22 +75,24 @@ Nothing is signed with a certificate and nothing is published.
 | Job | Does |
 |---|---|
 | `version` | Fails unless `docs/releases/<version>.md` exists for the version in `apps/desktop/package.json`, and, when it is called for a tag, unless the tag is `v` and that version. A tag with another number would put the wrong version on every file. |
-| `package` | On each system: builds the artifacts of [spec 16.2](spec.md#162-packaging) and the file of the GitHub migrator with `pnpm package`, runs the [packaged smoke test](testing.md#packaged-smoke-test) against the unpacked result with `pnpm smoke:packaged` and the [smoke test of the migrator](testing.md#smoke-test-of-the-migrator) against its file with `pnpm smoke:migrator`, and keeps the artifacts and the third-party notices with the run. |
+| `package` | On each system: builds the artifacts of [spec 16.2](../_internal/spec.md#162-packaging) and the file of the GitHub migrator with `pnpm package`, runs the [packaged smoke test](testing.md#packaged-smoke-test) against the unpacked result with `pnpm smoke:packaged` and the [smoke test of the migrator](testing.md#smoke-test-of-the-migrator) against its file with `pnpm smoke:migrator`, and keeps the artifacts and the third-party notices with the run. |
 | `assets` | Takes the artifacts of the three systems, fails unless every file of spec 16.2 and the file of the migrator are there under the version and nothing else is, writes `SHA256SUMS.txt` over them, and keeps the set with the run as `release-assets` (14 days). The summary of the run lists the files with their checksums. |
 
 The packaging step sets `CSC_FOR_PULL_REQUEST`. The packaging tool signs nothing when it runs for a
 pull request, to keep certificates away from the code of strangers, and that includes the ad hoc
 signature of the macOS build, which needs no certificate and no secret. Without the signature the
 build is broken: its fuses are written into the binary after the runtime was signed, and an Apple
-silicon Mac ends such an app as it starts ([ADR 0002](adr/0002-packaging-and-bundling.md)). The
-smoke test verifies the signature of every macOS build, so a build that is not signed fails the
-job, whatever the reason. Should the repository ever hold a signing certificate, this setting is
-to be thought over again; GitHub gives no secrets to pull requests from forks in any case.
+silicon Mac ends such an app as it starts
+([ADR 0002](../_internal/adr/0002-packaging-and-bundling.md)). The smoke test verifies the signature
+of every macOS build, so a build that is not signed fails the job, whatever the reason. Should the
+repository ever hold a signing certificate, this setting is to be thought over again; GitHub gives
+no secrets to pull requests from forks in any case.
 
-The migrator is one file for every system ([migrator spec 30.5](github-migrator-spec.md#305-releases)).
-Each system builds it and tries its own copy; the set of a release holds the copy that the Linux
-job built. That makes ten files: the nine of the app and its notices, and
-`napkid-migrate-<version>.js`.
+The migrator is one file for every system
+([migrator spec 30.5](../_internal/github-migrator-spec.md#305-releases)). Each system builds it and
+tries its own copy; the set of a release holds the copy that the Linux job built. That makes ten
+files: the nine of the app and its notices, and `napkid-migrate-<version>.js`. `SHA256SUMS.txt`,
+written over them, is the eleventh.
 
 It runs three ways:
 
@@ -97,10 +105,11 @@ It runs three ways:
 
 What it costs: three builds for every push to a pull request, among them the macOS one, which is
 the dear one on a private repository ([below](#runner-minutes-and-the-macos-switch)), and a
-`required` that waits for the slowest of them. The owner chose this on 2026-11-24, to be taken back
-if it proves too costly. Taking it back is two lines of `ci.yml`: remove the `package` job, and
-its name from the `needs` of `required`. The workflow can still be started by hand then, and
-`release` still calls it.
+`required` that waits for the slowest of them. That cost was accepted so that a release does not
+fail on the day it is needed, and the job is taken out again if it proves too costly
+([ADR 0026](../_internal/adr/0026-hardening-and-release-open-points.md), point 16). Taking it out
+is two changes to `ci.yml`: remove the `package` job, and its name from the `needs` of `required`.
+The workflow can still be started by hand then, and `release` still calls it.
 
 ### release
 
@@ -119,12 +128,11 @@ fail on: the tag itself, and the call that makes the draft.
 
 To release:
 
-1. Set the version in `apps/desktop/package.json`, and the same one in
-   `apps/migrator/package.json` and `apps/migrator/src/version.ts`, which a test holds together,
-   and write `docs/releases/<version>.md`
-   ([spec 16.3](spec.md#163-distribution-and-updates) lists what the notes say). The pull request
-   with that change is packaged like every other, under the new version; `version` fails it while
-   the notes are missing. Merge it.
+1. Set the version in `apps/desktop/package.json`, and the same one in `apps/migrator/package.json`
+   and `apps/migrator/src/version.ts`, which a test holds together, and write
+   `docs/releases/<version>.md` ([spec 16.3](../_internal/spec.md#163-distribution-and-updates)
+   lists what the notes say). The pull request with that change is packaged like every other, under
+   the new version; `version` fails it while the notes are missing. Merge it.
 2. Start `perf` by hand on `main` and read its summary against the one of the release before
    ([below](#perf)).
 3. Tag the merged commit `v<version>` and push the tag.
@@ -157,15 +165,16 @@ fail the run.
 - Actions are pinned to a commit hash, with the version in a comment. To update one, look up the
   commit of the new version tag, replace the hash and the comment together, and read the action's
   release notes for changed inputs.
-- The repository's settings on GitHub hold the same rules, as the owner set them on 2026-12-05
-  (Settings, Actions, General): an action has to be pinned to a full commit hash; only GitHub's
-  own actions and the ones listed there may be used, and `pnpm/action-setup` is the one listed;
-  the token of a run only reads unless a job asks for more; a pull request from a fork runs no
-  workflow until the owner approves it. A workflow that uses an action from anybody else does
-  not start until that action is added to the list.
+- The repository's settings on GitHub hold the same rules (Settings, Actions, General): an action
+  has to be pinned to a full commit hash; only GitHub's own actions and the ones listed there may
+  be used, and `pnpm/action-setup` is the one listed; the token of a run only reads unless a job
+  asks for more; a pull request from a fork runs no workflow until a maintainer approves it. A
+  workflow that uses an action from anybody else does not start until that action is added to the
+  list.
 - Runner images are named by version (`ubuntu-24.04`, `windows-2025`, `macos-15`), not `latest`.
-- `.github/actions/setup` is shared by all jobs: pnpm from the `packageManager` field, Node.js from
-  `.nvmrc`, the pnpm store cache, the Electron download cache, and `pnpm install --frozen-lockfile`.
+- `.github/actions/setup` is shared by every job that installs: pnpm from the `packageManager`
+  field, Node.js from `.nvmrc`, the pnpm store cache, the Electron download cache, and
+  `pnpm install --frozen-lockfile`.
 
 ## Linux and the Chromium sandbox
 
@@ -193,10 +202,10 @@ Both jobs build their list of systems from the same expression in `ci.yml`. Wind
 and are never the ones to cut.
 
 The switch does not reach the `package` job, which always builds on all three systems: its last
-step checks that the files of every system are there. To spend less on packaging, take the job out
+job checks that the files of every system are there. To spend less on packaging, take the job out
 of `ci` ([above](#package)).
 
 ## State
 
 Run results are not recorded here. What the runs showed for each phase, and what is still to confirm
-on GitHub, is listed in [progress.md](progress.md).
+on GitHub, is listed in [progress.md](../_internal/progress.md).

@@ -59,7 +59,7 @@ form of the other documents. A site for the documentation is not wanted for now.
 
 - The README is no longer free of upkeep. The pictures show the board and the view of an issue,
   and are taken anew when either looks different, at the latest before a release
-  ([development.md](../development.md#the-pictures-of-the-readme)).
+  ([development.md](../../dev/development.md#the-pictures-of-the-readme)).
 - The repository holds two pictures of about 225 KB each, and every new pair adds as much to
   its history.
 - The script is type-checked and linted with the other tools, so `pnpm check` sees it when a

@@ -25,7 +25,7 @@ export function findNonAscii(text: string): NonAsciiCharacter[] {
 }
 
 /**
- * Reads the allow-list: one entry per line, `<path> <code point>`, for example `docs/user/names.md U+00E9`.
+ * Reads the allow-list: one entry per line, `<path> <code point>`, for example `docs/user/issues.md U+00E9`.
  * Empty lines and lines starting with `#` are ignored. Returns the entries as `path code-point` strings.
  */
 export function parseAllowList(text: string): Set<string> {

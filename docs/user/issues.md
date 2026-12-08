@@ -3,15 +3,15 @@
 ## The board
 
 Each column is a status, in the order of [the settings](settings.md). A card shows the number and
-the title of an issue, and the fields that the settings put on cards. A mark on a card says that
-its due date has passed, and a badge that something in its file needs a look (a Warning, listed in
-the issue).
+the title of an issue, and the fields that the settings put on cards. Where the due date is one of
+them, a date that has passed is marked **(overdue)**, unless the status is a completed one. A badge
+on a card says that something in its file needs a look (a Warning, listed in the issue).
 
 | To | Do this |
 |---|---|
 | Create an issue | **New issue** in the toolbar (it gets the default status), or the plus of a column (it gets that status). A new issue goes to the top of its column. |
 | Open an issue beside the board | Click the card, or press Enter on it. |
-| Open an issue in a tab | Ctrl/Cmd+click or middle click the card, or use its **Open in a tab** button. The context menu of a card offers both ways. |
+| Open an issue in a tab | Ctrl/Cmd+click or middle click the card, or use the button in its lower right corner, which shows while the pointer is over the card. The context menu of a card offers both ways: **Open in side panel**, **Open in tab**. |
 | Archive an issue or move it to the trash without opening it | The context menu of the card: **Archive**, **Move to trash**. |
 | Move an issue or change the order | Drag the card. With the keyboard: Space picks the focused card up, the arrow keys move it, Space puts it down. |
 | Fold a column away | The button beside its name. |
@@ -21,8 +21,8 @@ The order inside a column is yours and is stored in the issue files.
 
 ## Finding, filtering, sorting
 
-- **Quick find** narrows the board to issues whose title holds the text, or to a number (`42` or
-  `#42`). It does not search descriptions.
+- The search box of the toolbar (**Find by title or #ID**) narrows the board to issues whose title
+  holds the text, or to a number (`42` or `#42`). It does not search descriptions.
 - The filters are **Priority** and **Tags**. Several values of one filter widen the choice; the two
   filters together narrow it.
 - **Sort** orders every column by priority, due date, or last change, each also reversed. **Manual
@@ -85,7 +85,8 @@ file. Deleting an attachment asks first and cannot be undone: attachments have n
 
 Whatever would throw unsaved text away asks first: closing a tab or the panel, closing or switching
 the workspace, quitting, archiving or trashing the issue. The answers are **Save**, **Discard**, and
-**Cancel**. A tab with unsaved text is marked.
+**Cancel**; with unsaved text in several issues they read **Save all** and **Discard all**. A tab
+with unsaved text is marked.
 
 About two seconds after you stop typing, napkid also keeps a copy of unsaved text in the workspace,
 in case the app or the computer stops. See
@@ -100,7 +101,7 @@ Ctrl on Windows and Linux, Cmd on macOS.
 | Ctrl/Cmd+S, Ctrl/Cmd+Enter | Save the text that is being edited |
 | Ctrl/Cmd+N | New issue |
 | Ctrl/Cmd+W | Close the current tab (the board stays) |
-| Ctrl/Cmd+F | Go to quick find |
+| Ctrl/Cmd+F | Go to the search box of the toolbar |
 | Escape | Leave the field. With no field in use, close the side panel when nothing in it is unsaved. |
 | Enter on a card | Open the issue beside the board |
 | Space on a card | Pick the card up, and put it down |

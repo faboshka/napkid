@@ -20,11 +20,11 @@ does not hold up the other part.
 ## Read first
 
 - Always: `README.md` itself, which is the model for what you write into it, and in
-  `docs/progress.md` the section "The README, on 2026-12-07" and whatever was added on the README
+  `docs/_internal/progress.md` the section "The README, on 2026-12-07" and whatever was added on the README
   since, for what the owner has said about it.
-- For the pictures: `docs/development.md`, "The pictures of the README".
-- When something new is asked for: `docs/spec.md`, section 20.1, and
-  `docs/adr/0035-a-readme-that-shows-the-app.md`, which says why the README looks as it does and
+- For the pictures: `docs/dev/development.md`, "The pictures of the README".
+- When something new is asked for: `docs/_internal/spec.md`, section 20.1, and
+  `docs/_internal/adr/0035-a-readme-that-shows-the-app.md`, which says why the README looks as it does and
   what was turned down.
 
 ## The shape
@@ -48,7 +48,7 @@ These parts, in this order, and no others:
 9. **Documentation**: three links, to the user documentation, to the format of a workspace, and to
    the index of `docs/`.
 10. **Development**: the commands to install, run, and check, and a pointer to
-    `docs/development.md`.
+    `docs/dev/development.md`.
 11. **License.**
 
 ### Where the icon stands
@@ -174,7 +174,7 @@ make it an easy one.
    `docs/user/README.md` and in the notes of each release under `docs/releases/`.
 3. Ask the owner. If the answer is yes, change spec 20.1 first. Write a new decision record that
    adds to 0035 or supersedes it: an accepted record is not edited, except for its status when
-   another takes its place. Add the record to `docs/adr/README.md`. Then change the README, and
+   another takes its place. Add the record to `docs/_internal/adr/README.md`. Then change the README, and
    bring "The shape" on this page in line with it.
 
 ## Before you call it done
@@ -194,7 +194,7 @@ make it an easy one.
 
 ## When you report
 
-- Record the change in `docs/progress.md`, as `CLAUDE.md` asks after every stretch of work, and
+- Record the change in `docs/_internal/progress.md`, as `CLAUDE.md` asks after every stretch of work, and
   bring up to date every other place of that file that the change makes untrue: search it for
   "README" and for "status line".
 - The owner makes every commit. Suggest a message in the imperative and the paths that belong to

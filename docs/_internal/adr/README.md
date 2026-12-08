@@ -42,3 +42,5 @@ for its status; a later record supersedes it. Start a new one from
 | [0033](0033-migrator-hardening-and-distribution-open-points.md) | Hardening and distribution of the migrator: what its specification left open | Accepted |
 | [0034](0034-interface-before-the-first-release.md) | The interface before the first release: places, the issue view, and what the owner's list left open | Accepted |
 | [0035](0035-a-readme-that-shows-the-app.md) | A README that shows the app: the icon, one picture, and a few lines on what napkid is | Accepted |
+| [0036](0036-documents-sorted-by-reader.md) | The documents are sorted by reader: for users, for developers, and the papers of the project | Accepted |
+| [0037](0037-links-and-named-paths-are-checked.md) | Links and named paths are checked: lychee for the links, a check of our own for paths in plain text | Accepted |

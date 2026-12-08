@@ -14,7 +14,7 @@ import { applySplices, renderPlain, renderQuoted, type Splice } from "../issues/
 import { detectEol, type Eol } from "../markdown/lines"
 import { readConfig } from "./config"
 
-// `config.yaml` is changed the way an issue file is (spec 6.6, docs/adr/0006): the text that is there
+// `config.yaml` is changed the way an issue file is (spec 6.6, docs/_internal/adr/0006): the text that is there
 // is edited in place, by the positions the YAML parser reports, and nothing is printed through the
 // parser. Comments, keys napkid does not know, and the layout a person chose stay as they are (INV-2).
 

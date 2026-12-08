@@ -6,11 +6,11 @@ Each issue is a Markdown file in a folder the user owns; never damaging or losin
 
 ## Sources of truth
 
-- `docs/spec.md` is the specification. Its invariants (section 3) win over everything else.
-- `docs/github-migrator-spec.md` is the specification of `apps/migrator`. On the workspace format and
-  the invariants, `docs/spec.md` and the core win over it.
-- `docs/progress.md` says where the work stands: read it first, update it whenever you stop.
-- `docs/adr/` holds decisions; `docs/notes/` holds dated notes on problems and spike results.
+- `docs/_internal/spec.md` is the specification. Its invariants (section 3) win over everything else.
+- `docs/_internal/github-migrator-spec.md` is the specification of `apps/migrator`. On the workspace format and
+  the invariants, `docs/_internal/spec.md` and the core win over it.
+- `docs/_internal/progress.md` says where the work stands: read it first, update it whenever you stop.
+- `docs/_internal/adr/` holds decisions; `docs/_internal/notes/` holds dated notes on problems and spike results.
 - `docs/workspace-format.md` is the reference for the on-disk format; keep it in step with the spec.
 - `packages/core/fixtures/` is test data whose exact bytes matter: never format or tidy it.
 - Never deviate from the spec silently. If it affects behavior or the on-disk format, stop and ask.
@@ -54,14 +54,14 @@ pnpm package        # distributable artifacts for the current OS
 pnpm smoke:packaged # launch the packaged build and check it
 ```
 
-More in `docs/development.md`, `docs/testing.md`, and `docs/ci.md`.
+More in `docs/dev/development.md`, `docs/dev/testing.md`, and `docs/dev/ci.md`.
 
 ## Working loop
 
 One phase per stretch of work, of spec section 21 for napkid or of section 32 of the migrator spec
 (M0 to M5) for the migrator:
 
-1. Re-read the spec sections the phase touches and write the phase plan into `docs/progress.md`.
+1. Re-read the spec sections the phase touches and write the phase plan into `docs/_internal/progress.md`.
 2. Build milestone by milestone, tests alongside the code (test first for the storage core). Each
    invariant has a test with its ID in the title.
 3. Verify by running `pnpm check` and `pnpm test:e2e`. Report only what actually happened.

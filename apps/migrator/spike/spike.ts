@@ -6,7 +6,7 @@ import { DEFAULT_RETRY } from "../src/github/graphql.ts"
 import { parseProjectUrl } from "../src/github/project-url.ts"
 import { runSpike } from "./probes.ts"
 
-// Run by the owner against a real project (CLAUDE.md), from the repository root:
+// Run by a person against a real project (CLAUDE.md), from the repository root:
 //
 //   node apps/migrator/spike/spike.ts --project https://github.com/orgs/NAME/projects/NUMBER --out spike-NAME.json
 //

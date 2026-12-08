@@ -25,15 +25,16 @@ is more than one command is a small Node.js program in `scripts/`, so that no sh
 |---|---|
 | `pnpm dev` | Run the app in development mode, with hot reload. |
 | `pnpm build` | Build main, preload, and renderer into `apps/desktop/out`. |
-| `pnpm check` | The gate before a change is called done: format check, lint, docs check, type-check, tests. |
+| `pnpm check` | The gate before a change is called done: format check, lint, docs checks, type-check, tests. |
 | `pnpm format` / `pnpm format:check` | Format / verify formatting (Biome). |
 | `pnpm lint` | Lint (Biome); warnings fail. |
 | `pnpm typecheck` | Type-check every project (see below). |
 | `pnpm test` | Unit, component, and tooling tests (Vitest). |
 | `pnpm test:coverage` | The same, with a coverage report in `coverage/`. |
 | `pnpm test:e2e` | Build, then run the end-to-end tests against the built app (Playwright). |
-| `pnpm check:deps` | The architecture test of the package boundaries and of the offline rule. Part of `pnpm test`. |
-| `pnpm check:docs` | Fail on a non-ASCII character in `README.md` or `docs/`. |
+| `pnpm check:deps` | The tests of the tooling (`scripts/*.test.ts`), among them the architecture test of the package boundaries and of the offline rule. Part of `pnpm test`. |
+| `pnpm check:docs` | Fail on a non-ASCII character in `README.md`, `SECURITY.md`, or `docs/`, and on a path under `docs/` that a file names and that is not there ([below](#links-and-paths-of-the-documents)). |
+| `pnpm check:links` | Follow every link between the documents, with lychee ([below](#links-and-paths-of-the-documents)). It needs lychee installed and is not part of `pnpm check`. |
 | `pnpm package` | Build, write the third-party notices, create the distributable artifacts for the current OS in `apps/desktop/release`, then make the file of the migrator as `pnpm package:migrator` does. |
 | `pnpm smoke:packaged` | Run the packaged build for this machine through the [packaged smoke test](testing.md#packaged-smoke-test). |
 | `pnpm migrator:build` | Build the GitHub migrator into one file, `apps/migrator/dist/cli.js`. |
@@ -46,7 +47,7 @@ is more than one command is a small Node.js program in `scripts/`, so that no sh
 | `pnpm deps:audit` / `pnpm deps:licenses` | Vulnerability audit / license list of production dependencies. |
 
 More on the tests in [testing.md](testing.md), on packaging in
-[ADR 0002](adr/0002-packaging-and-bundling.md).
+[ADR 0002](../_internal/adr/0002-packaging-and-bundling.md).
 
 The migrator is run from its built file, because Node.js cannot run the source of the core as it
 is. It needs the GitHub CLI, installed and signed in:
@@ -58,8 +59,9 @@ node apps/migrator/dist/cli.js github --project https://github.com/orgs/NAME/pro
 
 `--dry-run` reads and maps everything and writes nothing. Without it the folder is created; it must
 not exist. `node apps/migrator/dist/cli.js --help` lists the arguments. A run against a real project
-is the owner's to start (CLAUDE.md). More in the [README of the migrator](../apps/migrator/README.md);
-what a user reads is [user/migrating-from-github.md](user/migrating-from-github.md).
+is started by a person, never by a test or a script (CLAUDE.md). More in the
+[README of the migrator](../../apps/migrator/README.md); what a user reads is
+[user/migrating-from-github.md](../user/migrating-from-github.md).
 
 On macOS, `pnpm dev` and the end-to-end tests show "Electron" as the name of the application menu,
 and the icon of Electron in the Dock. macOS takes both from the bundle that is running, which in
@@ -72,8 +74,9 @@ run `pnpm package` and start the build in `apps/desktop/release`.
 ### The pictures of the README
 
 The README shows one picture of the app, in a light and in a dark version
-([spec 20.1](spec.md#201-readme), [ADR 0035](adr/0035-a-readme-that-shows-the-app.md)). The two files
-are `.github/images/board-light.png` and `.github/images/board-dark.png`, and `pnpm pictures` writes
+([spec 20.1](../_internal/spec.md#201-readme),
+[ADR 0035](../_internal/adr/0035-a-readme-that-shows-the-app.md)). The two files are
+`.github/images/board-light.png` and `.github/images/board-dark.png`, and `pnpm pictures` writes
 both: it builds the app, starts it as the end-to-end tests do, opens a made-up workspace with eleven
 issues, opens one of them beside the board, and takes the picture in each theme
 (`apps/desktop/pictures/readme.pictures.ts`).
@@ -96,6 +99,29 @@ For Claude Code the repository holds a skill, `.claude/skills/update-readme/SKIL
 the README, what may change in it without a change to the specification, and the steps for a change,
 the pictures included. Where it differs from the specification or from this page, they win and the
 skill is corrected.
+
+### Links and paths of the documents
+
+Two checks keep the documents pointing at each other
+([spec 20.3](../_internal/spec.md#203-rules),
+[ADR 0037](../_internal/adr/0037-links-and-named-paths-are-checked.md)):
+
+- `pnpm check:links` runs [lychee](https://lychee.cli.rs/) over `README.md`, `SECURITY.md`,
+  `CLAUDE.md`, the README of the migrator, the skills under `.claude/`, and `docs/`. A link to
+  another document has to lead to a file that is there, and a link to a heading to a heading that
+  is there, by the name GitHub gives it. Links to the network are not followed (`lychee.toml`),
+  so it needs no network. lychee is a program of its own: `brew install lychee` on a Mac, and its
+  page lists the ways for other systems. Where it is missing the script fails; nothing is skipped.
+  The `static` job of `ci` runs the same script ([ci.md](ci.md#ci)).
+- `pnpm check:docs` reads code, tests, scripts, workflows, configuration, `CLAUDE.md`, and the
+  documents, and fails on a path under `docs/` that one of them names in plain text and that is
+  not there, letter for letter. A comment that points to a note is such a path. A decision record
+  may be named by its number alone (`adr/0002`). The decision records, the notes, and the progress
+  file are not read: they name a file by the path it had when they were written.
+
+After a document was moved or renamed, or a heading that is linked to was reworded, run both. In a
+test or a comment, a made-up path under `docs/` is put together from its parts, or a real one is
+named: the second check reads tests and comments too (`scripts/doc-paths.test.ts`).
 
 ## TypeScript
 
@@ -125,14 +151,18 @@ Each area has its own project, so that it sees only the environment it runs in:
 
 ## Conventions
 
-- Code comments say why, not what ([spec 20.6](spec.md#206-comments-in-code)). Decisions go to
-  [adr/](adr/README.md), problems and investigations to [notes/](notes/).
+- Code comments say why, not what ([spec 20.6](../_internal/spec.md#206-comments-in-code)).
+  Decisions go to [adr/](../_internal/adr/README.md), problems and investigations to
+  [notes/](../_internal/notes/).
+- The documents are sorted by reader ([index](../README.md)). A page for users or for developers
+  names no person; where it needs a role, it says "the maintainer"
+  ([spec 20.3](../_internal/spec.md#203-rules)).
 - No `any`. A type assertion or a lint suppression carries its reason on the line above.
-- Optional fields: see [ADR 0003](adr/0003-optional-fields.md).
-- Errors are values with a stable code ([spec 13.4](spec.md#134-error-codes)); nothing throws across
-  IPC.
+- Optional fields: see [ADR 0003](../_internal/adr/0003-optional-fields.md).
+- Errors are values with a stable code ([spec 13.4](../_internal/spec.md#134-error-codes)); nothing
+  throws across IPC.
 - Formatting is Biome's, with line width 120 and no semicolons. Markdown is not formatted by a tool
-  ([ADR 0001](adr/0001-lint-and-format-with-biome.md)); wrap prose at about 100 columns.
+  ([ADR 0001](../_internal/adr/0001-lint-and-format-with-biome.md)); wrap prose at about 100 columns.
 - Everything must work on Windows: `node:path` for paths, no assumption about case sensitivity, no
   shell syntax in scripts.
 - In the core, paths inside a workspace are relative strings with forward slashes, and only
@@ -145,7 +175,7 @@ Each area has its own project, so that it sees only the environment it runs in:
 
 ## Dependencies
 
-The policy is [spec section 17](spec.md#17-dependency-policy); the inventory is
+The policy is [spec section 17](../_internal/spec.md#17-dependency-policy); the inventory is
 [dependencies.md](dependencies.md).
 
 - Versions are exact (`savePrefix` is empty in `pnpm-workspace.yaml`). Name the exact version when

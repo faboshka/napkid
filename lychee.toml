@@ -1,0 +1,14 @@
+# The settings of `pnpm check:links`, which follows every link from one document to another and to
+# a heading in it (docs/dev/ci.md).
+
+# Links to the network are left alone: the check needs no network, and it does not fail because
+# another site does.
+offline = true
+
+# A link to a heading is followed to the heading, by the name that GitHub gives it.
+include_fragments = "anchor-only"
+
+# The skill for the README is in a folder whose name begins with a dot.
+hidden = true
+
+no_progress = true

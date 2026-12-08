@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { App } from "@/app/App"
 import { createFakeApi, issue } from "@/test/fake-api"
 
-// What is drawn again, and how often (docs/notes/2026-12-03-smoother-dragging-on-a-large-board.md).
+// What is drawn again, and how often (docs/_internal/notes/2026-12-03-smoother-dragging-on-a-large-board.md).
 // A column asks the drag library for its drop area once in every drawing, a card for its place in the
 // list, and the card as the page holds it draws the icon of its button. The three are counted here.
 const drawn = vi.hoisted(() => ({
