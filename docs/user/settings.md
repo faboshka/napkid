@@ -16,7 +16,11 @@ save is one version in the [history of the configuration](history.md#versions-of
 | Priorities | Name, color, and order, from lowest to highest. A default priority for new issues, or none. |
 | Fields | For priority, due date, and tags: **Off**, **Optional**, or **Required**, and whether the field is shown on cards. |
 | Automatic archiving | On or off, and after how many days ([archiving](archive-and-trash.md#archiving)). |
-| History of the configuration | How many versions are kept. |
+| Versions of the configuration | How many versions are kept: a number of the newest, or every one. |
+
+Below the form, **History of the configuration** lists the versions that were kept
+([history](history.md#versions-of-the-configuration)), and **Tags** lists the tags
+([below](#tags)).
 
 Good to know:
 

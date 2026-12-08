@@ -3,7 +3,8 @@
 GitHub Actions. The plan for which check arrives in which phase is
 [spec 19.3](../_internal/spec.md#193-workflows); this page describes the workflows that exist.
 
-Every job calls the same `pnpm` scripts that run locally ([development.md](development.md#scripts)).
+Every job that checks, tests, or builds calls the same `pnpm` scripts that run locally
+([development.md](development.md#scripts)).
 
 ## Workflows
 
@@ -90,7 +91,8 @@ no secrets to pull requests from forks in any case.
 The migrator is one file for every system
 ([migrator spec 30.5](../_internal/github-migrator-spec.md#305-releases)). Each system builds it and
 tries its own copy; the set of a release holds the copy that the Linux job built. That makes ten
-files: the nine of the app and its notices, and `napkid-migrate-<version>.js`.
+files: the nine of the app and its notices, and `napkid-migrate-<version>.js`. `SHA256SUMS.txt`,
+written over them, is the eleventh.
 
 It runs three ways:
 
@@ -106,7 +108,7 @@ the dear one on a private repository ([below](#runner-minutes-and-the-macos-swit
 `required` that waits for the slowest of them. That cost was accepted so that a release does not
 fail on the day it is needed, and the job is taken out again if it proves too costly
 ([ADR 0026](../_internal/adr/0026-hardening-and-release-open-points.md), point 16). Taking it out
-is two lines of `ci.yml`: remove the `package` job, and its name from the `needs` of `required`.
+is two changes to `ci.yml`: remove the `package` job, and its name from the `needs` of `required`.
 The workflow can still be started by hand then, and `release` still calls it.
 
 ### release
@@ -170,8 +172,9 @@ fail the run.
   workflow that uses an action from anybody else does not start until that action is added to the
   list.
 - Runner images are named by version (`ubuntu-24.04`, `windows-2025`, `macos-15`), not `latest`.
-- `.github/actions/setup` is shared by all jobs: pnpm from the `packageManager` field, Node.js from
-  `.nvmrc`, the pnpm store cache, the Electron download cache, and `pnpm install --frozen-lockfile`.
+- `.github/actions/setup` is shared by every job that installs: pnpm from the `packageManager`
+  field, Node.js from `.nvmrc`, the pnpm store cache, the Electron download cache, and
+  `pnpm install --frozen-lockfile`.
 
 ## Linux and the Chromium sandbox
 
@@ -199,7 +202,7 @@ Both jobs build their list of systems from the same expression in `ci.yml`. Wind
 and are never the ones to cut.
 
 The switch does not reach the `package` job, which always builds on all three systems: its last
-step checks that the files of every system are there. To spend less on packaging, take the job out
+job checks that the files of every system are there. To spend less on packaging, take the job out
 of `ci` ([above](#package)).
 
 ## State

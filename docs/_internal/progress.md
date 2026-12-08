@@ -2365,6 +2365,191 @@ in `docs/`. Asked for: the file in the root, where its links work both ways. Don
 - Not verified, and for the owner after the push: the front page of the repository, and the
   policy under the Security tab, with the file in the root.
 
+The owner committed it as `62e008f`. Run 47959083273 of `ci` on that commit failed in one job,
+`test` on Windows: "MIG-D: an archived item keeps its attachments in the archive" in
+`apps/migrator/src/attachments/migration.test.ts` and "MIG-H: reads every page of items and of
+comments" in `apps/migrator/src/main.test.ts` ran into the 5 seconds a test has by default. Each
+writes a whole workspace into a real folder and takes 0.6 seconds on the development machine;
+the slowest of the two files takes 0.9. The branch changed comments only in the migrator and in
+the core, `62e008f` changed neither, and the same code passed on Windows in the run before. Read
+from the page of the run, which shows what failed without a sign-in, and not from its log. The
+owner was told to run the failed job again. These tests have no limit of their own, as the
+sweeps of `config-crash.test.ts` had none before 2026-12-05; a limit is a change of a check and
+was not made.
+
+### The documents checked against the code, on 2026-12-08
+
+While `ci` ran on the pull request the owner asked for a full check of the documents: whether
+they are right, whether anything outside `docs/_internal/` names the owner or a dated decision,
+and which pages outside it are written so that every small change needs an edit. The check
+changed nothing. What it found waits for the owner's word.
+
+How it was done: four reviews in parallel read the pages against the code, about 1,500
+statements by their own count (the pages for users with the README and the notes of the release;
+the format of a workspace, the guide to the migrator, its README, and the security policy; the
+four other pages for developers with the index; the page on architecture). Every finding below
+was then read again by hand, in the document and in the code. Searches and two throwaway scripts
+covered the owner, the dates, the links, and the names of files.
+
+Sound:
+
+- No page outside `docs/_internal/` names the owner, in any wording, a line break between the
+  words included. `owner/repository` in an example of `workspace-format.md` is GitHub's word for
+  an account.
+- All 670 relative links lead to a file that is there letter for letter.
+- Every source file that a page names exists: 109 names in `architecture.md`, 60 in
+  `testing.md`.
+- One number stands on two pages, 100 MB, and it is two limits: an attachment in the app and an
+  upload in the migrator.
+
+Dated, outside `docs/_internal/`. None is a decision of the owner; all are facts with a day:
+
+- `dev/dependencies.md`: the count of packages and licenses "as of 2026-11-20", the audit of
+  that day, the day `yaml` 2.9.1 was released (a version, on a page that says it repeats none),
+  and the 26 alerts of 2026-12-06.
+- `dev/ci.md`: public "since 2026-12-05", and a step of a release that is for the first one only.
+- `dev/architecture.md` and the README of the migrator call the script in `spike/` "the script
+  of M1" and "of the first phase".
+
+Wrong, on the pages for users:
+
+- `user/settings.md`, the table of sections: how many versions are kept is set under "Versions
+  of the configuration". "History of the configuration" is the list of the versions. The table
+  has six of the eight sections of the view.
+- `user/workspaces.md`, a configuration that is not valid: "The message lists what is wrong."
+  On opening, the message says only that it is not valid; the core hands the faults on and the
+  window does not show them. They are shown when the file breaks while the workspace is open.
+  The page or the app.
+- `user/issues.md`: "A mark on a card says that its due date has passed." Only where the due
+  date is shown on cards, which a new workspace does not do, and not in a completed status. The
+  page says what spec 12.3 says. The page, or the app and the specification.
+- `user/troubleshooting.md`, two files of one number: "Every file with that number is listed."
+  A twin in the archive or in the trash has no entry of its own; the entry of the other names it.
+- `user/workspaces.md`, moving a workspace: the old entry stays "until you remove it". The list
+  holds ten, so it also goes when ten others were opened.
+- `workspace-format.md`: the files shown as pictures leave out SVG, which `user/issues.md` has.
+  "Two things are worth knowing" stands before three. "Nothing in it names the computer", and
+  the lock holds the name of the host, as the page itself says further down.
+- `user/migrating-from-github.md`: the migrator "sends nothing anywhere but its questions to
+  GitHub, through the GitHub CLI". The uploads are fetched by the program itself, without
+  credentials, from four hosts, one of them at amazonaws.com.
+- `SECURITY.md`: the page on installing "says ... how to compare a download with its checksum".
+  It says to compare, in four places, and nowhere how.
+- `user/installation.md`: the table of what a release holds leaves out the file of the migrator.
+- Names that the screen does not show as the page writes them: the button "Open in a tab" of a
+  card is an icon without words, and the menu says "Open in tab"; "Quick find" is a box that
+  reads "Find by title or #ID"; "Recovered drafts" is a sentence on screen; with several issues
+  unsaved the answers are "Save all" and "Discard all"; a problem that is a symbolic link offers
+  no "Open in editor".
+- Lists that are short by an item: the folders not to change in `user/other-programs.md`
+  (`.napkid/config-history/`), the preferences in `user/backups.md` (the width of the panel, the
+  order of updates).
+
+Wrong, on the pages for developers:
+
+- `dev/architecture.md`: the calls of `workspace` are fourteen and the table has twelve
+  (`openProblem` and `revealProblem` came with 3b59739, which edited the page and not this row).
+  The diagram of the processes shows the foundation: one store where there are seven, one event
+  where there are eleven, and no workspace controller with the core in the main process. The
+  rows of the app store, of the settings, and of the contracts each leave out what came later
+  (the order of updates and the last failure; the control for the order of updates; the schemas
+  of every group, not of `app` alone). In some ten more places the wording is stronger than the
+  code: "the only", "the one", "everything".
+- `dev/testing.md`: "no sleeps", and the end-to-end tests wait a fixed time in six places
+  (`board.spec.ts`, `attachments.spec.ts`, `smoke.spec.ts`). Component tests "render the whole
+  App", and five of seventeen files render one component. The table of levels has no row for
+  the 13 `.test.ts` files of the renderer nor for the smoke test of the migrator.
+- `dev/development.md`: "A type assertion or a lint suppression carries its reason on the line
+  above." The suppressions do. Most assertions do not: three places were read
+  (`packages/core/src/issues/placement.ts`, `apps/migrator/src/main.ts`,
+  `apps/desktop/src/renderer/stores/ui-store.ts`), and the review counted about 155 by a
+  pattern, some 28 with a comment near; that count was not confirmed. `CLAUDE.md` has the same
+  rule, so this is the code against a rule and not only a page. `pnpm check:deps` is called the
+  architecture test and runs all seven test files of `scripts/`.
+- `docs/README.md`: "The release workflow publishes them." It makes a draft; a person publishes.
+- `dev/ci.md`: the setup action is "shared by all jobs", and six of ten use it; "Every job
+  calls the same pnpm scripts", and four call none.
+- `dev/dependencies.md`: `tslib` is reached through the dnd-kit packages too. The editor is
+  taken "not as the bundle that also brings search, completion, and linting": completion and
+  linting are installed through `@codemirror/lang-markdown`, and ADR 0015, which the row cites,
+  says nothing of it. `radix-ui` is behind the toggle as well as the toggle group.
+- The README of the migrator: `src/cli.ts` is "the one place that touches the process"
+  (`node-version.ts` and `github/gh.ts` do too); "one test" starts Node.js in the place of `gh`
+  (a block of eight); the list of what the smoke test starts leaves out a GitHub CLI that is
+  not there.
+- In the specification, noticed on the way: 4.7 says the install script of Electron must be
+  allowed in `pnpm-workspace.yaml`. The package has none, and the file says `electron: false`.
+
+Written so that a small change needs an edit, most exposed first:
+
+- `dev/architecture.md`: a row for every file of the main process (19) and of the stores (7),
+  half of the files of the features by name (18 of 36), 25 of 27 modules of the migrator, 18
+  files and 25 arrows of the core in a diagram, and every call by name. It was edited in 18 of
+  the 25 commits of the repository, and the five places above are where an edit missed a row.
+- `dev/dependencies.md`: a row for every dependency with its license, which the generated
+  notices hold as well, and the dated counts above.
+- `dev/development.md`: 23 scripts in a table beside `package.json`, 11 TypeScript projects in
+  a table, and the files that the two checks of the documents read, which the move of the
+  security policy had to change by hand on the same day.
+- `dev/ci.md`: every job with its steps beside the workflow files, and small counts (ten files,
+  two lines, days of retention, names of runner images).
+- `dev/testing.md`: the table of levels by pattern of file name, which test file replaces
+  which dialog, and measured numbers that nothing in the code holds (49 calls, 147 runs).
+- `user/migrating-from-github.md`: `napkid-migrate-1.0.0.js` by its full name in five places.
+- Lists on the pages for users that copy the app: the sections of the settings, the files of a
+  release, the names of buttons. A page for users has to name what is on screen; these are the
+  places that were already off.
+- `workspace-format.md` is a reference and has to be complete. No test reads it, and it was off
+  in the three places above.
+- Not exposed: `SECURITY.md`, the indexes, and the pages for users where they say what napkid
+  does and not what a control is called.
+
+Not checked, because it needs GitHub, another system, or a run: the settings of the repository
+that `dev/ci.md` describes, what each operating system says at a first start, the two statements
+on speed in the notes of the release, and the links to the network.
+
+The owner had the wrong statements corrected on this branch the same day ("Yes, correct them"),
+with each page changed to say what the app does. The lists that copy the code, and the type
+assertions without a reason, wait until after the release, as was proposed with the question.
+
+Corrected, in 15 documents and in no code: every statement listed above as wrong, on the pages
+for users and for developers, with these to know of:
+
+- Where the page and the app differed in what napkid does, the page follows the app now, and the
+  app was not touched. Two of these are the owner's to decide after the release: on opening a
+  workspace whose configuration is not valid, the window does not show the faults that the core
+  hands on; and the mark for a date that has passed shows only where the due date is on cards,
+  while spec 12.3 asks for it on every card whose issue is not completed. The second is the code
+  against the specification, and the specification was not changed.
+- Added, because a sentence promised it: how to compare a checksum, with one command for each
+  system, in `user/installation.md` under "Unsigned builds", which is where `SECURITY.md` sends a
+  reader. The command for macOS was run. Those for Windows and Linux were not.
+- Also added: the file of the migrator among what a release holds (`user/installation.md`), a
+  row for the smoke test of the migrator in the levels of `dev/testing.md`, and the workspace
+  controller with the core in the diagram of the processes.
+- `user/workspaces.md` says how napkid asks about unsaved text by a link to `user/issues.md` and
+  no longer by naming the answers a second time.
+
+Left as it is, on purpose:
+
+- The dated statements. None is wrong today.
+- `user/other-programs.md`, the folders that other programs are not to change: spec 11.1 names the
+  same four, and `.napkid/config-history/` is in neither.
+- The README of the migrator, "the only code in this repository that starts another program or
+  opens a connection": it is the rule of `CLAUDE.md` in the same words. The scripts of the
+  repository start programs, and the app hands a file or a link to the system.
+- `dev/architecture.md`, an attachment "written with one exclusive, durable write": the code
+  looks whether the name is taken and then moves a staged file onto it, so a file that another
+  program puts there between the two would be replaced. The page, the specification, and
+  ADR 0018 say "exclusive". Whether the code or the wording moves is the owner's, after the
+  release.
+- Spec 4.7 on the install script of Electron, and `dev/development.md` on type assertions.
+
+Verified on macOS: `pnpm check` (2980 tests passed, 3 skipped), `pnpm check:links` (677 links
+sound, none broken), the format check. Nothing that is built changed, so the end-to-end tests
+were not run. The README was not touched. Not verified: the diagram of the processes as GitHub
+draws it, and `Get-FileHash` on Windows.
+
 ### To try by hand on Windows
 
 1. The header: Archive, Trash, Settings, Refresh, and Close workspace at the right of the name, on
@@ -2391,6 +2576,9 @@ in `docs/`. Asked for: the file in the root, where its links work both ways. Don
    `#` and a number, says how many of how many, and is empty again after the tab was closed.
 9. Help, Open Log Folder: after a page failure, which no known step causes, `napkid.log` would hold
    "The page failed while it was drawn". Without one, only check that the log opens as before.
+10. In PowerShell, `Get-FileHash` with the name of a downloaded file of a release and
+    `-Algorithm SHA256`, as the page on installing gives it since 2026-12-08: the checksum is the
+    one in `SHA256SUMS.txt`, in capital letters.
 
 ## Outside the phases
 

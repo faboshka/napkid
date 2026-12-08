@@ -19,7 +19,7 @@ flowchart TD
 
 | Package | Holds today |
 |---|---|
-| `packages/contracts` | Error codes, the result envelope, channel names, the schemas of the `app` calls, the type of the preload API; the value rules of the issue fields, the schema of the configuration, and the shapes of issues, changes, Problems, and Warnings. Depends on Zod only. |
+| `packages/contracts` | Error codes, the result envelope, channel names, the schemas of the calls of every group, the type of the preload API; the value rules of the issue fields, the schema of the configuration, and the shapes of issues, changes, Problems, Warnings, attachments, revisions, archived and trashed issues, and drafts. Depends on Zod only. |
 | `packages/core` | The storage core: reading and editing issue files, configuration, transactions, lock, workspace session. See [below](#the-storage-core-packagescore). The app uses its durable write for the preferences file. |
 | `apps/desktop` | The Electron app: `src/main`, `src/preload`, `src/renderer`, end-to-end tests in `e2e`. |
 | `apps/migrator` | The GitHub migrator, a program of its own ([specification](../_internal/github-migrator-spec.md)). It reads a GitHub Project through the GitHub CLI and has the core write the workspace. See [below](#the-migrator-appsmigrator). Depends on the core, the contracts, Zod, and `yaml`. |
@@ -28,12 +28,13 @@ Workspace packages are consumed as TypeScript source; nothing is built before it
 
 ### Boundaries
 
-The forbidden directions of spec 4.3 are enforced three times, so that a mistake fails early and a
-missed configuration cannot hide one:
+The forbidden directions of spec 4.3 are enforced in three ways, so that a mistake fails early and
+a missed configuration cannot hide one. The architecture test sees every direction; the manifests
+and the lint rules catch most of them sooner:
 
 | Mechanism | Where | Catches |
 |---|---|---|
-| Manifests | `packages/*/package.json` | `contracts` and `core` do not list Electron or React, and an import of an undeclared package is a lint error. |
+| Manifests | `package.json` of each package and of each app | `contracts` and `core` do not list Electron or React, and an import of an undeclared package is a lint error. |
 | Lint rules | `biome.json` | Restricted imports per area, Node.js built-ins in the renderer and in `contracts`. Reported while editing. |
 | Architecture test | `scripts/dependency-rules.ts` and its test | Every import statement in every source file, and the manifests. Fails `pnpm test` and the CI `static` job. |
 
@@ -54,7 +55,8 @@ In addition, each area is type-checked against only the environment it runs in (
 
 Runs under plain Node.js. It has no module-level state: everything hangs off a `WorkspaceSession`, and
 everything it needs from outside is handed in (spec 4.4): a `FileSystem`, and an `Environment` with
-the clock, random IDs, host and process identity, a repeating timer, and a log function.
+the clock, random IDs, the identity of the host and of the process, whether another process is
+alive, the version of the app, timers, and a log function.
 
 ```mermaid
 flowchart TD
@@ -229,14 +231,14 @@ What makes a workspace of it:
 | `attachments/process.ts` | The three modes: download the uploads of every issue and make them its attachments, leave the references as they are, or take them out. |
 | `migration/generate.ts` | Checks and claims the destination, has the core write the workspace, opens it as the app does and compares it with what was meant, and removes exactly what was written when anything fails. |
 | `reporting/report.ts` | The report of a migration, as JSON with everything and as Markdown for a person. |
-| `migration/migrate.ts` | The run: preflight, extraction, mapping, the history, the dry run or the writing, the report. Everything of the outside world is given to it. |
-| `main.ts`, `cli.ts` | The arguments and the exit code; and the entry, which is the one place that touches the process. |
+| `migration/migrate.ts` | The run: preflight, extraction, mapping, the history, the dry run or the writing, the report. The program that is started as `gh`, the network, the clock, and the folders are given to it. |
+| `main.ts`, `cli.ts` | The arguments and the exit code; and the entry, where the migrator touches the process. The environment that `gh` is started with is read in `github/gh.ts`. |
 | `node-version.ts`, `pause.ts`, `console.ts` | What the entry needs of the process: the look at the Node.js it runs under, which is loaded before anything else; a pause that ends with the run; and output that may go unread without ending a migration. |
 
 The migrator writes no file of a workspace itself. It describes the workspace to `populateWorkspace`
 of the core ([ADR 0029](../_internal/adr/0029-a-workspace-written-in-one-go.md)) and writes only its
 two report files, into `.napkid/import/`. What it downloads waits in a temporary folder outside the
-workspace, and the core reads each file from there when it writes it. `pnpm migrator:build` makes
+workspace, and each file is read from there when the core writes it. `pnpm migrator:build` makes
 the program one file, `apps/migrator/dist/cli.js`, because Node.js cannot run the source of the core
 as it is. `pnpm package:migrator` makes of it the file that a release holds, with its notices at its
 end ([ADR 0033](../_internal/adr/0033-migrator-hardening-and-distribution-open-points.md)).
@@ -244,29 +246,35 @@ end ([ADR 0033](../_internal/adr/0033-migrator-hardening-and-distribution-open-p
 `spike/` holds the script of M1 that reads a real project and reports its shapes
 ([progress](../_internal/progress.md#m1---extraction-and-the-spike)).
 
-Tests replace the process with a function. `src/test-support/fake-github.ts` is a GitHub that
-answers the queries from a project a test describes, in pages as small as the test wants.
+Tests replace the process with a function, except those of the process runner, which start Node.js
+in the place of `gh`. `src/test-support/fake-github.ts` is a GitHub that answers the queries from
+a project a test describes, in pages as small as the test wants.
 
 ## Processes
 
 ```mermaid
 flowchart LR
   subgraph R ["Renderer (sandboxed)"]
-    UI["React components"] --> STORE["app store (Zustand)"]
+    UI["React components"] --> STORE["stores (Zustand)"]
   end
   subgraph P ["Preload"]
     API["window.napkid"]
   end
   subgraph M ["Main process"]
-    IPC["IPC handlers"]
+    IPC["IPC: calls answered, events sent"]
+    WS["workspace controller"]
+    CORE["storage core: one session"]
     PREFS["preferences store"]
     THEME["native color scheme"]
   end
+  UI --> API
   STORE --> API
   API --> IPC
+  IPC --> WS
+  WS --> CORE
   IPC --> PREFS
   IPC --> THEME
-  IPC -. theme changed .-> API
+  IPC -. events .-> API
 ```
 
 ### Main process: `apps/desktop/src/main`
@@ -278,7 +286,7 @@ Electron lives in a module that does not import Electron:
 |---|---|
 | `app-origin.ts` | What counts as the app's own content. |
 | `app-protocol.ts` | Serves the built renderer files from `napkid://app/`, confined to one directory. |
-| `attachment-protocol.ts` | Answers `napkid://attachments/<workspace>/<issue>/<file>` with an image of the open workspace, and everything else with "not found" ([ADR 0018](../_internal/adr/0018-attachments-protocol-and-import.md)). |
+| `attachment-protocol.ts` | Answers `napkid://attachments/<workspace>/<issue>/<file>` with an image of the open workspace, and everything else with a refusal: "not found", or "method not allowed" for a request that is no GET ([ADR 0018](../_internal/adr/0018-attachments-protocol-and-import.md)). |
 | `security/content-security-policy.ts` | The policy text for release and for development. |
 | `security/request-filter.ts` | Which requests of the session may proceed. |
 | `security/harden.ts` | Applies the above to the session and to every page (Electron glue). |
@@ -287,10 +295,10 @@ Electron lives in a module that does not import Electron:
 | `window-state.ts` | Where a window that was closed at a given place opens on the screens there are now: a place that is out of reach is left to the system, and the size is held between the smallest the app allows and the screen. |
 | `log-file.ts` | The log in `logs/` of the user-data directory: appended at once, two files of a megabyte at most, never the content of an issue (spec 12.13). A log that cannot be written stops nothing. |
 | `page-failure.ts` | The entry of the log for a page that failed while it was drawn, made from what the page reported: the kind of error and two stacks, and never its message (spec 12.15). |
-| `workspace-controller.ts` | The one open workspace: opens and closes sessions of the core, keeps the folders the user picked and the recent list, hands the calls of every group to the session, and turns session events into events for the window. It is also the only place that turns an issue ID, the name of an attachment, or the path of a Problem into an absolute path, for Reveal in file manager, Copy file path, and Open in editor, and the only place that reads a file from outside the workspace, when one is attached. A Problem is opened or revealed only by a path that the list of Problems holds at that moment, and only a regular file is handed to another program (spec 11.6). |
+| `workspace-controller.ts` | The one open workspace: opens and closes sessions of the core, keeps the folders the user picked and the recent list, hands the calls of every group to the session, and turns session events into events for the window. It is also the only place that turns an issue ID, the name of an attachment, or the path of a Problem into an absolute path, for Reveal in file manager, Copy file path, and Open in editor, and the only place that asks for a file from outside the workspace to be read, when one is attached. A Problem is opened or revealed only by a path that the list of Problems holds at that moment, and only a regular file is handed to another program (spec 11.6). |
 | `external-links.ts` | The whole path of a link from a click to the browser: check, question, hand-over (spec 14.6). |
 | `close-guard.ts` | Holds a closing window back while the page has unsaved text, and lets go when the page cannot answer. |
-| `menu.ts` | The application menu as a template. Help holds About, the log folder, and the releases page; the address of that page is known to `index.ts` alone and goes through `external-links.ts`. |
+| `menu.ts` | The application menu as a template. Help holds the log folder, the releases page, and About, which on macOS is in the application menu instead; the address of that page is known to `index.ts` alone and goes through `external-links.ts`. |
 | `window.ts`, `theme.ts` | The one window and its background color. |
 | `smoke-test.ts` | The self-check mode used by the [packaged smoke test](testing.md#packaged-smoke-test). |
 
@@ -321,7 +329,7 @@ The groups so far (`packages/contracts/src/app.ts` and `calls.ts`):
 | Group | Calls | Events |
 |---|---|---|
 | `app` | `getInfo`, `getPreferences`, `setPreference`, `openExternalLink`, `setCloseGuard`, `answerCloseRequest`, `reportPageFailure` | theme changed; a command from the menu; the window is asked to close |
-| `workspace` | `getState`, `chooseFolder`, `create`, `open`, `close`, `refresh`, `getProblems`, `chooseStatus`, `forgetRecent`, `getConfigUsage`, `updateConfig`, `retryPending` | state changed, which is also how a new configuration arrives and how the window learns that a change waits for a file; stopped; problems changed; the menu asks for a recent workspace; how far a change that rewrites issues has come |
+| `workspace` | `getState`, `chooseFolder`, `create`, `open`, `close`, `refresh`, `getProblems`, `chooseStatus`, `forgetRecent`, `getConfigUsage`, `updateConfig`, `retryPending`, `openProblem`, `revealProblem` | state changed, which is also how a new configuration arrives and how the window learns that a change waits for a file; stopped; problems changed; the menu asks for a recent workspace; how far a change that rewrites issues has come |
 | `issues` | `listActive`, `get`, `create`, `applyChange`, `move`, `reveal`, `copyPath` | an issue was added, changed, or removed, with the version of its file |
 | `attachments` | `list`, `choose`, `importFiles`, `delete`, `reveal` | the files of an issue changed |
 | `history` | `listRevisions`, `getRevision`, `restoreRevision` | - |
@@ -339,8 +347,10 @@ Two rules shape them:
   and its file name, and only a name that the list of that issue shows is acted on. A file to attach
   comes from the system dialog, shown in the main process, or as a dropped or pasted file whose path
   the preload script asks Electron for and passes on; the page holds neither.
-- An event says that something changed, not what (spec 13.3). The window asks for the list again,
-  once per burst of events.
+- An event about issues, attachments, the archive and the trash, or Problems says that something
+  changed, not what it is now (spec 13.3). The window asks for the list again, once per burst of
+  events. The events for the state of the workspace, the theme, and the progress of a long change
+  carry the new value.
 
 A menu item that needs a dialog of the window (New Workspace, Open Workspace, Close Workspace, Open
 Recent) is sent to the window and runs the same flow as the button there, because the window may have
@@ -370,7 +380,7 @@ Spec 14.2 and 14.3, as implemented:
   allows its development server and the developer tools; a release build does not contain a
   development server address at all, because it is decided at build time.
 - The content policy lets images come from the app and from the attachment protocol, and from nowhere
-  else.
+  else. In development it also allows images from `data:` addresses.
 - Background networking of the runtime is switched off by command-line switches.
 - Packaged builds have their fuses set ([ADR 0002](../_internal/adr/0002-packaging-and-bundling.md)).
 
@@ -393,7 +403,7 @@ against a fake API without touching globals.
 
 | Store | Holds |
 |---|---|
-| `stores/app-store.ts` | The app info and a projection of the theme preference. |
+| `stores/app-store.ts` | The app info, a projection of two preferences (the theme, and the order of updates an issue view starts with), and the last failure. |
 | `stores/workspace-store.ts` | The open workspace as the window knows it: configuration, recent list, issue summaries, Problems, the last failure, and the order of the cards while a move is on its way to disk. A projection: the core is authoritative, and the store asks again when told that something changed. |
 | `stores/ui-store.ts` | What the window shows and how: the tabs and which one shows, the issue in the side panel and its width, quick find, filters, sort, collapsed columns, the order of updates that was chosen for an open issue, and what is looked for in the Archive and in the Trash. Session-only, and reset when another workspace opens. The width alone outlives the session: `app/panel-width.ts` reads it from the preferences at the start and writes it back half a second after it stopped changing. |
 | `stores/issue-store.ts` | The issues that a panel or a tab shows, by ID: the issue as last read, whether its file is still available, one draft per text that is being edited (the description, each update, the update being written), the files and the revisions once a view has asked for them, and the last failure. It decides what a change on disk means for a draft (spec 11.5), writes and removes the emergency drafts, holds the drafts found after a crash, and knows where the cursor was last, so that a reference to an attachment goes there. |
@@ -403,7 +413,7 @@ against a fake API without touching globals.
 
 `app/PageFailure.tsx` stands around the whole page and is what the window shows when anything
 inside fails while it is drawn (spec 12.15); it uses no store. It reports where the failure was to
-the main process for the log, through the one call it is handed, and leaves the message of the error
+the main process for the log, through a call it is handed, and leaves the message of the error
 out of the report.
 
 `app/navigation.ts` ties the stores together for everything that moves between views or could lose
@@ -422,7 +432,7 @@ after that, with the issues that are in Write mode: only the window knows those
 | `features/theme` | The theme switcher. |
 | `features/issue` | The issue view, shown by the side panel and by a tab: title and status, the fields, the description, the updates, the attachments, and the history. `MarkdownRegion.tsx` is one text with Preview and Write, its conflict notice, and Save and Cancel; the description, every update, and the new update are each one. `MarkdownEditor.tsx` is CodeMirror in a shadow tree ([ADR 0015](../_internal/adr/0015-editor-in-a-shadow-tree.md)); `MarkdownPreview.tsx` renders Markdown under the safety rules of spec 14.4 and 14.6 and shows attached images. `History.tsx` has Activity and Versions; `history-model.ts` puts revisions into words; `DiffView.tsx` is the difference between two revisions ([ADR 0019](../_internal/adr/0019-difference-view.md)). |
 | `features/lifecycle` | The Archive tab and the Trash tab with their find box (`StoredLists.tsx`), the read-only view of an archived or trashed issue with the way back, the dialog that asks for a replacement status or priority, the confirmation before a permanent deletion (`StoredIssue.tsx`), and the notice after automatic archiving. The issue view shows the read-only view in place of an issue that has left the board for the archive or the trash. |
-| `features/settings` | The Settings tab (`SettingsView.tsx`): the form over the configuration with its one Save, the lists of statuses and priorities with the question that a deletion in use needs (`Options.tsx`), tags with rename and merge (`Tags.tsx`), the versions of the configuration with preview and restore (`ConfigHistory.tsx`), and the theme. `model.ts` holds what the view works out for itself: IDs for new options, what a save rewrites, the wording. |
+| `features/settings` | The Settings tab (`SettingsView.tsx`): the form over the configuration with its one Save, the lists of statuses and priorities with the question that a deletion in use needs (`Options.tsx`), tags with rename and merge (`Tags.tsx`), the versions of the configuration with preview and restore (`ConfigHistory.tsx`), and the two preferences of this computer: the theme and the order of updates (`UpdatesOrderSwitcher.tsx`). `model.ts` holds what the view works out for itself: IDs for new options, what a save rewrites, the wording. |
 | `features/recovery` | The banner that offers drafts found after a crash, the one that says a change is recorded and waits for a file, with Try again (`PendingChange.tsx`, spec 10.4), and the screen for a change that could not be finished when the workspace was opened (`InterruptedChange.tsx`, spec 10.5). |
 | `features/prompts` | The dialog for the question that is waiting. |
 

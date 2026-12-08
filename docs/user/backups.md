@@ -13,5 +13,5 @@ against a drive that fails or a workspace folder that is deleted.
 A copy is a complete workspace. To use one, open it in napkid like any other workspace
 ([opening](workspaces.md#opening)). It opens on Windows, macOS, and Linux alike.
 
-The preferences of the app (recent workspaces, window, theme) are not in a workspace and need no
-backup: a workspace opens without them.
+The preferences of the app, such as the list of recent workspaces and the theme, are not in a
+workspace and need no backup: a workspace opens without them.

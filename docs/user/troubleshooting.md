@@ -9,7 +9,8 @@ About two seconds after you stop typing in a description or an update, napkid ke
 unsaved text in `.napkid/recovery/drafts/`. Saving or discarding the text removes the copy. If the
 app or the computer stops before that, the copy is still there.
 
-The next time the workspace opens, the board lists such texts under **Recovered drafts**:
+The next time the workspace opens, a notice above the board says that text was kept, and lists
+each such text:
 
 - **Recover** puts the text back into the editor of its issue. The file changes only when you save.
 - **Show text** shows it, to read and to copy.
@@ -32,7 +33,7 @@ attention, and **Problems**, at the top of the window, shows the number.
 |---|---|
 | The header cannot be read, or `id`, `title`, or `status` is missing or of the wrong kind | Correct the file in an editor. The entry names the line where it can. |
 | The name of the file and its `id` differ, or the name is not the six-digit form (`42.md`) | Rename the file, or correct the `id`. napkid never renames a file. |
-| Two files have the same number | Give one of them a number that was never in use. Every file with that number is listed. |
+| Two files have the same number | Give one of them a number that was never in use. Each of them in the workspace folder is listed; one in the archive or in the trash is named in the entry of the other. |
 | The markers of napkid in the text are missing in part, doubled, or out of order | Correct them ([format](../workspace-format.md)). A file with no markers at all is fine. |
 | The status is not one of the workspace | **Choose status** and **Apply**, here in the list. |
 | The file is not valid UTF-8, or cannot be read | Save it as UTF-8; check the permissions. |
@@ -40,8 +41,9 @@ attention, and **Problems**, at the top of the window, shows the number.
 | `.napkid/config.yaml` is not valid | Correct it. Until then the last valid configuration stays in force. |
 
 Each entry offers **Retry** (look at the file again), **Open in editor** (the program your system
-has for the file), and **Reveal in file manager**. **Check the workspace again** looks at
-everything. A file that is corrected leaves the list and returns to the board by itself.
+has for the file; not offered for a symbolic link, which napkid never follows), and **Reveal in
+file manager**. **Check the workspace again** looks at everything. A file that is corrected leaves
+the list and returns to the board by itself.
 
 A Warning is less: the issue is on the board, with a badge, and can be edited. It says that a value
 in the file is not usable, such as a priority the workspace does not have, a due date that is not a

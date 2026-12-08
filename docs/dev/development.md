@@ -32,7 +32,7 @@ is more than one command is a small Node.js program in `scripts/`, so that no sh
 | `pnpm test` | Unit, component, and tooling tests (Vitest). |
 | `pnpm test:coverage` | The same, with a coverage report in `coverage/`. |
 | `pnpm test:e2e` | Build, then run the end-to-end tests against the built app (Playwright). |
-| `pnpm check:deps` | The architecture test of the package boundaries and of the offline rule. Part of `pnpm test`. |
+| `pnpm check:deps` | The tests of the tooling (`scripts/*.test.ts`), among them the architecture test of the package boundaries and of the offline rule. Part of `pnpm test`. |
 | `pnpm check:docs` | Fail on a non-ASCII character in `README.md`, `SECURITY.md`, or `docs/`, and on a path under `docs/` that a file names and that is not there ([below](#links-and-paths-of-the-documents)). |
 | `pnpm check:links` | Follow every link between the documents, with lychee ([below](#links-and-paths-of-the-documents)). It needs lychee installed and is not part of `pnpm check`. |
 | `pnpm package` | Build, write the third-party notices, create the distributable artifacts for the current OS in `apps/desktop/release`, then make the file of the migrator as `pnpm package:migrator` does. |

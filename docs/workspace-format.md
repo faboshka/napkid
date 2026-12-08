@@ -5,7 +5,8 @@ come from [the specification](_internal/spec.md), sections 5 to 10; this page is
 look things up in. Where the two disagree, the specification is right and this page has a bug.
 
 A workspace is a directory. Everything in it is plain text except attachments. Nothing in it names
-the computer or the place it is stored in, so the directory can be copied as it is.
+the place it is stored in, and only the lock of a workspace that is open names the computer
+([Lock](#lock)), so the directory can be copied as it is.
 
 ## Layout
 
@@ -138,7 +139,7 @@ What napkid writes:
 ### Body and markers
 
 A marker is a whole line starting in the first column, outside any fenced code block. Spaces and tabs
-inside the comment may vary; nothing else may.
+inside the comment and after it may vary; nothing else may.
 
 ```text
 <!-- napkid:description:start -->
@@ -154,8 +155,8 @@ inside the comment may vary; nothing else may.
 - A body with no marker at all is valid: the whole body is the description. The first change napkid
   makes to such a file wraps the body in the standard structure and writes the missing `rank`,
   `created_at`, and `updated_at`.
-- An update needs an `id` (any text without a double quote, unique in the file) and an `at`. Unknown
-  attributes are kept. Attributes on other markers are not allowed.
+- An update needs an `id` (any text that is not empty and has no double quote in it, unique in the
+  file) and an `at`. Unknown attributes are kept. Attributes on other markers are not allowed.
 - A line that resembles a marker but is not one (a misspelled name, leading spaces, text after it) is
   ordinary text. If that leaves the structure incomplete, the file is a Problem, and the message names
   the lines that look like markers.
@@ -210,8 +211,8 @@ The text of an issue refers to an attachment relative to the issue file, with fo
   backslash, `%`, `#`, and `?` are percent-encoded. napkid reads a destination with or without that.
 - The file name has to match exactly, in case too. A reference to a file that is not there is a
   Warning (`attachment-missing`), not an error.
-- napkid shows PNG, JPEG, GIF, and WebP files inline (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`).
-  Every other file is a link.
+- napkid shows PNG, JPEG, GIF, WebP, and SVG files inline (`.png`, `.jpg`, `.jpeg`, `.gif`,
+  `.webp`, `.svg`). Every other file is a link.
 
 File names that napkid gives to files it adds: the name the file had, in Unicode NFC, with
 `< > : " / \ | ? *` and control characters replaced by `_`, without dots and spaces at its end, with
@@ -236,8 +237,9 @@ does not know, the order of keys, quoting, spacing, line endings, a byte-order m
   belong to it: they move with it, and they are removed with it.
 - A new option is written like the first one of its list: on one line in braces, or on lines of
   its own. A list on one line stays on one line. An emptied list is written as `[]`.
-- Names are written plain when they are plain ASCII words and no YAML keyword, in double quotes
-  otherwise. Colors are always quoted. The field mode `off` is written as `"off"`.
+- The name of the workspace is always written in double quotes. The name of an option is written
+  plain when it is plain ASCII words and no YAML keyword, in double quotes otherwise. Colors are
+  always quoted. The field mode `off` is written as `"off"`.
 - A file napkid cannot change without changing something else in it, such as a value that an
   alias elsewhere refers to, is left alone, and the change is refused.
 
@@ -317,10 +319,11 @@ is, and an archived issue can be read in any Markdown tool. The history does not
 - Deleting a trashed issue for good removes `.napkid/trash/<id>.md`, its attachment folder there,
   `.napkid/history/<id>/`, and its drafts. Its ID is not given to another issue: `next_id` in
   `state.json` only grows.
-- napkid lists and moves only files under their canonical names. A file in these folders that it
-  cannot read as the issue its name stands for is listed with the reason and is not repaired. A
-  symbolic link there is never followed, moved, or removed. Other programs are not meant to change
-  these folders; what is found in them is judged when it is used.
+- napkid uses and moves only files under their canonical names. A file in these folders whose
+  name is a number in another form, or that it cannot read as the issue its name stands for, is
+  listed with the reason and is not repaired. A symbolic link there is never followed, moved, or
+  removed. Other programs are not meant to change these folders; what is found in them is judged
+  when it is used.
 
 ## History
 
@@ -422,8 +425,8 @@ the next time the folder is opened.
 
 ## Recovery
 
-The content of `.napkid/recovery/` belongs to napkid and its format is not part of this contract. Two
-things are worth knowing:
+The content of `.napkid/recovery/` belongs to napkid and its format is not part of this contract.
+Three things are worth knowing:
 
 - `transactions/` is empty unless an operation was interrupted. napkid finishes or discards what it
   finds there the next time it opens the workspace.

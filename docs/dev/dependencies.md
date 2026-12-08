@@ -14,13 +14,13 @@ Everything the packaged app contains besides its own code. All of it is bundled 
 | `yaml` | core | Parses YAML 1.2 with source positions: the frontmatter of issue files and `config.yaml` ([ADR 0006](../_internal/adr/0006-frontmatter-edits-by-source-range.md)). Pure JavaScript, no dependencies of its own. | ISC |
 | `react`, `react-dom` | renderer | User interface. | MIT |
 | `zustand` | renderer | Renderer state. | MIT |
-| `radix-ui` | renderer | Accessible primitives behind the shadcn/ui components (currently the toggle group). | MIT |
+| `radix-ui` | renderer | Accessible primitives behind the shadcn/ui components (the toggle and the toggle group). | MIT |
 | `class-variance-authority` | renderer | Variant class names in shadcn/ui components. | Apache-2.0 |
 | `clsx` | renderer | Conditional class names (the `cn` helper). | MIT |
 | `tailwind-merge` | renderer | Resolves conflicting Tailwind classes (the `cn` helper). | MIT |
 | `lucide-react` | renderer | Icons. | ISC |
 | `@dnd-kit/core`, `@dnd-kit/sortable`, `@dnd-kit/utilities` | renderer | Dragging cards with the pointer and the keyboard ([ADR 0012](../_internal/adr/0012-drag-and-drop.md)). | MIT |
-| `@codemirror/state`, `@codemirror/view`, `@codemirror/commands`, `@codemirror/language`, `@codemirror/lang-markdown`, `@lezer/highlight` | renderer | The Markdown editor: CodeMirror 6, taken as its parts and not as the bundle that also brings search, completion, and linting ([ADR 0015](../_internal/adr/0015-editor-in-a-shadow-tree.md)). `@lezer/highlight` names the syntax elements that the editor's theme styles. | MIT |
+| `@codemirror/state`, `@codemirror/view`, `@codemirror/commands`, `@codemirror/language`, `@codemirror/lang-markdown`, `@lezer/highlight` | renderer | The Markdown editor ([ADR 0015](../_internal/adr/0015-editor-in-a-shadow-tree.md)): CodeMirror 6, taken as its parts and not as the `codemirror` package, which also switches on search, completion, and linting. The packages for completion and linting are installed all the same, through `@codemirror/lang-markdown`; the editor uses neither. `@lezer/highlight` names the syntax elements that the editor's theme styles. | MIT |
 | `@codemirror/merge` | renderer | The difference between two revisions, read-only, in the editor that is already there ([ADR 0019](../_internal/adr/0019-difference-view.md)). The spec names it for this. It brings no package that the editor had not brought. | MIT |
 | `react-markdown`, `remark-gfm` | renderer | Rendering a description as GitHub-flavored Markdown. It builds elements and never parses HTML from the text ([ADR 0016](../_internal/adr/0016-external-links-are-confirmed-in-the-main-process.md)). | MIT |
 
@@ -36,8 +36,8 @@ micromark, mdast, hast).
 
 Licenses outside the list of spec section 17 need a note here:
 
-- `tslib`, 0BSD, reached through `radix-ui`. 0BSD is a permissive license without an attribution
-  requirement; it places no condition on distributing the app.
+- `tslib`, 0BSD, reached through `radix-ui` and the dnd-kit packages. 0BSD is a permissive license
+  without an attribution requirement; it places no condition on distributing the app.
 
 ### Checks before adoption
 

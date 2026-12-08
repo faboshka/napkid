@@ -43,7 +43,8 @@ pnpm smoke:migrator
 with its license and the notices of what is built into it at its end. `pnpm package` does the same
 after it has packaged the app. `pnpm smoke:migrator` copies that file to a folder outside the
 repository and starts it there: its version, its help, arguments it cannot use, an output that
-exists, a program started in the place of `gh`, and a Node.js that is too old.
+exists, a program started in the place of `gh`, a `gh` that is not there, and a Node.js that is
+too old.
 
 The version in `package.json` and in `src/version.ts` is that of the app. A release of napkid holds
 the file as one of its files; there is no release of the migrator alone.
@@ -60,8 +61,10 @@ the file as one of its files; there is no release of the migrator alone.
 | `src/test-support` | A GitHub that exists only in the tests. |
 | `spike` | The script of the first phase that reads a real project and reports its shapes. |
 
-`src/cli.ts` is the entry and the one place that touches the process. Everything else is given what
-it needs of the outside world, so the tests replace it.
+`src/cli.ts` is the entry. It gives the rest the program that is started as `gh`, the network, the
+clock, and the folders, so the tests replace them. Two things read the process themselves: the
+check of the Node.js version, which is loaded first, and the environment that `gh` is started
+with. Files are real in the tests too.
 
 ## Tests
 
@@ -70,8 +73,8 @@ pnpm exec vitest run --project migrator
 ```
 
 They are part of `pnpm check`. Nothing in them reaches GitHub: the process that would be `gh` is a
-function, except in one test that starts Node.js in its place. A scenario of the specification
-carries its name in the title of its test, as `MIG-A`.
+function, except in the tests of the process runner, which start Node.js in its place. A scenario
+of the specification carries its name in the title of its test, as `MIG-A`.
 
 ## Rules
 

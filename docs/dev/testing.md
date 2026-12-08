@@ -11,11 +11,12 @@ tests that exist and how they are written.
 | Fault injection: core | `packages/core/src/**/*.test.ts`, against the in-memory and fault-plan filesystems | `pnpm test` |
 | Integration: core on real directories | `packages/core/src/integration/*.test.ts` | `pnpm test` |
 | Unit and integration: main process | `apps/desktop/src/main/**/*.test.ts` | `pnpm test` |
-| Component: renderer | `apps/desktop/src/renderer/**/*.test.tsx` | `pnpm test` |
+| Unit and component: renderer | `apps/desktop/src/renderer/**/*.test.{ts,tsx}` | `pnpm test` |
 | Unit: migrator | `apps/migrator/src/**/*.test.ts`, `apps/migrator/spike/*.test.ts`. Nothing reaches GitHub: the process is replaced by a function, except in the tests of the process runner, where the Node.js executable stands in for `gh`. The GitHub of the tests (`src/test-support/fake-github.ts`) behaves as GitHub was seen to: it leaves archived items out of a list and of its count unless the query asks for them. A whole migration is tested from the command line to the folder (`src/main.test.ts`): the folders are real temporary ones, written through the core, and opened again through the core as the app would | `pnpm test` |
 | Tooling and architecture | `scripts/*.test.ts` | `pnpm test`, `pnpm check:deps` |
 | End-to-end | `apps/desktop/e2e/*.spec.ts` | `pnpm test:e2e` |
 | Packaged smoke | `scripts/smoke-packaged.ts` | `pnpm package`, then `pnpm smoke:packaged` |
+| Smoke of the migrator | `scripts/smoke-migrator.ts` | `pnpm package:migrator`, then `pnpm smoke:migrator` |
 | Performance smoke | `apps/desktop/perf/*.perf.ts` | `pnpm perf` |
 
 One test or one file: `pnpm exec vitest run <path> -t "<part of the title>"`. For end-to-end tests,
@@ -27,20 +28,25 @@ build first, then `pnpm --filter @napkid/desktop exec playwright test -g "<part 
   letter (`scenario S: ...`). Search for the ID to find the tests. A scenario of the migrator is
   `MIG-A` to `MIG-M`, and `MIG read-only` marks the tests that it never writes to GitHub
   ([migrator spec 28.5, 33](../_internal/github-migrator-spec.md#33-required-acceptance-scenarios)).
-- Tests are deterministic: no sleeps, no shared state, no dependence on the order of tests.
+- Tests are deterministic: no shared state, no dependence on the order of tests, and no sleep to
+  let something finish. A test waits a fixed, short time in two cases only: to show that something
+  does not happen (a script that must not run, a window that must not open), and to see the real
+  timer of the core fire (`environment.test.ts`).
 - Tests that touch the filesystem use a real temporary directory of their own and remove it.
 - The main process is tested without Electron. Logic lives in modules that do not import Electron, and
   the Electron glue is thin enough to be covered by the end-to-end tests.
-- Component tests render the whole `<App>` against `createFakeApi()`
-  (`apps/desktop/src/renderer/test/fake-api.ts`), which behaves like the main process: it stores the
+- Component tests render the whole `<App>` against `createFakeApi()`, except those of a part with
+  behavior of its own, which render that part alone: the editor, the preview, the difference view,
+  the menu, and the screen of a page that failed. The fake API is
+  `apps/desktop/src/renderer/test/fake-api.ts`, which behaves like the main process: it stores the
   preference and sends the theme event, holds a workspace with issues, descriptions, updates,
-  attachments, revisions, drafts, and Problems, answers the calls, and can be told to fail or to hold
-  back the next call of a name. It applies a change the way the core does: against the value, the
-  description, or the update the caller saw, with `ISSUE_CONFLICT` and the current issue when that is
-  out of date. Every change it stores adds a revision, and a restore asks for a replacement of a
-  status or a priority that the workspace does not have. A test changes, deletes, breaks,
-  and repairs an issue "from outside" through it, and the window is told as the watcher would tell
-  it. They find elements by role and name, like a user would.
+  attachments, revisions, drafts, and Problems, answers the calls, and can be told to fail or to
+  hold back the next call of a name. It applies a change the way the core does: against the value,
+  the description, or the update the caller saw, with `ISSUE_CONFLICT` and the current issue when
+  that is out of date. Every change it stores adds a revision, and a restore asks for a replacement
+  of a status or a priority that the workspace does not have. A test changes, deletes, breaks, and
+  repairs an issue "from outside" through it, and the window is told as the watcher would tell it.
+  They find elements by role and name, like a user would.
 - The stores and the navigation layer are also tested without React, against the same fake API. The
   two-second delay of the emergency draft is tested there with a clock the test moves.
 - The Markdown editor lives in a shadow tree, where queries by role do not look.
