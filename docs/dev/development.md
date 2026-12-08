@@ -33,7 +33,7 @@ is more than one command is a small Node.js program in `scripts/`, so that no sh
 | `pnpm test:coverage` | The same, with a coverage report in `coverage/`. |
 | `pnpm test:e2e` | Build, then run the end-to-end tests against the built app (Playwright). |
 | `pnpm check:deps` | The tests of the tooling (`scripts/*.test.ts`), among them the architecture test of the package boundaries and of the offline rule. Part of `pnpm test`. |
-| `pnpm check:docs` | Fail on a non-ASCII character in `README.md`, `SECURITY.md`, or `docs/`, and on a path under `docs/` that a file names and that is not there ([below](#links-and-paths-of-the-documents)). |
+| `pnpm check:docs` | Fail on a non-ASCII character in `README.md`, `SECURITY.md`, or `docs/`, on a path under `docs/` that a file names and that is not there ([below](#links-and-paths-of-the-documents)), and on a wrapped paragraph in the notes of a release ([Conventions](#conventions)). |
 | `pnpm check:links` | Follow every link between the documents, with lychee ([below](#links-and-paths-of-the-documents)). It needs lychee installed and is not part of `pnpm check`. |
 | `pnpm package` | Build, write the third-party notices, create the distributable artifacts for the current OS in `apps/desktop/release`, then make the file of the migrator as `pnpm package:migrator` does. |
 | `pnpm smoke:packaged` | Run the packaged build for this machine through the [packaged smoke test](testing.md#packaged-smoke-test). |
@@ -163,6 +163,12 @@ Each area has its own project, so that it sees only the environment it runs in:
   throws across IPC.
 - Formatting is Biome's, with line width 120 and no semicolons. Markdown is not formatted by a tool
   ([ADR 0001](../_internal/adr/0001-lint-and-format-with-biome.md)); wrap prose at about 100 columns.
+- The notes of a release, `docs/releases/<version>.md`, are the exception: one line for each
+  paragraph and each item of a list, however long. GitHub shows the text of a release with every
+  line break of the file, so wrapped notes come out as short lines there. `pnpm check:docs` fails
+  on a line that goes on with the one before it; a line break that is meant is written with a
+  backslash at the end of the line. Code goes into a fenced block, and each row of a table begins
+  with a pipe ([ADR 0038](../_internal/adr/0038-notes-of-a-release-one-line-for-each-paragraph.md)).
 - Everything must work on Windows: `node:path` for paths, no assumption about case sensitivity, no
   shell syntax in scripts.
 - In the core, paths inside a workspace are relative strings with forward slashes, and only

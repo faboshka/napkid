@@ -2249,6 +2249,11 @@ same place from both (ADR 0036).
   configuration, `CLAUDE.md`, and the documents. ADRs, notes, and the progress file are left out:
   they name a file by the path it had when they were written
   ([ADR 0037](adr/0037-links-and-named-paths-are-checked.md)).
+- The notes of a release (16.3) have one line for each paragraph and each item of a list, and are
+  not wrapped as the other documents are. GitHub shows the text of a release with every line break
+  of the file, where it joins the lines of a file of the repository. A step of `pnpm check:docs`
+  fails on a line that goes on with the one before it
+  ([ADR 0038](adr/0038-notes-of-a-release-one-line-for-each-paragraph.md)).
 - The owner is named under `docs/_internal/` only. A page for users or for developers that needs a
   role says "the maintainer", and who decided what, and when, is told by the records. `CLAUDE.md`
   and the skills under `.claude/` are instructions to the assistant, and no documents in this

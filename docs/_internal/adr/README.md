@@ -44,3 +44,4 @@ for its status; a later record supersedes it. Start a new one from
 | [0035](0035-a-readme-that-shows-the-app.md) | A README that shows the app: the icon, one picture, and a few lines on what napkid is | Accepted |
 | [0036](0036-documents-sorted-by-reader.md) | The documents are sorted by reader: for users, for developers, and the papers of the project | Accepted |
 | [0037](0037-links-and-named-paths-are-checked.md) | Links and named paths are checked: lychee for the links, a check of our own for paths in plain text | Accepted |
+| [0038](0038-notes-of-a-release-one-line-for-each-paragraph.md) | The notes of a release have one line for each paragraph, and a check says so: GitHub shows the text of a release with every line break | Accepted |
