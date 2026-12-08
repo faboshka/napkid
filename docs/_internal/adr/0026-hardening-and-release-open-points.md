@@ -131,7 +131,7 @@ The lock:
   was built first. It costs less, and the list is a guess that can miss a change which breaks the
   packaged app. The owner preferred to run it every time.
 - A second required check on GitHub for a workflow of its own: the branch rule names one check,
-  and what blocks a merge is decided by a commit and not by a setting ([ci.md](../ci.md#the-required-check)).
+  and what blocks a merge is decided by a commit and not by a setting ([ci.md](../../dev/ci.md#the-required-check)).
   So the packaging is called from `ci`.
 - The icon in Git LFS: the files are well under a megabyte and change rarely, and LFS would add a
   step to every clone and to the workflows that package. The owner settled on plain Git.
@@ -148,8 +148,8 @@ The lock:
 - The self-check mode is production code and has grown. It has to keep working, and what the page
   does in it must stay what a user can do.
 - A change to what the app writes changes the list of scenario L. It is written anew on purpose
-  ([testing.md](../testing.md#the-portable-workspace-scenario-l)) and reviewed with the change.
+  ([testing.md](../../dev/testing.md#the-portable-workspace-scenario-l)) and reviewed with the change.
 - A new license among the dependencies stops `pnpm package` until someone has read it.
 - Releasing takes a version in `apps/desktop/package.json`, notes, and a tag
-  ([ci.md](../ci.md#release)).
+  ([ci.md](../../dev/ci.md#release)).
 - After the drawing of the icon changes, `pnpm icons` is run and the pictures are committed.

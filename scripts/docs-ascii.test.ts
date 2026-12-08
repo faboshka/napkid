@@ -42,15 +42,15 @@ describe("allow-list", () => {
   })
 
   it("allows a listed character in the listed file only", () => {
-    const allowList = parseAllowList("# names\ndocs/user/names.md U+00E9\n")
-    expect(isAllowed(allowList, "docs/user/names.md", "U+00E9")).toBe(true)
-    expect(isAllowed(allowList, "docs/user/names.md", "U+00E8")).toBe(false)
-    expect(isAllowed(allowList, "docs/other.md", "U+00E9")).toBe(false)
+    const allowList = parseAllowList("# names\ndocs/user/issues.md U+00E9\n")
+    expect(isAllowed(allowList, "docs/user/issues.md", "U+00E9")).toBe(true)
+    expect(isAllowed(allowList, "docs/user/issues.md", "U+00E8")).toBe(false)
+    expect(isAllowed(allowList, "docs/README.md", "U+00E9")).toBe(false)
   })
 
   it("rejects a line it cannot read, so a typing mistake cannot silently allow nothing", () => {
-    expect(() => parseAllowList("docs/a.md")).toThrow(/line 1/)
-    expect(() => parseAllowList("docs/a.md e-acute")).toThrow(/line 1/)
-    expect(() => parseAllowList("# ok\ndocs/a.md U+e9")).toThrow(/line 2/)
+    expect(() => parseAllowList("docs/README.md")).toThrow(/line 1/)
+    expect(() => parseAllowList("docs/README.md e-acute")).toThrow(/line 1/)
+    expect(() => parseAllowList("# ok\ndocs/README.md U+e9")).toThrow(/line 2/)
   })
 })

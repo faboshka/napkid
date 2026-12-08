@@ -1,8 +1,8 @@
 # Workspace format
 
-The on-disk format of a napkid workspace, for people and tools that read or write one. The rules come
-from [the specification](spec.md), sections 5 to 10; this page is the reference to look things up in.
-Where the two disagree, the specification is right and this page has a bug.
+The on-disk format of a napkid workspace, for people and tools that read or write one. The rules
+come from [the specification](_internal/spec.md), sections 5 to 10; this page is the reference to
+look things up in. Where the two disagree, the specification is right and this page has a bug.
 
 A workspace is a directory. Everything in it is plain text except attachments. Nothing in it names
 the computer or the place it is stored in, so the directory can be copied as it is.
@@ -223,9 +223,9 @@ have any name the file system allows.
 
 ## config.yaml
 
-See [spec 7.1](spec.md#71-configyaml) for the full example and [7.2](spec.md#72-validation) for the
-rules. `schema_version` is 1. A workspace with a higher number is not opened by this version, and
-nothing in it is changed.
+See [spec 7.1](_internal/spec.md#71-configyaml) for the full example and
+[7.2](_internal/spec.md#72-validation) for the rules. `schema_version` is 1. A workspace with a
+higher number is not opened by this version, and nothing in it is changed.
 
 napkid changes the file in place. What it does not change stays byte for byte: comments, keys it
 does not know, the order of keys, quoting, spacing, line endings, a byte-order mark.
@@ -352,9 +352,9 @@ copy of the issue file, and `<revision>.json`:
 Revisions are never changed. A snapshot that no longer has its `content_hash`, and a revision whose
 metadata is missing or cannot be read, are shown as damaged and are never restored. Restoring a
 revision adds a new one and leaves the others as they are. The newest snapshot is byte-identical to
-the issue file after every change napkid makes. When a file was edited by another program, napkid records the file as it found
-it as a revision with source `external` before writing its own change; for a file without history
-that first revision carries `issue_created`.
+the issue file after every change napkid makes. When a file was edited by another program, napkid
+records the file as it found it as a revision with source `external` before writing its own change;
+for a file without history that first revision carries `issue_created`.
 
 Hashes elsewhere use the same form. The hash of a description or an update is taken over its text
 with LF line endings.
@@ -362,8 +362,8 @@ with LF line endings.
 ## A workspace that another program wrote
 
 A program can write a whole workspace, as the GitHub migrator does
-([its specification](github-migrator-spec.md)). Such a workspace is an ordinary one. What tells it
-apart is in places that napkid keeps and never reads:
+([its specification](_internal/github-migrator-spec.md)). Such a workspace is an ordinary one. What
+tells it apart is in places that napkid keeps and never reads:
 
 - A key of the frontmatter that napkid does not know. The migrator writes `github`, which says
   where the issue comes from:

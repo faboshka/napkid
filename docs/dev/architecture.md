@@ -1,7 +1,8 @@
 # Architecture
 
-How the code is organized today. The target design is [spec section 4](spec.md#4-architecture); this
-page describes what exists and where to find it. Decisions and their reasons are in [adr/](adr/README.md).
+How the code is organized today. The target design is
+[spec section 4](../_internal/spec.md#4-architecture); this page describes what exists and where to
+find it. Decisions and their reasons are in [adr/](../_internal/adr/README.md).
 
 ## Packages
 
@@ -21,7 +22,7 @@ flowchart TD
 | `packages/contracts` | Error codes, the result envelope, channel names, the schemas of the `app` calls, the type of the preload API; the value rules of the issue fields, the schema of the configuration, and the shapes of issues, changes, Problems, and Warnings. Depends on Zod only. |
 | `packages/core` | The storage core: reading and editing issue files, configuration, transactions, lock, workspace session. See [below](#the-storage-core-packagescore). The app uses its durable write for the preferences file. |
 | `apps/desktop` | The Electron app: `src/main`, `src/preload`, `src/renderer`, end-to-end tests in `e2e`. |
-| `apps/migrator` | The GitHub migrator, a program of its own ([specification](github-migrator-spec.md)). It reads a GitHub Project through the GitHub CLI and has the core write the workspace. See [below](#the-migrator-appsmigrator). Depends on the core, the contracts, Zod, and `yaml`. |
+| `apps/migrator` | The GitHub migrator, a program of its own ([specification](../_internal/github-migrator-spec.md)). It reads a GitHub Project through the GitHub CLI and has the core write the workspace. See [below](#the-migrator-appsmigrator). Depends on the core, the contracts, Zod, and `yaml`. |
 
 Workspace packages are consumed as TypeScript source; nothing is built before it is imported.
 
@@ -91,11 +92,11 @@ flowchart TD
 | `markdown/` | Line splitting, code fences, markers, the regions of a body, the content check W4. |
 | `issues/` | File name and ID rules, frontmatter reading and editing, the issue file as a whole with its updates, classification against the configuration, rank generation, the names and references of attachments, and the rule for when a completed issue is archived automatically. |
 | `history/` | Revision files and their metadata: writing, listing, and reading with the hash verified. |
-| `workspace/` | Paths, configuration loading, `state.json`, lock, scan, session, create and open, the attachment folders, the emergency drafts, and archive and trash: `stored.ts` reads the two folders and plans the steps that move or delete what is in them, `lifecycle.ts` holds the transitions and uses the session through a narrow interface. The configuration is three modules: `config-edit.ts` turns the text of `config.yaml` into the text of another configuration, in place; `config-history.ts` reads the snapshots and plans the steps that add and remove them; `configuration.ts` holds the operations (saving, the changes to issues that go with it, tags, restoring a version, and what another program did to the file) and uses the session through an interface of its own. `populate.ts` writes a whole workspace in one go from a description of it, for a program that brings issues from elsewhere ([ADR 0029](adr/0029-a-workspace-written-in-one-go.md)). |
+| `workspace/` | Paths, configuration loading, `state.json`, lock, scan, session, create and open, the attachment folders, the emergency drafts, and archive and trash: `stored.ts` reads the two folders and plans the steps that move or delete what is in them, `lifecycle.ts` holds the transitions and uses the session through a narrow interface. The configuration is three modules: `config-edit.ts` turns the text of `config.yaml` into the text of another configuration, in place; `config-history.ts` reads the snapshots and plans the steps that add and remove them; `configuration.ts` holds the operations (saving, the changes to issues that go with it, tags, restoring a version, and what another program did to the file) and uses the session through an interface of its own. `populate.ts` writes a whole workspace in one go from a description of it, for a program that brings issues from elsewhere ([ADR 0029](../_internal/adr/0029-a-workspace-written-in-one-go.md)). |
 | `testing/` | What other packages may import for their tests: the in-memory and the fault-plan filesystem. |
 | `test-support/` | Helpers of the core's own tests. Not exported. |
 
-The formats are described in [workspace-format.md](workspace-format.md).
+The formats are described in [workspace-format.md](../workspace-format.md).
 
 ### How a change reaches the disk
 
@@ -135,12 +136,12 @@ sequenceDiagram
   bytes are written with one exclusive, durable write into `attachments/<id>/`, under a name chosen
   against everything that is there, and a deletion is one removal. Neither goes through the journal.
   A crash leaves the file there whole or not at all
-  ([ADR 0018](adr/0018-attachments-protocol-and-import.md)).
+  ([ADR 0018](../_internal/adr/0018-attachments-protocol-and-import.md)).
 - A lifecycle transition (spec 8.7) is one transaction, like every change: the issue file is written
   at its new place with its lifecycle times, removed at the old one, its attachment folder is moved,
   and a revision is added. The new file is in place before the old one goes. A permanent deletion is
   one transaction of removals, with the issue file last, and Empty Trash is one transaction for all
-  of it ([ADR 0021](adr/0021-lifecycle-transactions.md)).
+  of it ([ADR 0021](../_internal/adr/0021-lifecycle-transactions.md)).
 - The archive and the trash are not in the index. They are read when a list or an issue of them is
   asked for, and judged then (spec 5.1, 11.1). The session tells its listeners which of the two
   changed.
@@ -155,7 +156,7 @@ sequenceDiagram
 - `.napkid/` is watched like the root; only `config.yaml` makes the session look. Every look at
   the root looks at the file as well and judges it when its hash is a new one. A valid file is
   adopted; one that is not is kept out, listed among the Problems, and blocks changes to the
-  configuration until it is put right ([ADR 0023](adr/0023-configuration-changes.md)).
+  configuration until it is put right ([ADR 0023](../_internal/adr/0023-configuration-changes.md)).
 - A watcher is a hint and can end by itself (spec 11.3). The session then looks once, and starts
   the watcher again with the next look that the user causes, never with the look its own end
   caused. A file system that has no watcher to give is no failure: the workspace opens, and the log
@@ -172,18 +173,21 @@ sequenceDiagram
   waits (spec 10.4). The session refuses every other change meanwhile, tells its listeners when a
   change starts or stops waiting, and finishes it when asked to try again. The state of the
   workspace that goes to the window says what waits, for which file, and why.
-- Decisions: [0006](adr/0006-frontmatter-edits-by-source-range.md) (editing),
-  [0007](adr/0007-durable-writes.md) (durable writes), [0008](adr/0008-redo-journal.md) (journal),
-  [0009](adr/0009-workspace-lock.md) (lock), [0010](adr/0010-reading-hand-written-files.md) (reading
-  rules), [0011](adr/0011-rank-generation.md) (ranks),
-  [0020](adr/0020-updates-and-restoring-a-revision.md) (updates and restoring),
-  [0021](adr/0021-lifecycle-transactions.md) (archive and trash),
-  [0023](adr/0023-configuration-changes.md) (configuration).
+- Decisions: [0006](../_internal/adr/0006-frontmatter-edits-by-source-range.md) (editing),
+  [0007](../_internal/adr/0007-durable-writes.md) (durable writes),
+  [0008](../_internal/adr/0008-redo-journal.md) (journal),
+  [0009](../_internal/adr/0009-workspace-lock.md) (lock),
+  [0010](../_internal/adr/0010-reading-hand-written-files.md) (reading rules),
+  [0011](../_internal/adr/0011-rank-generation.md) (ranks),
+  [0020](../_internal/adr/0020-updates-and-restoring-a-revision.md) (updates and restoring),
+  [0021](../_internal/adr/0021-lifecycle-transactions.md) (archive and trash),
+  [0023](../_internal/adr/0023-configuration-changes.md) (configuration).
 
 ## The migrator: `apps/migrator`
 
 A command-line program that turns a GitHub Project into a new workspace
-([its specification](github-migrator-spec.md)). It runs from first check to report in one pass:
+([its specification](../_internal/github-migrator-spec.md)). It runs from first check to report in
+one pass:
 
 ```mermaid
 flowchart TD
@@ -206,7 +210,7 @@ The reading side, in `src/github`:
 | `graphql.ts` | Reads an answer: the data in the form a query asks for, the errors beside it, and what a refusal means. Sends a request again after a failure that passes, a bounded number of times. |
 | `queries.ts` | Every query the migrator has, as constants, each with the form of its answer. |
 | `extract.ts` | Reads a project: fields, items whether archived or not, and for each issue its field values, labels, and comments, every connection to its end, counted against what GitHub counts. |
-| `history.ts` | Reads the changes of status of every issue, in requests of its own after the project is read, and keeps those of this project. What fails here is named and never ends a run ([ADR 0032](adr/0032-historical-activity-open-points.md)). |
+| `history.ts` | Reads the changes of status of every issue, in requests of its own after the project is read, and keeps those of this project. What fails here is named and never ends a run ([ADR 0032](../_internal/adr/0032-historical-activity-open-points.md)). |
 | `connection.ts` | What the two readings share: a connection read to its end, a thing that comes twice kept once, and the requests counted. |
 | `types.ts` | What was read, in the one form the rest works with. |
 
@@ -229,16 +233,16 @@ What makes a workspace of it:
 | `main.ts`, `cli.ts` | The arguments and the exit code; and the entry, which is the one place that touches the process. |
 | `node-version.ts`, `pause.ts`, `console.ts` | What the entry needs of the process: the look at the Node.js it runs under, which is loaded before anything else; a pause that ends with the run; and output that may go unread without ending a migration. |
 
-The migrator writes no file of a workspace itself. It describes the workspace to
-`populateWorkspace` of the core ([ADR 0029](adr/0029-a-workspace-written-in-one-go.md)) and writes
-only its two report files, into `.napkid/import/`. What it downloads waits in a temporary folder
-outside the workspace, and the core reads each file from there when it writes it. `pnpm migrator:build` makes the
-program one file, `apps/migrator/dist/cli.js`, because Node.js cannot run the source of the core as
-it is. `pnpm package:migrator` makes of it the file that a release holds, with its notices at its
-end ([ADR 0033](adr/0033-migrator-hardening-and-distribution-open-points.md)).
+The migrator writes no file of a workspace itself. It describes the workspace to `populateWorkspace`
+of the core ([ADR 0029](../_internal/adr/0029-a-workspace-written-in-one-go.md)) and writes only its
+two report files, into `.napkid/import/`. What it downloads waits in a temporary folder outside the
+workspace, and the core reads each file from there when it writes it. `pnpm migrator:build` makes
+the program one file, `apps/migrator/dist/cli.js`, because Node.js cannot run the source of the core
+as it is. `pnpm package:migrator` makes of it the file that a release holds, with its notices at its
+end ([ADR 0033](../_internal/adr/0033-migrator-hardening-and-distribution-open-points.md)).
 
 `spike/` holds the script of M1 that reads a real project and reports its shapes
-([progress](progress.md#m1---extraction-and-the-spike)).
+([progress](../_internal/progress.md#m1---extraction-and-the-spike)).
 
 Tests replace the process with a function. `src/test-support/fake-github.ts` is a GitHub that
 answers the queries from a project a test describes, in pages as small as the test wants.
@@ -274,7 +278,7 @@ Electron lives in a module that does not import Electron:
 |---|---|
 | `app-origin.ts` | What counts as the app's own content. |
 | `app-protocol.ts` | Serves the built renderer files from `napkid://app/`, confined to one directory. |
-| `attachment-protocol.ts` | Answers `napkid://attachments/<workspace>/<issue>/<file>` with an image of the open workspace, and everything else with "not found" ([ADR 0018](adr/0018-attachments-protocol-and-import.md)). |
+| `attachment-protocol.ts` | Answers `napkid://attachments/<workspace>/<issue>/<file>` with an image of the open workspace, and everything else with "not found" ([ADR 0018](../_internal/adr/0018-attachments-protocol-and-import.md)). |
 | `security/content-security-policy.ts` | The policy text for release and for development. |
 | `security/request-filter.ts` | Which requests of the session may proceed. |
 | `security/harden.ts` | Applies the above to the session and to every page (Electron glue). |
@@ -345,9 +349,11 @@ to ask about unsaved text first. Refresh is handled in the main process.
 Two things the window must not decide alone are decided in the main process:
 
 - A link from a description is checked, shown to the user in a message of the system, and only then
-  handed to the browser ([ADR 0016](adr/0016-external-links-are-confirmed-in-the-main-process.md)).
+  handed to the browser
+  ([ADR 0016](../_internal/adr/0016-external-links-are-confirmed-in-the-main-process.md)).
 - Closing the window waits for the window's answer while it has unsaved text, through a guard that a
-  page that reloads or hangs cannot keep shut ([ADR 0017](adr/0017-drafts-and-unsaved-text.md)).
+  page that reloads or hangs cannot keep shut
+  ([ADR 0017](../_internal/adr/0017-drafts-and-unsaved-text.md)).
 
 ### Security baseline
 
@@ -358,7 +364,7 @@ Spec 14.2 and 14.3, as implemented:
 - Every permission request and check is denied. New windows are denied. Navigation is allowed only to
   the app's own content.
 - The renderer is served from its own protocol with a strict Content Security Policy sent as a
-  response header ([ADR 0004](adr/0004-app-protocol-and-content-policy.md)).
+  response header ([ADR 0004](../_internal/adr/0004-app-protocol-and-content-policy.md)).
 - Every request of the session is cancelled unless it targets the app's own content or the
   attachment protocol, which is the app's own scheme with another host. A development build also
   allows its development server and the developer tools; a release build does not contain a
@@ -366,24 +372,24 @@ Spec 14.2 and 14.3, as implemented:
 - The content policy lets images come from the app and from the attachment protocol, and from nowhere
   else.
 - Background networking of the runtime is switched off by command-line switches.
-- Packaged builds have their fuses set ([ADR 0002](adr/0002-packaging-and-bundling.md)).
+- Packaged builds have their fuses set ([ADR 0002](../_internal/adr/0002-packaging-and-bundling.md)).
 
 ### Themes
 
 The main process pins the native color scheme to the stored preference before the window exists, and
-the stylesheet follows `prefers-color-scheme`. No script takes part in choosing the theme, so there is
-nothing to flash ([ADR 0005](adr/0005-themes-through-the-native-color-scheme.md)). The tokens are in
-`apps/desktop/src/renderer/styles/theme.css`. Tailwind's default palette is removed, so a utility
-class can only name a token. The control for it is in Settings while a workspace is open, and in
-the header while none is.
+the stylesheet follows `prefers-color-scheme`. No script takes part in choosing the theme, so there
+is nothing to flash ([ADR 0005](../_internal/adr/0005-themes-through-the-native-color-scheme.md)).
+The tokens are in `apps/desktop/src/renderer/styles/theme.css`. Tailwind's default palette is
+removed, so a utility class can only name a token. The control for it is in Settings while a
+workspace is open, and in the header while none is.
 
 ### Renderer: `apps/desktop/src/renderer`
 
 Organized by feature (`features/`), with shared UI components in `components/ui`: buttons, inputs,
 and the toggle group are copied from shadcn/ui; dialogs and list controls are the platform's own
-elements ([ADR 0014](adr/0014-platform-dialogs-and-controls.md)). The preload API is passed to `<App>`
-as a prop, and the stores are created from it, so a test renders the whole app against a fake API
-without touching globals.
+elements ([ADR 0014](../_internal/adr/0014-platform-dialogs-and-controls.md)). The preload API is
+passed to `<App>` as a prop, and the stores are created from it, so a test renders the whole app
+against a fake API without touching globals.
 
 | Store | Holds |
 |---|---|
@@ -406,15 +412,15 @@ archiving or trashing an issue, saving the settings or leaving them unsaved, and
 comes first (spec 12.9). No store knows
 another. `app/App.tsx` asks for automatic archiving when a workspace has opened and every hour
 after that, with the issues that are in Write mode: only the window knows those
-([ADR 0021](adr/0021-lifecycle-transactions.md)).
+([ADR 0021](../_internal/adr/0021-lifecycle-transactions.md)).
 
 | Feature | Holds |
 |---|---|
-| `features/workspace` | The welcome screen, and the flows for creating and opening a workspace with their dialogs, including the takeover of a lock. `WorkspaceActions.tsx` is what the header holds while a workspace is open: Problems, Archive, Trash, Settings, Refresh, and Close workspace ([ADR 0034](adr/0034-interface-before-the-first-release.md)). |
-| `features/board` | `model.ts`: the board as pure functions of the summaries (columns, quick find, filters, sorting, overdue). `Board.tsx`: the columns and drag and drop ([ADR 0012](adr/0012-drag-and-drop.md)). A column keeps the list of its cards for as long as they are the same, so that a change elsewhere on the board, a drag included, draws neither the column nor its cards again ([note](notes/2026-12-03-smoother-dragging-on-a-large-board.md)). Cards, toolbar, and the dialog for a new issue. |
+| `features/workspace` | The welcome screen, and the flows for creating and opening a workspace with their dialogs, including the takeover of a lock. `WorkspaceActions.tsx` is what the header holds while a workspace is open: Problems, Archive, Trash, Settings, Refresh, and Close workspace ([ADR 0034](../_internal/adr/0034-interface-before-the-first-release.md)). |
+| `features/board` | `model.ts`: the board as pure functions of the summaries (columns, quick find, filters, sorting, overdue). `Board.tsx`: the columns and drag and drop ([ADR 0012](../_internal/adr/0012-drag-and-drop.md)). A column keeps the list of its cards for as long as they are the same, so that a change elsewhere on the board, a drag included, draws neither the column nor its cards again ([note](../_internal/notes/2026-12-03-smoother-dragging-on-a-large-board.md)). Cards, toolbar, and the dialog for a new issue. |
 | `features/problems` | The banner and the Problems tab: one entry for a file with everything that is wrong with it, and Retry, Open in editor, Reveal in file manager, and Choose status. |
 | `features/theme` | The theme switcher. |
-| `features/issue` | The issue view, shown by the side panel and by a tab: title and status, the fields, the description, the updates, the attachments, and the history. `MarkdownRegion.tsx` is one text with Preview and Write, its conflict notice, and Save and Cancel; the description, every update, and the new update are each one. `MarkdownEditor.tsx` is CodeMirror in a shadow tree ([ADR 0015](adr/0015-editor-in-a-shadow-tree.md)); `MarkdownPreview.tsx` renders Markdown under the safety rules of spec 14.4 and 14.6 and shows attached images. `History.tsx` has Activity and Versions; `history-model.ts` puts revisions into words; `DiffView.tsx` is the difference between two revisions ([ADR 0019](adr/0019-difference-view.md)). |
+| `features/issue` | The issue view, shown by the side panel and by a tab: title and status, the fields, the description, the updates, the attachments, and the history. `MarkdownRegion.tsx` is one text with Preview and Write, its conflict notice, and Save and Cancel; the description, every update, and the new update are each one. `MarkdownEditor.tsx` is CodeMirror in a shadow tree ([ADR 0015](../_internal/adr/0015-editor-in-a-shadow-tree.md)); `MarkdownPreview.tsx` renders Markdown under the safety rules of spec 14.4 and 14.6 and shows attached images. `History.tsx` has Activity and Versions; `history-model.ts` puts revisions into words; `DiffView.tsx` is the difference between two revisions ([ADR 0019](../_internal/adr/0019-difference-view.md)). |
 | `features/lifecycle` | The Archive tab and the Trash tab with their find box (`StoredLists.tsx`), the read-only view of an archived or trashed issue with the way back, the dialog that asks for a replacement status or priority, the confirmation before a permanent deletion (`StoredIssue.tsx`), and the notice after automatic archiving. The issue view shows the read-only view in place of an issue that has left the board for the archive or the trash. |
 | `features/settings` | The Settings tab (`SettingsView.tsx`): the form over the configuration with its one Save, the lists of statuses and priorities with the question that a deletion in use needs (`Options.tsx`), tags with rename and merge (`Tags.tsx`), the versions of the configuration with preview and restore (`ConfigHistory.tsx`), and the theme. `model.ts` holds what the view works out for itself: IDs for new options, what a save rewrites, the wording. |
 | `features/recovery` | The banner that offers drafts found after a crash, the one that says a change is recorded and waits for a file, with Try again (`PendingChange.tsx`, spec 10.4), and the screen for a change that could not be finished when the workspace was opened (`InterruptedChange.tsx`, spec 10.5). |

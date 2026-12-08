@@ -18,7 +18,7 @@ export type Inventory = Readonly<Record<string, readonly InventoryPackage[]>>
 export const ACCEPTED_LICENSES: readonly string[] = ["MIT", "ISC", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause"]
 
 /**
- * Packages under another license, each with the license that `docs/dependencies.md` has a note for.
+ * Packages under another license, each with the license that `docs/dev/dependencies.md` has a note for.
  * A package that is not here, or that changed its license, stops the build until it has a note.
  */
 export const NOTED_LICENSES: Readonly<Record<string, string>> = { tslib: "0BSD" }
@@ -43,7 +43,7 @@ export function licenseProblems(inventory: Inventory): string[] {
     for (const entry of packages) {
       if (NOTED_LICENSES[entry.name] !== license) {
         problems.push(
-          `${entry.name} is under "${license}", which spec section 17 does not accept without a note in docs/dependencies.md.`,
+          `${entry.name} is under "${license}", which spec section 17 does not accept without a note in docs/dev/dependencies.md.`,
         )
       }
     }

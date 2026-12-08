@@ -78,7 +78,7 @@ export function Card({ issue, config, draggable }: CardProps & { readonly dragga
     disabled: !draggable,
     // A card that makes room for the dragged one is at its new place at once. The drag library would
     // slide it there, and every card that slides costs frames on a board of several hundred
-    // (docs/notes/2026-12-03-smoother-dragging-on-a-large-board.md).
+    // (docs/_internal/notes/2026-12-03-smoother-dragging-on-a-large-board.md).
     transition: null,
   })
   // The drag library draws every card again whenever what the dragged card is over changes. What it

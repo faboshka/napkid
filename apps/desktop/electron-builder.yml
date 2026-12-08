@@ -45,7 +45,7 @@ mac:
   category: public.app-category.productivity
   icon: build/icon-mac.png
   # Ad-hoc signature: no certificate is involved, but Apple silicon refuses to start a build whose
-  # signature is missing or no longer matches, and setting the fuses changes the binary (docs/adr/0002).
+  # signature is missing or no longer matches, and setting the fuses changes the binary (docs/_internal/adr/0002).
   identity: "-"
   # The hardened runtime is for notarized builds and would need extra entitlements with an ad-hoc signature.
   hardenedRuntime: false

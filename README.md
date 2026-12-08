@@ -44,7 +44,7 @@ pnpm dev
 pnpm check
 ```
 
-More in [docs/development.md](docs/development.md).
+More in [docs/dev/development.md](docs/dev/development.md).
 
 ## License
 

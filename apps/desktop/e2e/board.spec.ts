@@ -137,7 +137,7 @@ test("a card that is dragged from column to column and back, without being let g
     await page.mouse.move(todo.x - 4, 300 + round * 10, { steps: 6 })
     await page.mouse.move(todo.x + 4, 300 + round * 10, { steps: 6 })
     // The board was gone here, the window blank, in the second round
-    // (docs/notes/2026-12-01-a-dragged-card-blanked-the-window.md).
+    // (docs/_internal/notes/2026-12-01-a-dragged-card-blanked-the-window.md).
     expect(failures, `round ${round}`).toEqual([])
     await expect(everyCard).toHaveCount(5)
   }

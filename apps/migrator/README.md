@@ -8,8 +8,10 @@ It is a program of its own. The app does not contain it, depend on it, or know o
 the only code in this repository that starts another program or opens a connection.
 
 - How to use it: [docs/user/migrating-from-github.md](../../docs/user/migrating-from-github.md).
-- What it must do: [docs/github-migrator-spec.md](../../docs/github-migrator-spec.md).
-- How it is put together: [docs/architecture.md](../../docs/architecture.md#the-migrator-appsmigrator).
+- What it must do:
+  [docs/_internal/github-migrator-spec.md](../../docs/_internal/github-migrator-spec.md).
+- How it is put together:
+  [docs/dev/architecture.md](../../docs/dev/architecture.md#the-migrator-appsmigrator).
 
 ## What it needs
 
@@ -76,5 +78,5 @@ carries its name in the title of its test, as `MIG-A`.
 - Reading only. The adapter can start three things: the version of `gh`, the status of its
   session, and a GraphQL query that is a constant of the source. A test fails on anything else.
 - A run against a real project is made by a person, never by a test or a script of the repository.
-- No production dependency beyond the core, the contracts, `zod`, and `yaml` without the owner's
-  word.
+- No production dependency beyond the core, the contracts, `zod`, and `yaml` without the
+  maintainer's word.

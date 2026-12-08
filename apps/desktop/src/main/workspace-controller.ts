@@ -250,7 +250,7 @@ export function createWorkspaceController(options: WorkspaceControllerOptions): 
   // One request for a workspace at a time (spec 5.9): creating, opening, and closing each wait for
   // the one before. Two attempts to open at once meet each other's lock, and the later one is told
   // that the workspace is open in another window by the very window that has it in its hands
-  // (docs/notes/2026-12-03-two-openings-at-once.md).
+  // (docs/_internal/notes/2026-12-03-two-openings-at-once.md).
   let last: Promise<unknown> = Promise.resolve()
   function inTurn<T>(work: () => Promise<IpcResult<T>>): Promise<IpcResult<T>> {
     // A request that fails is answered with its failure, so the next one always gets its turn.

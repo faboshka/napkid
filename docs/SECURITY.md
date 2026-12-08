@@ -39,8 +39,8 @@ anything by which such input, or a link in it, makes napkid do one of these:
 - from `napkid-migrate`: write to GitHub, or store, print, or send a credential.
 
 The rules behind this list are in the specifications:
-[section 14](spec.md#14-security-and-offline-operation) for the app and
-[section 28](github-migrator-spec.md#28-security) for the migrator.
+[section 14](_internal/spec.md#14-security-and-offline-operation) for the app and
+[section 28](_internal/github-migrator-spec.md#28-security) for the migrator.
 
 ## What does not count
 
@@ -50,4 +50,4 @@ The rules behind this list are in the specifications:
 - Somebody who can already change files on your computer can change a workspace. Its files are
   plain text on purpose and are not encrypted.
 - The app blocks its own requests through the controls its runtime offers. That is not a sandbox
-  of the operating system ([spec 14.3](spec.md#143-network-blocking)).
+  of the operating system ([spec 14.3](_internal/spec.md#143-network-blocking)).

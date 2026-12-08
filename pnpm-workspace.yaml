@@ -9,7 +9,7 @@ savePrefix: ""
 # for each package it flags. Nothing needs to run.
 allowBuilds:
   # The package has no install script to run: allowing it downloads nothing. Its runtime is fetched on
-  # first use, or ahead of time by "pnpm electron:install" (docs/notes/2026-11-12-phase-0-findings.md).
+  # first use, or ahead of time by "pnpm electron:install" (docs/_internal/notes/2026-11-12-phase-0-findings.md).
   electron: false
   # Only prepares a helper for Squirrel installers, which this project does not build.
   electron-winstaller: false

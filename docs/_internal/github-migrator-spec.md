@@ -152,7 +152,7 @@ writes, the core is right.
 | Paths inside a workspace, `state.json` | `packages/core/src/workspace/paths.ts`, `state.ts` |
 | Creating and opening a workspace, the session | `packages/core/src/workspace/workspace.ts`, `session.ts` |
 | Filesystem adapter with its path rules | `packages/core/src/persistence/node-file-system.ts` |
-| The format, for people | [workspace-format.md](workspace-format.md) |
+| The format, for people | [workspace-format.md](../workspace-format.md) |
 
 Existing functions are reused wherever they fit. Nothing unrelated is refactored.
 
@@ -1455,7 +1455,7 @@ Every workspace that was generated has a report. It makes the limits of the migr
 ```
 
 The app reads nothing in `.napkid/import/` and never takes a file there for an issue.
-[workspace-format.md](workspace-format.md) names the directory from M2 on.
+[workspace-format.md](../workspace-format.md) names the directory from M2 on.
 
 ### 26.3 Contents
 
@@ -1666,7 +1666,7 @@ tag.
 
 ### 31.1 In general
 
-The testing setup of the repository ([testing.md](testing.md)): Vitest, tests beside the code,
+The testing setup of the repository ([testing.md](../dev/testing.md)): Vitest, tests beside the code,
 deterministic local fixtures, nothing that needs a real GitHub project. Fixtures are made by hand
 in the shapes the spike of M1 recorded; they hold no private content and nothing that looks like a
 secret. The package has the coverage floors of the core.

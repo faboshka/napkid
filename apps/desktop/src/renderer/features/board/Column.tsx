@@ -25,7 +25,7 @@ export interface ColumnProps {
 /**
  * One status of the board (spec 12.2): its name and color, the number of visible issues, and the cards.
  * Drawn again only when something it is handed changed, or what the dragged card is over
- * (docs/notes/2026-12-03-smoother-dragging-on-a-large-board.md).
+ * (docs/_internal/notes/2026-12-03-smoother-dragging-on-a-large-board.md).
  */
 export const Column = memo(function Column({
   status,

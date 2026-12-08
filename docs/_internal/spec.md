@@ -2006,9 +2006,9 @@ supported.
 - One of each kind: one UI component approach, one state library, one Markdown editor, one packaging
   system.
 - Licenses: MIT, Apache-2.0, BSD, ISC are fine. Anything else, including public-domain dedications,
-  needs an explicit note in `docs/dependencies.md`. Transitive dependencies are inspected.
-- Every production dependency is listed in `docs/dependencies.md` with its purpose and license, and is
-  checked for maintenance and known vulnerabilities before adoption.
+  needs an explicit note in `docs/dev/dependencies.md`. Transitive dependencies are inspected.
+- Every production dependency is listed in `docs/dev/dependencies.md` with its purpose and license,
+  and is checked for maintenance and known vulnerabilities before adoption.
 - Versions are pinned exactly and the lockfile is committed. Production dependencies are not upgraded
   automatically without the tests passing.
 - Automated: vulnerability audit, license inventory, lockfile validation (19.3). The inventory also
@@ -2130,7 +2130,8 @@ not expose yet.
 | `pnpm format` / `pnpm format:check` | Format / verify formatting |
 | `pnpm test` | Unit, integration, fault-injection, and component tests |
 | `pnpm test:e2e` | End-to-end tests |
-| `pnpm check` | format:check + lint + docs ASCII check + typecheck + test: the local gate before any change is called done |
+| `pnpm check` | format:check + lint + docs checks (20.3) + typecheck + test: the local gate before any change is called done |
+| `pnpm check:links` | Follow every link between the documents, with lychee (20.3). Not a step of `pnpm check`, which needs nothing beyond the package manager |
 | `pnpm package` | Build distributable artifacts for the current OS |
 
 ### 19.3 Workflows
@@ -2142,7 +2143,8 @@ Checks arrive with the phase that makes them meaningful.
 | Install with frozen lockfile | all | - | all | 0 | Yes |
 | Format check and lint | `ci` / static | PR, push to main | Linux | 0 | Yes |
 | Type-check | `ci` / static | PR, push to main | Linux | 0 | Yes |
-| Dependency rules, docs ASCII check | `ci` / static | PR, push to main | Linux | 0 | Yes |
+| Dependency rules, docs checks (ASCII; from 2026-12-08 also the paths that files name) | `ci` / static | PR, push to main | Linux | 0 | Yes |
+| Links between the documents | `ci` / static | PR, push to main | Linux | After 7 (2026-12-08) | Yes |
 | Secret scan | `ci` / static | PR, push to main | Linux | 0 | Yes |
 | Unit, component, integration, fault-injection tests | `ci` / test | PR, push to main | Windows, macOS, Linux | 0, growing each phase | Yes |
 | Coverage thresholds | `ci` / test | PR, push to main | Linux | 1 (core), 3 (renderer) | Yes |
@@ -2157,13 +2159,13 @@ same pull request cancels the older one; actions are pinned; no secrets are need
 checks; the `release` workflow creates a draft that a person publishes, and everything before the
 draft is the `package` workflow, which `ci` runs for every pull request. The jobs of the `ci` workflow
 that block a merge are collected by one job, `required`, which lists them and passes only if all of
-them passed. It is the only check that the branch rule on GitHub names (`docs/ci.md`).
+them passed. It is the only check that the branch rule on GitHub names (`docs/dev/ci.md`).
 
 Cost: on a private repository, Windows and macOS runner minutes are charged against the included quota
 at a multiple of Linux minutes, macOS by far the highest. Static checks therefore run on Linux only. If
 minutes run short, the first lever is to run the macOS jobs only on pushes to main, because macOS is
 also the development machine and its tests run locally. Windows jobs are never the ones to cut. The
-choice is recorded in `docs/ci.md`. Packaging for every pull request, on all three systems, is the
+choice is recorded in `docs/dev/ci.md`. Packaging for every pull request, on all three systems, is the
 owner's choice of 2026-11-24 against that cost; the second lever is to take it out of `ci` again.
 
 ---
@@ -2192,31 +2194,40 @@ contains only:
 No roadmap, architecture description, or version numbers, and no list of features that follows the
 app change by change. The two pictures are in `.github/images/` and not under `docs/`, where every
 file is checked as text (20.3). They are taken anew, by `pnpm pictures`, when the board or the view
-of an issue looks different ([development.md](development.md#the-pictures-of-the-readme)). Until
+of an issue looks different ([development.md](../dev/development.md#the-pictures-of-the-readme)). Until
 2026-12-07 the README had neither a picture nor such lines
 ([ADR 0035](adr/0035-a-readme-that-shows-the-app.md)).
 
 ### 20.2 docs/
 
+The documents are sorted by who reads them: users, developers, and the project itself.
+
 ```text
 docs/
   README.md             index
-  spec.md               this document
-  github-migrator-spec.md   the specification of the GitHub migrator
-  architecture.md       how the code is organized, with diagrams
-  workspace-format.md   on-disk format reference for people and tools
-  development.md        setup, scripts, conventions
-  testing.md            levels, how to run, fixtures, fault injection
-  ci.md                 workflows and what gates what
-  dependencies.md       production dependencies: purpose and license
   SECURITY.md           how to report a security problem, and what counts as one
-  progress.md           phase checklist, current state, next steps, open questions
-  adr/                  decision records, index, template
-  notes/                dated notes: problems met, investigations, spike results
+  workspace-format.md   on-disk format reference for people and tools
   user/                 user documentation (Phase 7)
+  releases/             the notes of each release, one file for each version (16.3)
+  dev/                  for work on the code
+    architecture.md     how the code is organized, with diagrams
+    development.md      setup, scripts, conventions
+    testing.md          levels, how to run, fixtures, fault injection
+    ci.md               workflows and what gates what
+    dependencies.md     production dependencies: purpose and license
+  _internal/            the papers of the project
+    README.md           what the folder holds, and where its documents were before
+    spec.md             this document
+    github-migrator-spec.md   the specification of the GitHub migrator
+    progress.md         phase checklist, current state, next steps, open questions
+    adr/                decision records, index, template
+    notes/              dated notes: problems met, investigations, spike results
 ```
 
 Files are created when they have content. Each fact lives in one place; other documents link to it.
+`dev/` says what exists and how to work on it, and links to the section of a specification that
+sets a rule. `_internal/` holds what the work is steered by and the record of it. Until 2026-12-08
+all of these lay directly under `docs/` ([ADR 0036](adr/0036-documents-sorted-by-reader.md)).
 
 ### 20.3 Rules
 
@@ -2226,19 +2237,33 @@ Files are created when they have content. Each fact lives in one place; other do
 - Diagrams are mermaid. No images of diagrams, no drawings made of characters beyond simple directory
   listings.
 - Documentation describes the current state. History belongs to ADRs and notes.
+- A link from one document to another leads to a file that is there, and a link to a heading leads
+  to a heading that is there. `pnpm check:links` follows them with lychee, and the `static` job of
+  `ci` runs it. Links to the network are not followed.
+- A path under `docs/` that a file of the repository names in plain text, as a comment does that
+  points to a note, is there too. A step of `pnpm check:docs` checks this in code, workflows,
+  configuration, `CLAUDE.md`, and the documents. ADRs, notes, and the progress file are left out:
+  they name a file by the path it had when they were written
+  ([ADR 0037](adr/0037-links-and-named-paths-are-checked.md)).
+- The owner is named under `docs/_internal/` only. A page for users or for developers that needs a
+  role says "the maintainer", and who decided what, and when, is told by the records. `CLAUDE.md`
+  and the skills under `.claude/` are instructions to the assistant, and no documents in this
+  sense.
 
 ### 20.4 Decision records
 
-- One file per decision in `docs/adr/`, named `NNNN-short-title.md`: context, decision, alternatives
-  considered, consequences, status.
+- One file per decision in `docs/_internal/adr/`, named `NNNN-short-title.md`: context, decision,
+  alternatives considered, consequences, status.
 - Required for: every provisional decision of section 22, every deviation from this spec, every new
   production dependency of weight, every change to the on-disk format, and architectural boundaries.
-- An ADR is not edited after acceptance except for its status; a later ADR supersedes it.
+- An ADR is not edited after acceptance except for its status; a later ADR supersedes it. When a
+  document moves, the links that lead to it are corrected in the ADRs as everywhere else; a path
+  that an ADR names in its text stays as it was written.
 
 ### 20.5 Notes
 
-`docs/notes/` holds dated, informal records of problems encountered, dead ends, and spike results:
-enough for someone later to avoid repeating the investigation.
+`docs/_internal/notes/` holds dated, informal records of problems encountered, dead ends, and spike
+results: enough for someone later to avoid repeating the investigation.
 
 ### 20.6 Comments in code
 
@@ -2268,7 +2293,7 @@ History and journals are not backups against drive failure or deletion of the wo
 ## 21. Development phases
 
 Vertical slices. Each phase ends in a working, tested state, with `pnpm check` and CI green and
-`docs/progress.md` current. Later phases must not weaken guarantees established earlier.
+`docs/_internal/progress.md` current. Later phases must not weaken guarantees established earlier.
 
 The GitHub migrator has phases of its own, M0 to M5
 ([github-migrator-spec.md](github-migrator-spec.md#32-development-phases)), under the same rules.

@@ -6,7 +6,7 @@ import { type FileSystem, isFileSystemError } from "../persistence/file-system"
 import type { Environment } from "./environment"
 import { WORKSPACE_PATHS } from "./paths"
 
-// The workspace lock (spec 10.8, docs/adr/0009): a file created exclusively, naming its holder, which the
+// The workspace lock (spec 10.8, docs/_internal/adr/0009): a file created exclusively, naming its holder, which the
 // holder rewrites every ten seconds. The file alone proves nothing; what counts is whether its holder can
 // still be alive.
 

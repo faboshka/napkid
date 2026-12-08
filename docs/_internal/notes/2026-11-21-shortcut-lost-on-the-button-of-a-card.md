@@ -46,7 +46,7 @@ the test output of a failed run for seven days, as `e2e-results-macos-15`; the f
 ## Why a pull request can be green and `main` not
 
 The test does not fail every time. And if the repository variable of
-[the macOS switch](../ci.md#runner-minutes-and-the-macos-switch) is set, the macOS jobs do not run
+[the macOS switch](../../dev/ci.md#runner-minutes-and-the-macos-switch) is set, the macOS jobs do not run
 on pull requests at all, so a fault that only macOS shows cannot show there. Whether it is set is
 not known here.
 

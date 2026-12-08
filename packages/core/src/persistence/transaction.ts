@@ -12,7 +12,7 @@ import {
 } from "./file-system"
 import { contentHash } from "./hash"
 
-// One mechanism for every change to a workspace: a redo journal (spec 10.4, docs/adr/0008).
+// One mechanism for every change to a workspace: a redo journal (spec 10.4, docs/_internal/adr/0008).
 //
 //   stage    new file contents are written under recovery/transactions/<id>/
 //   check    every target is compared with the state the operation expects

@@ -48,7 +48,7 @@ const PROBE = `(async () => {
 /**
  * The packaged smoke test (spec 18.2). A release build forbids the inspector, so a test runner cannot
  * drive it from outside; instead the app checks itself when started with `--smoke-test=<result file>`,
- * writes what it found to that file, and quits the way a user quits it. See docs/adr/0002.
+ * writes what it found to that file, and quits the way a user quits it. See docs/_internal/adr/0002.
  */
 export function runSmokeTest(app: App, window: BrowserWindow, loaded: Promise<void>, resultPath: string): void {
   const consoleErrors: string[] = []

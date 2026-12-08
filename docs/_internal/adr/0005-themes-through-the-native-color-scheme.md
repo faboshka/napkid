@@ -46,4 +46,4 @@ work around: the page first renders without the class.
 - A color that is not a token cannot be used, by construction. Status and priority colors, which are
   user data (spec 12.11), will be applied through style properties, not classes.
 - In end-to-end tests the color scheme emulation of the test tool must be switched off; see
-  [testing.md](../testing.md#end-to-end-tests).
+  [testing.md](../../dev/testing.md#end-to-end-tests).

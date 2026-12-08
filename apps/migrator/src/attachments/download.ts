@@ -21,7 +21,7 @@ export const DOWNLOAD_LIMITS: DownloadLimits = { maxBytes: 100 * 1024 * 1024, ti
 /**
  * The hosts a download may ask: the two an upload is addressed at, and the two that GitHub sends a
  * request on to, its storage. Those two are the ones that answered in M1
- * (docs/notes/2026-12-01-migrator-spike-second-runs.md). A redirect to any other host ends the
+ * (docs/_internal/notes/2026-12-01-migrator-spike-second-runs.md). A redirect to any other host ends the
  * download.
  */
 const HOSTS: readonly string[] = [
