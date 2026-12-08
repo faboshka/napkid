@@ -131,13 +131,14 @@ To release:
 1. Set the version in `apps/desktop/package.json`, and the same one in `apps/migrator/package.json`
    and `apps/migrator/src/version.ts`, which a test holds together, and write
    `docs/releases/<version>.md` ([spec 16.3](../_internal/spec.md#163-distribution-and-updates)
-   lists what the notes say). The pull request with that change is packaged like every other, under
-   the new version; `version` fails it while the notes are missing. Merge it.
+   lists what the notes say), with one line for each paragraph and each item of a list
+   ([development.md](development.md#conventions)). The pull request with that change is packaged
+   like every other, under the new version; `version` fails it while the notes are missing. Merge
+   it.
 2. Start `perf` by hand on `main` and read its summary against the one of the release before
    ([below](#perf)).
 3. Tag the merged commit `v<version>` and push the tag.
 4. When the run is through, read the draft on GitHub, install from its files by hand, and publish it.
-5. For the first release, change the status line of the README afterwards.
 
 A run that failed leaves no draft. Delete the tag, correct what failed, and tag again.
 

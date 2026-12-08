@@ -6,7 +6,7 @@ Offline Markdown Kanban. Your issues. Your files. Your board.
 
 napkid is an anagram of idnapk, which stands for "intel does not allow private kanbans".
 
-Status: pre-release, under development.
+Status: released, and still under development.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/images/board-dark.png">

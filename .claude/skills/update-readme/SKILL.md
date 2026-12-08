@@ -77,7 +77,10 @@ it where it is, and never copy it: not into another file, a comment, a test, a c
 description of a pull request, or your reply. When you have to speak of it, call it "the name-origin
 line in the README". This page does not quote it, for the same reason. The likeliest way to copy it
 without meaning to is a diff: the status line stands two lines under it, so a diff of the status
-line shows it as context. Read such a diff; do not paste it anywhere.
+line shows it as context. Read such a diff; do not paste it anywhere. A diff without context lines
+(`-U0`) still holds it: in the header of a hunk git repeats the last line above the change that
+begins with a letter, and for the status line that is this line. Cut the headers off before the
+diff reaches a screen, as `grep '^[-+]'` does.
 
 **ASCII only.** The docs check, which is a step of `pnpm check`, fails on any other character in the
 README. An emoji is therefore written by its name between colons, as in `:clipboard:`, which GitHub

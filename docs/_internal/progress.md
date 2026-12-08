@@ -16,7 +16,7 @@ phases of its own, M0 to M5, defined in
 | 4 | Updates, attachments, history | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 5 | Archive and trash | Done. Merged; every job green on Windows, macOS, and Linux. |
 | 6 | Configuration | Done. Merged; every job green on Windows, macOS, and Linux. |
-| 7 | Hardening and release | Built and merged. Every job of `ci` is green on Windows, macOS, and Linux, the packaging with its smoke test on all three included, as the owner confirmed on 2026-11-26. Not released yet, and not installed by hand on Windows or Linux: see [Phase 7](#phase-7---hardening-and-release). The release waits for the baseline of the migrator (M2 and M5), by the owner's decision of 2026-11-30; the installation by hand on Windows does not wait. |
+| 7 | Hardening and release | Done. Merged, and released: the owner published napkid 1.0.0 on 2026-12-08 ([the release](#the-release-of-100-on-2026-12-08)). Every job of `ci` is green on Windows, macOS, and Linux, the packaging with its smoke test on all three included, as the owner confirmed on 2026-11-26. Installed and gone through by hand on Windows, by the owner's word of 2026-12-06; nothing was said of Linux: see [Phase 7](#phase-7---hardening-and-release). |
 
 ## Migrator checklist
 
@@ -27,7 +27,7 @@ phases of its own, M0 to M5, defined in
 | M2 | Baseline migrator | Built and verified on macOS on 2026-12-01: a project becomes a workspace that opens, in the tests and against a stand-in for `gh`. The owner migrated a real project the same day: 974 items became a workspace that validated, and that the owner opened in the app and found right. Merged on 2026-12-01; the owner reported CI green: see [M2](#m2---baseline-migrator). |
 | M3 | Attachments | Built and verified on macOS on 2026-12-01: the three modes, with downloads tested against a network that exists only in the tests. On the same day the owner migrated the roadmap with downloads: 159 of 163 uploads were fetched, the workspace passed validation, and the pictures of the issue the owner opened in the app show. Merged on 2026-12-01; the owner reported CI green: see [M3](#m3---attachments). Does not hold the release. |
 | M4 | Historical activity (optional) | Built and verified on macOS on 2026-12-01, on the owner's word to go on with the next phase, in the shape that [Appendix B of the specification](github-migrator-spec.md#appendix-b-open-questions-for-the-owner) recommends: the changes of status are read, and one of them can give the time of completion. On the same day the owner ran a dry run against the roadmap: GitHub answered for every issue, with 1683 changes of status. Merged on 2026-12-01. No single run was read; the branch rule lets a pull request in only when the check `required` passed, as the owner said on 2026-12-03: see [M4](#m4---historical-activity). One line of output was added after the merge and goes with the pull request of M5 ([Outside the phases](#outside-the-phases)). Does not hold the release. |
-| M5 | Hardening and distribution | Built and verified on macOS on 2026-12-03: the migrator is one file of the napkid release, with a smoke test of that file, a hardened run, and its documentation. Merged on 2026-12-03; the owner reported CI green, after one failure that led to a fix in the app: see [M5](#m5---hardening-and-distribution). Nothing of it was tried by hand on Windows. With it every phase of the migrator is built; napkid 1.0.0 is the owner's to release ([what is left](#what-is-left-before-100)). |
+| M5 | Hardening and distribution | Built and verified on macOS on 2026-12-03: the migrator is one file of the napkid release, with a smoke test of that file, a hardened run, and its documentation. Merged on 2026-12-03; the owner reported CI green, after one failure that led to a fix in the app: see [M5](#m5---hardening-and-distribution). Nothing of it was tried by hand on Windows. With it every phase of the migrator is built. Its file is one of those of napkid 1.0.0, released on 2026-12-08 ([the release](#the-release-of-100-on-2026-12-08)). |
 
 ## Phase 0 - Foundation
 
@@ -1650,6 +1650,10 @@ the development machine.
 
 ### What is left before 1.0.0
 
+Nothing any more: the owner published 1.0.0 on 2026-12-08
+([below](#the-release-of-100-on-2026-12-08)). The rest of this section is the list as it stood
+before the release, with what became of each point.
+
 Phases 0 to 7 of napkid and M0 to M5 of the migrator are merged. The owner's list of 2026-12-03
 ([Before 1.0.0](#before-100---the-owners-list)) is built and verified on macOS. The owner
 committed it on 2026-12-05 on the branch `prerelease-fixes` and pushed it. Its first run on
@@ -1721,8 +1725,11 @@ What is left after that is the owner's, and none of it can be done from the deve
    release that day ([below](#the-run-of-perf-for-the-release-on-2026-12-07)): done, unless
    something that changes the app is merged before the tag.
 5. The release itself, as [ci.md](../dev/ci.md#release) says: push the tag `v1.0.0`, read the draft,
-   install from its files once more, publish it, and change the status line of the README.
+   install from its files once more, publish it, and change the status line of the README. Done
+   by the owner on 2026-12-08, up to the status line, which is in the pull request after the
+   release ([below](#after-the-release-on-2026-12-08)).
 6. Once for the release: open on one system a workspace that was made on another (scenario L).
+   Nothing was said of it.
 
 The owner added two things to this list on 2026-12-05, neither planned then: GitHub shows
 security issues for the repository, which get a pull request of their own after the one of the
@@ -1738,8 +1745,8 @@ here. With it both additions to the list are done.
 On 2026-12-07 and 2026-12-08, before the tag, the owner asked for one more change: the documents
 sorted by reader, and a check of their links
 ([below](#the-documents-sorted-by-reader-and-their-links-checked-on-2026-12-08)). It is built and
-verified on macOS, and not committed yet. It changes no code of the app beyond comments, so the
-run of `perf` of 2026-12-07 stands.
+verified on macOS, and the owner merged it on 2026-12-08 (#23). It changes no code of the app
+beyond comments, so the run of `perf` of 2026-12-07 stands.
 
 Done, by the owner's word of 2026-12-03: the branch rule for `main` requires the check `required`.
 
@@ -2094,7 +2101,9 @@ by one.
 One thing the README says is not true yet: the builds are on the releases page. That page is
 empty until 1.0.0 is published, and the status line above it says pre-release until then. The
 owner, the same day: "it's ok for now". The release follows in the next pull request or in a
-couple, and the status line is changed then.
+couple, and the status line is changed then. Since 2026-12-08 the sentence is true: 1.0.0 is
+published, and the new status line is in the pull request after it
+([below](#after-the-release-on-2026-12-08)).
 
 The owner asked whether the pictures should go into Git LFS. They are not, and the answer given
 was no. Together they are about 450 KB, and a new pair adds as much to the history; the icon
@@ -2550,6 +2559,80 @@ sound, none broken), the format check. Nothing that is built changed, so the end
 were not run. The README was not touched. Not verified: the diagram of the processes as GitHub
 draws it, and `Get-FileHash` on Windows.
 
+### The release of 1.0.0, on 2026-12-08
+
+- The owner committed the documents as they were corrected, and merged them the same day (#23).
+  The branch rule allows that only with `required` green; no run after the corrections was read
+  here.
+- Asked whether anything else was to be done first, the answer here was no: the run of `perf`
+  of 2026-12-07 stood, since #23 changed the app in comments only, and what was put off
+  ([above](#the-documents-checked-against-the-code-on-2026-12-08)) could wait.
+- The owner tagged the merged commit `v1.0.0` and pushed the tag. Seen here: the tag is on
+  `bea8237`, the commit of #23. `release` ran for the first time and made the draft, by the
+  owner's word; nothing of the run was read here.
+- The draft showed a line break wherever the notes have one in the file, so sentences stopped
+  in the middle of a line. The notes were wrapped at about 100 columns like every document, and
+  GitHub shows the text of a release as it shows a comment, with every line break kept
+  ([ADR 0038](adr/0038-notes-of-a-release-one-line-for-each-paragraph.md)). The mistake was
+  made here, when the notes were written, and no check or local view could show it. The owner
+  was given a copy with one line for each paragraph and each item, the same words in the same
+  order, put it into the draft, and agreed to the lasting correction for the pull request after
+  the release.
+- The owner installed from the files of the draft, checked, and published the release: "installed
+  and checked, published". On which system, and whether a checksum was compared, was not said.
+  Scenario L, a workspace made on one system and opened on another, was not spoken of.
+
+### After the release, on 2026-12-08
+
+The pull request that the owner asked for once the release was published. It changes documents
+and scripts, and nothing that is built.
+
+- The README: the status line reads "Status: released, and still under development." It is a
+  proposal, written into the file so that it is seen in its place; the wording is the owner's.
+  It has no version number and promises nothing. The name-origin line in the README is as it
+  was, byte for byte, once, and in no other file. The words under "Install" agree with
+  `user/installation.md`. The pictures are those of the app that was released: since they were
+  taken (#22) the renderer changed in five comments and nothing else, so they were not taken
+  anew.
+- `docs/releases/1.0.0.md` has one line for each paragraph and each item: 61 lines where there
+  were 84, the same words in the same order, and the same bytes as the copy the owner was given
+  for the draft.
+- A third step of `pnpm check:docs`, `pnpm check:docs:releases`: it reads every file of
+  `docs/releases/` and fails on a line that goes on with the paragraph, the item, or the quote of
+  the line before it (`scripts/release-notes.ts`, with 17 tests; the runner is
+  `scripts/check-release-notes.ts`). A line break that is meant is written with a backslash. It
+  fails where the folder holds no notes at all. Tried on the notes as they were: 23 lines
+  reported, which is 84 less 61, and the script ends with code 1.
+- [ADR 0038](adr/0038-notes-of-a-release-one-line-for-each-paragraph.md) records the decision,
+  with what was turned down: joining the lines in the workflow, and correcting each draft by
+  hand. Spec 20.3 has the rule. `dev/development.md` names the exception to the 100 columns and
+  the third thing `pnpm check:docs` fails on. `dev/ci.md` says it where the notes are written,
+  and its step for the first release, the status line, is gone from the list.
+- The skill for the README says one thing more: a diff without context lines still holds the
+  name-origin line in the README, in the header of its hunk. That happened here: the diff of the
+  status line was printed with its headers, and the beginning of that line with them, into the
+  output of the session. It went into no file and no reply.
+- This file: the two tables at the top, what was left before 1.0.0, and the places that spoke of
+  the release as still to come.
+
+Not decided: the notes begin with the heading "napkid 1.0.0", and a release shows them under its
+own title of the same words, so the name stands twice on the page of the release. The file was
+left as it is, and the owner was asked.
+
+Verified on macOS: `pnpm check` (2997 tests passed, 17 of them new, 3 skipped), `pnpm check:links`
+(697 links sound, none broken), and `pnpm test:coverage` (floors passed, 93.6% of lines). Nothing
+that is built changed, so the end-to-end tests and the packaging were not run.
+Not verified: how the release of 1.0.0 reads on GitHub now, which was not looked at from here,
+and the new check on Windows.
+
+What waits now, each recorded where it came up: Dependabot's updates, which the owner put after
+1.0.0 and which were to be the first pull request after it, a place this one took
+([Open questions](#open-questions)); the sample workspace (the same place); the two
+places where the app and a page differed, the lists that copy the code, the type assertions
+without a written reason, and the wording on how an attachment is written
+([above](#the-documents-checked-against-the-code-on-2026-12-08)); and electron-builder 27 for the
+alerts that stayed ([above](#the-alerts-of-dependabot-on-2026-12-06)).
+
 ### To try by hand on Windows
 
 1. The header: Archive, Trash, Settings, Refresh, and Close workspace at the right of the name, on
@@ -2579,6 +2662,8 @@ draws it, and `Get-FileHash` on Windows.
 10. In PowerShell, `Get-FileHash` with the name of a downloaded file of a release and
     `-Algorithm SHA256`, as the page on installing gives it since 2026-12-08: the checksum is the
     one in `SHA256SUMS.txt`, in capital letters.
+11. `pnpm check:docs`: its third step says that the notes of every release have one line for
+    each paragraph and item, with one file checked.
 
 ## Outside the phases
 
@@ -2632,8 +2717,9 @@ On GitHub the branch rule for `main` requires the status check `required`, as th
 needs, also where no single run was read from here; since when the rule is in place was not said.
 
 The `package` workflow, which was open from Phase 0 as a workflow to start by hand, runs as a job
-of `ci` since Phase 7 and has been green on the three systems since 2026-11-26. Never run: `release`,
-which needs a tag. `perf`, which is started by hand, ran twice: on 2026-12-05
+of `ci` since Phase 7 and has been green on the three systems since 2026-11-26. `release`, which
+needs a tag, ran once: on 2026-12-08 for `v1.0.0`, where it made the draft
+([above](#the-release-of-100-on-2026-12-08)). `perf`, which is started by hand, ran twice: on 2026-12-05
 ([above](#the-first-run-of-perf-on-2026-12-05)) and on 2026-12-07 for the release
 ([above](#the-run-of-perf-for-the-release-on-2026-12-07)).
 
@@ -2737,8 +2823,10 @@ picks), where in the app it is asked for, the largest number, and what the corpu
 For the owner, from the building of Phase 7 and of M5: the notes of the first release,
 [releases/1.0.0.md](../releases/1.0.0.md), which now speak of the migrator too, and the user pages on
 installation are written before any build was published. The owner read the notes on 2026-12-05,
-after the list of 2026-12-03 was built, and found them ok. The pages on installation are still to
-be read with the first draft release in hand. The part on macOS has been tried with a build that
+after the list of 2026-12-03 was built, and found them ok. The pages on installation were to
+be read with the first draft release in hand: the owner installed from the files of the draft on
+2026-12-08 and checked the app, and did not say on which system or whether the pages were read
+against it. The part on macOS has been tried with a build that
 was downloaded; the parts on Windows and Linux have not.
 
 The questions named Q10, Q15, and Q16 below are those of the
