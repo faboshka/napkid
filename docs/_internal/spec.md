@@ -2205,7 +2205,6 @@ The documents are sorted by who reads them: users, developers, and the project i
 ```text
 docs/
   README.md             index
-  SECURITY.md           how to report a security problem, and what counts as one
   workspace-format.md   on-disk format reference for people and tools
   user/                 user documentation (Phase 7)
   releases/             the notes of each release, one file for each version (16.3)
@@ -2229,11 +2228,16 @@ Files are created when they have content. Each fact lives in one place; other do
 sets a rule. `_internal/` holds what the work is steered by and the record of it. Until 2026-12-08
 all of these lay directly under `docs/` ([ADR 0036](adr/0036-documents-sorted-by-reader.md)).
 
+`SECURITY.md`, which says how to report a security problem and what counts as one, lies in the
+root of the repository and not here. GitHub shows the security policy on the front page of the
+repository too, and reads its links there from the root, so only in the root do they lead to the
+same place from both (ADR 0036).
+
 ### 20.3 Rules
 
-- ASCII characters only, unless a character is unavoidable. A CI check enforces this for `README.md` and
-  `docs/`. An emoji in the README is written by its name between colons, which GitHub shows as the
-  picture, so the file stays ASCII.
+- ASCII characters only, unless a character is unavoidable. A CI check enforces this for
+  `README.md`, `SECURITY.md`, and `docs/`. An emoji in the README is written by its name between
+  colons, which GitHub shows as the picture, so the file stays ASCII.
 - Diagrams are mermaid. No images of diagrams, no drawings made of characters beyond simple directory
   listings.
 - Documentation describes the current state. History belongs to ADRs and notes.

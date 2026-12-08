@@ -8,8 +8,9 @@ Date: 2026-12-08
 
 The documents hold 640 links from one to another, 313 of them to a heading. Beside the links, the
 files of the repository that are no record name a path under `docs/` in plain text 87 times: a
-comment that points to a note, a message that names a page. Nothing checked either. [ADR 0036](0036-documents-sorted-by-reader.md)
-moved two thirds of the documents, which broke 136 links and 58 named paths at once.
+comment that points to a note, a message that names a page. Nothing checked either.
+[ADR 0036](0036-documents-sorted-by-reader.md) moved most of the documents, which broke 136 links
+and 58 named paths at once.
 
 The owner asked, on 2026-12-08, for a linter of the links, lychee or the like: fine if it runs on
 GitHub only, better if it runs on the development machine too. Before the decision lychee 0.24.2
@@ -28,9 +29,9 @@ was tried on the documents as they were and on copies with breaks put into them:
 
 ## Decision
 
-1. lychee follows every link of `README.md`, `CLAUDE.md`, the README of the migrator, the skills
-   under `.claude/`, and `docs/`: the file is there, and so is the heading. The script is
-   `pnpm check:links`, and its settings are in `lychee.toml`.
+1. lychee follows every link of `README.md`, `SECURITY.md`, `CLAUDE.md`, the README of the
+   migrator, the skills under `.claude/`, and `docs/`: the file is there, and so is the heading.
+   The script is `pnpm check:links`, and its settings are in `lychee.toml`.
 2. Links to the network are not followed. The check needs no network and does not fail because
    another site does, and the notes of a release link to a tag that is not there until the release
    is.
@@ -72,6 +73,10 @@ was tried on the documents as they were and on copies with breaks put into them:
   expected to fail, which was not tried. The check of named paths compares letter for letter on
   every system.
 - A heading in capital letters where GitHub writes small ones passes lychee.
+- lychee reads a link from the file that holds it. Where GitHub shows a file in another place and
+  reads its links from there, as it does with a security policy on the front page of a
+  repository, a link passes here and leads nowhere there. The policy lies in the root for that
+  reason (ADR 0036).
 - The version of lychee and its checksum stand in `ci.yml` and are brought up to date by hand,
   as those of gitleaks are.
 - A test or a comment that needs a made-up path under `docs/` puts it together from its parts, or

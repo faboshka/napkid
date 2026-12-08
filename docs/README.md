@@ -9,7 +9,7 @@ The documents are sorted by who reads them.
 | [user/](user/README.md) | Installing, working with the app, and what to do when something is in the way. |
 | [releases/](releases/) | The notes of each release, one file for each version. The release workflow publishes them. |
 | [workspace-format.md](workspace-format.md) | The on-disk format of a workspace, for people and tools that read or write one. |
-| [SECURITY.md](SECURITY.md) | How to report a security problem, and what counts as one. GitHub shows it as the security policy of the repository. |
+| [SECURITY.md](../SECURITY.md) | How to report a security problem, and what counts as one. It lies in the root of the repository, where GitHub shows it as the security policy. |
 
 ## For working on the code
 

@@ -33,7 +33,7 @@ is more than one command is a small Node.js program in `scripts/`, so that no sh
 | `pnpm test:coverage` | The same, with a coverage report in `coverage/`. |
 | `pnpm test:e2e` | Build, then run the end-to-end tests against the built app (Playwright). |
 | `pnpm check:deps` | The architecture test of the package boundaries and of the offline rule. Part of `pnpm test`. |
-| `pnpm check:docs` | Fail on a non-ASCII character in `README.md` or `docs/`, and on a path under `docs/` that a file names and that is not there ([below](#links-and-paths-of-the-documents)). |
+| `pnpm check:docs` | Fail on a non-ASCII character in `README.md`, `SECURITY.md`, or `docs/`, and on a path under `docs/` that a file names and that is not there ([below](#links-and-paths-of-the-documents)). |
 | `pnpm check:links` | Follow every link between the documents, with lychee ([below](#links-and-paths-of-the-documents)). It needs lychee installed and is not part of `pnpm check`. |
 | `pnpm package` | Build, write the third-party notices, create the distributable artifacts for the current OS in `apps/desktop/release`, then make the file of the migrator as `pnpm package:migrator` does. |
 | `pnpm smoke:packaged` | Run the packaged build for this machine through the [packaged smoke test](testing.md#packaged-smoke-test). |
@@ -106,13 +106,13 @@ Two checks keep the documents pointing at each other
 ([spec 20.3](../_internal/spec.md#203-rules),
 [ADR 0037](../_internal/adr/0037-links-and-named-paths-are-checked.md)):
 
-- `pnpm check:links` runs [lychee](https://lychee.cli.rs/) over `README.md`, `CLAUDE.md`, the README
-  of the migrator, the skills under `.claude/`, and `docs/`. A link to another document has to lead
-  to a file that is there, and a link to a heading to a heading that is there, by the name GitHub
-  gives it. Links to the network are not followed (`lychee.toml`), so it needs no network. lychee
-  is a program of its own: `brew install lychee` on a Mac, and its page lists the ways for other
-  systems. Where it is missing the script fails; nothing is skipped. The `static` job of `ci` runs
-  the same script ([ci.md](ci.md#ci)).
+- `pnpm check:links` runs [lychee](https://lychee.cli.rs/) over `README.md`, `SECURITY.md`,
+  `CLAUDE.md`, the README of the migrator, the skills under `.claude/`, and `docs/`. A link to
+  another document has to lead to a file that is there, and a link to a heading to a heading that
+  is there, by the name GitHub gives it. Links to the network are not followed (`lychee.toml`),
+  so it needs no network. lychee is a program of its own: `brew install lychee` on a Mac, and its
+  page lists the ways for other systems. Where it is missing the script fails; nothing is skipped.
+  The `static` job of `ci` runs the same script ([ci.md](ci.md#ci)).
 - `pnpm check:docs` reads code, tests, scripts, workflows, configuration, `CLAUDE.md`, and the
   documents, and fails on a path under `docs/` that one of them names in plain text and that is
   not there, letter for letter. A comment that points to a note is such a path. A decision record

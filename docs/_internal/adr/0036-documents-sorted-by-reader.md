@@ -29,10 +29,12 @@ internal records only.
    folder of their own, so that the 292 links among these documents stay as they are.
 2. `docs/dev/` holds the pages for work on the code: `architecture.md`, `development.md`,
    `testing.md`, `ci.md`, and `dependencies.md`.
-3. `docs/` itself keeps the index, `SECURITY.md`, `workspace-format.md`, `user/`, and `releases/`.
-   GitHub finds a security policy in the root of a repository, in `docs/`, or in `.github/`, and
-   nowhere deeper. The format of a workspace is read by users who write tools and by developers
-   alike. Two workflows read `releases/` by its path.
+3. `docs/` itself keeps the index, `workspace-format.md`, `user/`, and `releases/`. The format of
+   a workspace is read by users who write tools and by developers alike. Two workflows read
+   `releases/` by its path. `SECURITY.md` lies in the root of the repository, beside the README.
+   GitHub finds a security policy in the root, in `docs/`, or in `.github/`, and shows it on the
+   front page of the repository too, where it reads the links of the file from the root wherever
+   the file lies. Only in the root does a link lead to the same place from both.
 4. The README of the migrator stays beside its code, where GitHub shows it for that folder.
 5. The specifications stay the source of truth. The pages under `dev/`, `SECURITY.md`, and
    `workspace-format.md` go on linking to the section that sets a rule. The folder sorts by whom a
@@ -57,6 +59,9 @@ internal records only.
   without a word. This was tried. The link checker of
   [ADR 0037](0037-links-and-named-paths-are-checked.md) leaves such folders out as well unless it
   is told otherwise.
+- `SECURITY.md` under `docs/`, where it lay since 2026-12-05: this change was first built that
+  way. On the front page of the repository its four links then led nowhere, which the owner saw
+  on the pull request. The check of the links cannot see that: it reads a link from the file.
 - A folder `specs/` inside it: 92 links would change, 47 of them in accepted records and dated
   notes, for a folder of two files.
 - The specifications under `dev/`: they name the owner 28 times, inside their rules, and would
@@ -80,5 +85,7 @@ internal records only.
   the link when the rule behind something matters.
 - Whoever writes a page for users or for developers has to keep the owner out of it, and nothing
   checks that. The rule is in spec 20.3.
+- The security policy is the one document for readers that is not under `docs/`. The index of
+  `docs/` links to it.
 - `CLAUDE.md` names the specifications, the progress file, the records, the notes, and three pages
   of `dev/` by their new paths.

@@ -2,13 +2,14 @@ import { globSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { findNonAscii, isAllowed, parseAllowList } from "./docs-ascii.ts"
 
-// Fails when README.md or anything under docs/ contains a character outside ASCII (spec 20.3).
-// The rare unavoidable character is listed in scripts/docs-ascii-allowlist.txt.
+// Fails when README.md, SECURITY.md, or anything under docs/ contains a character outside ASCII
+// (spec 20.3). The rare unavoidable character is listed in scripts/docs-ascii-allowlist.txt.
 
 const root = join(import.meta.dirname, "..")
 const allowList = parseAllowList(readFileSync(join(import.meta.dirname, "docs-ascii-allowlist.txt"), "utf8"))
 const files = [
   "README.md",
+  "SECURITY.md",
   ...globSync("docs/**/*", { cwd: root, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) =>

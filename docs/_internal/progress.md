@@ -1691,7 +1691,7 @@ it was made public, for what a public repository shows:
 - Everything GitHub holds for the repository becomes readable with it: the pull requests with
   their descriptions and comments, and the logs of the runs.
 - There was no page that says how a security problem is to be reported. On the owner's word of
-  2026-12-05 there is one, [SECURITY.md](../SECURITY.md), in `docs/` with the other documents, where
+  2026-12-05 there is one, [SECURITY.md](../../SECURITY.md), in `docs/` with the other documents, where
   GitHub reads it as the security policy of the repository. It names GitHub's private reporting,
   which the owner switched on that day. What it says of answers, of fixes, and of earlier
   releases is a first wording and the owner's to change.
@@ -2337,6 +2337,33 @@ Noticed on 2026-12-07 and left as they are, since the owner went on to other thi
 the status of ADR 0002 still waits for a first run of `package` that has long been green, and
 Appendix B of the specification still lists the license and the visibility of the repository as
 open.
+
+### The security policy in the root, on 2026-12-08
+
+The owner committed the change above as `a8cb871` on the branch `docs-reorg`, with the 67 moves
+recorded as such, and opened the pull request. Its run of `ci` was green, as the owner reported:
+the two new steps of `static`, which had not run before, hold.
+
+On the front page of the repository the owner then saw the links of the security policy lead
+nowhere. GitHub shows the policy there too and reads its links from the root, and the file lay
+in `docs/`. Asked for: the file in the root, where its links work both ways. Done the same day:
+
+- `docs/SECURITY.md` is `SECURITY.md`, moved as a file. Its four links start at the root, the
+  index of `docs/` links to it there, and the one link to it in this file was corrected.
+- `pnpm check:links` and the check for ASCII name it in its new place; before, both reached it
+  through `docs/`. The check for ASCII reads 86 files as before.
+- Spec 20.2 and 20.3 and the page on development say where it lies and what reads it.
+- ADR 0036 and ADR 0037 were changed in place, and no third record follows them: both belong to
+  this pull request and reach `main` as they are when it is merged. ADR 0036 holds the policy
+  under `docs/` as an alternative that was built first. ADR 0037 holds what lychee cannot see: a
+  file that GitHub shows in another place than its own. "Two thirds of the documents" in ADR 0037
+  is "most" now; 67 of 82 files moved.
+- Verified on macOS: `pnpm check` (2980 tests passed, 3 skipped; 92 named paths in 382 files),
+  `pnpm check:links` (670 links sound). A throwaway script read the 670 links once more and found
+  each of them there letter for letter, with no capital letter in a heading's name, so the job on
+  Linux has no wrong case to fail on. Whether lychee fails one there is still not tried.
+- Not verified, and for the owner after the push: the front page of the repository, and the
+  policy under the Security tab, with the file in the root.
 
 ### To try by hand on Windows
 
